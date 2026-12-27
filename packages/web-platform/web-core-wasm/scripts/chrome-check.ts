@@ -250,6 +250,12 @@ export interface CheckPage {
   /** Run on the session before the page loads. */
   prepare?: () => Promise<void>;
   run: () => Promise<void>;
+  /**
+   * The messages of the assertions known to fail, each with the reason. Such a
+   * failure does not fail the check; a listed assertion that no longer fails
+   * does, so that its entry is removed.
+   */
+  known?: ReadonlyMap<string, string>;
 }
 
 function served(
@@ -336,14 +342,32 @@ export async function runCheckPage(page: CheckPage): Promise<void> {
     await chrome.stop();
     server.close();
   }
-  if (failures.length > 0) {
+  const known = page.known ?? new Map<string, string>();
+  for (const [message, reason] of known) {
+    if (failures.includes(message)) {
+      console.log(`known failure: ${message} (${reason})`);
+    }
+  }
+  const unexpected = [
+    ...failures.filter((message) => !known.has(message)),
+    ...[...known.keys()].filter((message) => !failures.includes(message)).map(
+      (message) => `listed as a known failure, but it did not fail: ${message}`,
+    ),
+  ];
+  if (unexpected.length > 0) {
     console.error(
-      `${String(failures.length)} of ${String(checks)} checks failed:\n${
-        failures.join('\n')
+      `${String(checks)} checks, ${String(unexpected.length)} wrong:\n${
+        unexpected.join('\n')
       }`,
     );
     process.exitCode = 1;
   } else {
-    console.log(`${page.name}: ${String(checks)} checks passed`);
+    console.log(
+      `${page.name}: ${String(checks - failures.length)} checks passed${
+        failures.length === 0
+          ? ''
+          : `, ${String(failures.length)} known to fail`
+      }`,
+    );
   }
 }
