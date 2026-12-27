@@ -36,9 +36,24 @@ const LISTENER = readFileSync(
   'utf8',
 );
 
+type Keyframes = Record<string, [property: string, from: string, to: string]>;
+
+/** The browser runs `fade` and `still`, the engine samples `grow`. */
+const KEYFRAMES: Keyframes = {
+  fade: ['opacity', '0', '0.5'],
+  still: ['opacity', '0', '0.5'],
+  grow: ['width', '0px', '1000px'],
+};
+const DURATION = 100_000;
+
 const card = encodeLynxXML(
   `<lynx engine-version="4.2"><style>
 .test { width: 100px; height: 40px; background-color: rgb(255, 0, 0); opacity: 0.5 }
+${
+    Object.entries(KEYFRAMES).map(([name, [property, from, to]]) =>
+      `@keyframes ${name} { from { ${property}: ${from} } to { ${property}: ${to} } }`
+    ).join('\n')
+  }
 </style><script thread="main">${LISTENER}
 globalThis.renderPage = () => {
   const page = __CreatePage('0', 0)
@@ -46,6 +61,12 @@ globalThis.renderPage = () => {
     const element = __CreateView(0)
     __SetID(element, id)
     __SetClasses(element, name)
+    __AppendElement(page, element)
+  }
+  for (const [id, animation] of [['fade', 'fade ${DURATION}ms'], ['still', 'still ${DURATION}ms'], ['grow', 'grow ${DURATION}ms'], ['over', 'fade 1ms']]) {
+    const element = __CreateView(0)
+    __SetID(element, id)
+    __SetInlineStyles(element, 'height: 5px; animation: ' + animation + ' linear')
     __AppendElement(page, element)
   }
   __SetInlineStyles(page, 'display: flex; flex-direction: column; align-items: flex-start')
@@ -60,26 +81,37 @@ const { buffer } = card;
 
 interface Update {
   style?: Record<string, string>;
+  keyframes?: Keyframes;
   appType?: string;
   manifest?: Record<string, string>;
 }
 
+const declarations = (
+  style: Record<string, string>,
+): { name: string; value: string }[] =>
+  Object.entries(style).map(([name, value]) => ({ name, value }));
+
 function updateBundle(
-  { style, appType = 'card', manifest = {} }: Update,
+  { style, keyframes = {}, appType = 'card', manifest = {} }: Update,
 ): Uint8Array {
   return encode(
     {
       styleInfo: {
-        '0': style === undefined ? [] : [
-          {
+        '0': [
+          ...(style === undefined ? [] : [{
             type: 'StyleRule',
             selectorText: { value: '.test' },
-            style: Object.entries(style).map(([name, value]) => ({
-              name,
-              value,
-            })),
+            style: declarations(style),
             variables: {},
-          },
+          }]),
+          ...Object.entries(keyframes).map(([name, [property, from, to]]) => ({
+            type: 'KeyframesRule',
+            name: { value: name },
+            styles: Object.entries({ from, to }).map(([key, value]) => ({
+              keyText: { value: key },
+              style: declarations({ [property]: value }),
+            })),
+          })),
         ],
       },
       manifest,
@@ -159,6 +191,15 @@ window.drawn = () => {
   const { backgroundColor, opacity } = getComputedStyle(test)
   return [width, height, backgroundColor, opacity, after.getBoundingClientRect().top].join(' ')
 }
+window.element = (id) => document.getElementById('view').shadowRoot.querySelector('#' + id)
+window.browserRun = (id) => element(id).getAnimations().map((animation) => ({
+  startTime: Math.round(animation.startTime),
+  playState: animation.playState,
+  opacities: animation.effect.getKeyframes().map(({ opacity }) => opacity),
+}))
+window.progress = () => (document.timeline.currentTime - element('still').getAnimations()[0].startTime) / ${DURATION}
+window.fadesTo = (end) => Math.abs(Number(getComputedStyle(element('fade')).opacity) - progress() * end) < 1e-3
+window.growsTo = (end) => Math.abs(element('grow').getBoundingClientRect().width - progress() * end) < 10
 window.counts = () => ({ decodes, replacements, fetches, warnings: logged.warn.length, errors: logged.error.length })
 window.ready = true
 </script>`;
@@ -218,6 +259,64 @@ async function added(
   ) as Partial<Counts>;
 }
 
+/** The animations go on for `DURATION`, so every later instant shows them. */
+async function keyframesFollow(): Promise<void> {
+  await waitFor(
+    `browserRun('still').length === 1 && progress() > 0.02 && growsTo(1000)`,
+    'the animations to have run for two seconds',
+  );
+  const start = await evaluate<number>(`browserRun('fade')[0].startTime`);
+  same(
+    await evaluate(`['fade', 'still', 'over'].map(browserRun)`),
+    [
+      [{ startTime: start, playState: 'running', opacities: ['0', '0.5'] }],
+      [{ startTime: start, playState: 'running', opacities: ['0', '0.5'] }],
+      [],
+    ],
+    'the animations before the update',
+  );
+  check(await evaluate(`fadesTo(0.5)`), 'the first keyframes are drawn');
+  await evaluate(`window.still = element('still').getAnimations()[0]`);
+
+  const bundle = updateBundle({
+    style: {
+      width: '100px',
+      height: '40px',
+      'background-color': 'rgb(255, 0, 0)',
+      opacity: '0.5',
+    },
+    keyframes: {
+      ...KEYFRAMES,
+      fade: ['opacity', '0', '1'],
+      grow: ['width', '0px', '3000px'],
+    },
+  });
+  await send([base64(bundle)]);
+  await waitFor(
+    `browserRun('fade')[0]?.opacities[1] === '1'`,
+    'the browser runs the new keyframes',
+  );
+  same(
+    await evaluate(`['fade', 'over'].map(browserRun)`),
+    [
+      [{ startTime: start, playState: 'running', opacities: ['0', '1'] }],
+      [],
+    ],
+    'the animation the browser runs keeps its start time, and the one that is over does not start again',
+  );
+  check(await evaluate(`fadesTo(1)`), 'the new keyframes are drawn');
+  check(
+    await evaluate(
+      `element('still').getAnimations()[0] === still && still.playState === 'running'`,
+    ),
+    'an animation with the same keyframes is not replaced',
+  );
+  await waitFor(
+    `growsTo(3000)`,
+    'the animation the engine samples goes on with the new keyframes',
+  );
+}
+
 const requested: string[] = [];
 
 async function run(): Promise<void> {
@@ -235,6 +334,8 @@ async function run(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   same(await drawn(), '100 40 rgb(255, 0, 0) 0.5 40', 'the card as it loads');
+  await keyframesFollow();
+  same(await drawn(), '100 40 rgb(255, 0, 0) 0.5 40', 'the rest stays');
 
   const blue = box(60, 20, 'rgb(0, 0, 255)');
   same(
