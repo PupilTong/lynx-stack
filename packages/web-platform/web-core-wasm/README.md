@@ -9,6 +9,12 @@ elements. The card's main-thread script runs in a hidden frame of the view,
 whose globals the Lynx names are, and its background script in the Worker of
 `@lynx-js/web-core`, on `@lynx-js/lynx-core`. The package is private and not published.
 
+A card's `tap` is the browser's `click`, as in web-core. Its `longpress`, which
+web-core does not have, is found on the page (`ts/runtime/long-press.ts`) and
+follows native Lynx, as does the rule that a handled `longpress` takes the place of
+the `tap`. Both have the event object of native Lynx and that of web-core in one
+(`docs/lynx-view-compat.md`, "Input").
+
 The CSS hot update of `@lynx-js/css-extract-webpack-plugin` replaces the style sheet
 of a shown card (`ts/runtime/entry-style.ts`), not that of a lazy bundle.
 
@@ -53,6 +59,7 @@ pnpm --filter @lynx-js/web-core-wasm test
 pnpm --filter @lynx-js/web-core-wasm test:builtins
 pnpm --filter @lynx-js/web-core-wasm check:runtime
 pnpm --filter @lynx-js/web-core-wasm check:cdp
+pnpm --filter @lynx-js/web-core-wasm check:gesture
 ```
 
 The `check:*` scripts open the built package in an installed Google Chrome

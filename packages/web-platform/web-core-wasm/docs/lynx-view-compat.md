@@ -546,8 +546,30 @@ page has only what the engine draws, so the card is read from the engine
   and runs the card's handlers. Positions are
   relative to the `<lynx-view>`'s border box, web-core's `x`/`y`. Where the
   event objects differ:
-  - `tap`: `detail` `{x, y}` as web-core's; `clientX`, `clientY`, `pageX`
-    and `pageY` are not on the event (web-core puts the viewport's there).
+  - `tap` is the browser's `click`, as in web-core. How far the pointer may move,
+    a scroll, a second finger, the keyboard and `HTMLElement.click()` are the
+    browser's to decide; native Lynx has limits of its own.
+  - `longpress` is native's; web-core makes none. It is dispatched while the
+    pointer is still down, 500 ms after the primary pointer went down, at the
+    element and the point it went down at (`docs/ui-ops.md`, "Taps and long
+    presses"). The bundle's `longPressDuration` replaces the 500 ms when it is
+    greater than 0. The limits are those of native Lynx on the desktop: a move of
+    8 CSS px, for a finger too, and a press of the mouse's primary button makes one.
+    What the browser itself does on a long press, its context menu and its text
+    selection, is left to it, and where it sends `pointercancel` for that before
+    the time is up there is no `longpress`.
+  - A `longpress` that a listener on its capture or bubble path heard takes the
+    place of the `tap` of the same press, as in native Lynx; a `global-bindEvent`
+    listener does not count. Without such a listener the `tap` follows. web-core has
+    no such rule.
+  - The event object of both is the union of the two references: `detail`
+    `{x, y}` from the `<lynx-view>`, as in both; native's `touches` and
+    `changedTouches`, each with the one touch, whose `x`, `y`, `clientX`,
+    `clientY`, `pageX` and `pageY` are from the `<lynx-view>`, as in a touch event
+    here, and whose `identifier` is 0; and web-core's `clientX`, `clientY`,
+    `pageX` and `pageY` on the event, from the browser's viewport and document.
+    `timestamp` and `params` are as on every event. A `tap` has the point of its
+    `click`, a `longpress` the one the pointer went down at.
   - mouse and pointer events: `clientX`/`clientY` are relative to the
     `<lynx-view>` as web-core's; `pageX`/`pageY` are too, where web-core
     keeps the document's.

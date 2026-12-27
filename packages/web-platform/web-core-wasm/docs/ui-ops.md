@@ -595,6 +595,25 @@ DOM event, whether or not a node listens too:
 The engine applies `over` before the event's dispatch and the press after it, in
 the entry of that event, which one flush follows, before the next frame.
 
+**Taps and long presses.** A `tap` is the browser's `click`, whatever makes it. A
+`longpress` is no DOM event: while a node listens for it, the main thread
+(`ts/runtime/long-press.ts`) hears `pointerdown` on the view and, from there until
+the press is over, `pointermove`, `pointerup`, `pointercancel` and `pointerdown` on
+`document`. It posts one `event` message named `longpress`, with the node and the
+point the pointer went down at, when the primary pointer has been down with its
+primary button for 500 ms, or for the `longPressDuration` of the bundle's
+configuration when that is greater than 0. A move of more than 8 CSS px from that
+point, the release, the browser's `pointercancel` (which it sends when it scrolls
+with the finger) and another pointer going down end the press before that. The
+engine dispatches the message as any other, unless the node has left the page.
+
+Both messages carry the facts `press`: the point from the `<lynx-view>`, from the
+browser's viewport and from its document. The message of the `click` that ends a
+press a `longpress` was posted for has `afterLongPress`. The engine keeps whether a
+listener on the path heard the last `longpress` (`DispatchStack::admits_press`), and
+dispatches no `tap` when both hold. A `click` of the keyboard or of
+`HTMLElement.click()` is never marked.
+
 **Scrolling.** The browser scrolls each scroll container and owns its offset;
 the engine adopts what it reports (`Components::adopt_scroll`), and the
 components fire `scroll`, `scrollend`, the threshold events and a pager's or
