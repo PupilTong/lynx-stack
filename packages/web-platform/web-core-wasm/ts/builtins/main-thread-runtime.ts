@@ -630,6 +630,9 @@ export function __OnLifecycleEvent(data: unknown) {
  * parks until the host answers, and no other job of this realm runs meanwhile.
  * **It runs on every call**, as native's `TemplateEntry` does.
  *
+ * Without `options` the chunk is the card's own, as in web-core, whose lowering
+ * of a Lynx XML `<page>` writes that call.
+ *
  * A chunk does not share the entry's lexical scope. What it has is this
  * realm's `globalThis`, and a `var` at its top level is local to the call.
  *
@@ -641,14 +644,14 @@ export function __OnLifecycleEvent(data: unknown) {
  */
 export function __LoadLepusChunk(
   path: string,
-  options: { dynamicComponentEntry?: string; chunkType?: number },
+  options: { dynamicComponentEntry?: string; chunkType?: number } = {},
 ) {
   if (
-    arguments.length < 2 || typeof path !== 'string' || options === null
+    typeof path !== 'string' || options === null
     || typeof options !== 'object'
   ) {
     throw new TypeError(
-      '__LoadLepusChunk requires a string path and options object',
+      '__LoadLepusChunk requires a string path and, if it has options, an object',
     );
   }
   const entry = options.dynamicComponentEntry;

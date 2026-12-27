@@ -46,12 +46,14 @@
 //   the Lynx names are globals of its frame, one that is replaced is what bare
 //   calls use, and new global props reach code that has already run;
 //   `navigator` and `postMessage` are constants without a value.
+// - A Lynx XML card with a `<page>` and a main-thread script: web-core's
+//   lowering loads the script with `__LoadLepusChunk(name)`.
 //
 // With `--measure` it also types characters into a field whose
 // `input-filter` refuses them, 60 of each kind, and prints how many a frame
 // painted (`docs/text-field.md`).
 
-import { encodeLynxXML } from '@lynx-js/web-core/encode';
+import { encode, encodeLynxXML, xmlToTasmJSON } from '@lynx-js/web-core/encode';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -86,13 +88,13 @@ if (!existsSync(bundle)) {
   );
 }
 
-function encode(xml: string): Uint8Array {
+function encodeXml(xml: string): Uint8Array {
   const encoded = encodeLynxXML(xml);
   if (!encoded.success) throw new Error(encoded.message);
   return encoded.buffer;
 }
 
-const bad = encode(
+const bad = encodeXml(
   '<lynx engine-version="4.2"><script thread="main">let = = 1</script></lynx>',
 );
 
@@ -114,7 +116,7 @@ const LYNX_NAMES = [
 ];
 
 /** A card that keeps what its own code reads, for `checkNames`. */
-const names = encode(`<lynx engine-version="4.2"><script thread="main">
+const names = encodeXml(`<lynx engine-version="4.2"><script thread="main">
 const thrown = (run) => { try { run(); return 'nothing' } catch (error) { return error.name } }
 globalThis.atStart = {
   absent: ${
@@ -144,6 +146,28 @@ const broken = Uint8Array.from([
   ...[1, 0, 0, 0],
   ...[7],
 ]);
+
+/**
+ * A `<page>` and a main-thread script as web-core lowers them, the script under
+ * another name: one called `main-thread` is read as an expression here
+ * (`docs/lynx-view-compat.md`).
+ */
+function encodeMarkupPage(): Uint8Array {
+  const lowered = xmlToTasmJSON(
+    `<lynx engine-version="4.2"><page><view id="drawn" style="width: 30px; height: 20px"/></page><script thread="main">globalThis.ran = (globalThis.ran ?? 0) + 1</script></lynx>`,
+  );
+  if (!lowered.success) throw new Error(lowered.message);
+  const { lepusCode } = lowered.tasmJSON;
+  return encode({
+    ...lowered.tasmJSON,
+    lepusCode: {
+      root: lepusCode['root']!.replaceAll('"main-thread"', '"script"'),
+      script: lepusCode['main-thread']!,
+    },
+  });
+}
+
+const markupPage = encodeMarkupPage();
 
 const NONCE = 'bm9uY2U=';
 const POLICY =
@@ -958,6 +982,24 @@ async function checkNames(page: string, what: string): Promise<void> {
   await evaluate(`${view}.remove()`);
 }
 
+async function checkMarkupPage(): Promise<void> {
+  await evaluate(`void openCard('markup', '/page.web.bundle')`);
+  await waitFor(
+    `loads.includes('markup') || errors.some(([id]) => id === 'markup')`,
+    'the card with a <page>',
+  );
+  same(
+    await evaluate(`(() => {
+      const root = document.getElementById('markup').shadowRoot
+      const drawn = root.querySelector('#drawn')?.getBoundingClientRect()
+      return [drawn?.width, drawn?.height, root.querySelector('iframe')?.contentWindow.ran]
+    })()`),
+    [30, 20, 1],
+    'a <page> is drawn and the main-thread script beside it has run',
+  );
+  await close('markup');
+}
+
 /** Types what the filter refuses and counts the edits a frame painted. */
 async function measureRefused(): Promise<void> {
   await open('refused');
@@ -1079,6 +1121,9 @@ await runCheckPage({
     if (url.pathname === '/bad.web.bundle') {
       return { text: bad, type: 'application/octet-stream' };
     }
+    if (url.pathname === '/page.web.bundle') {
+      return { text: markupPage, type: 'application/octet-stream' };
+    }
     if (url.pathname === '/names.web.bundle') {
       return { text: names, type: 'application/octet-stream' };
     }
@@ -1111,6 +1156,7 @@ await runCheckPage({
     await checkPictures();
     await checkModules();
     await checkPolicy();
+    await checkMarkupPage();
     if (process.argv.includes('--measure')) await measureRefused();
   },
 });

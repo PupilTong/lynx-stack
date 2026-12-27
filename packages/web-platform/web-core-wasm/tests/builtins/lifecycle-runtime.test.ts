@@ -338,6 +338,12 @@ describe('main-thread lifecycle runtime', () => {
     ]);
     expect(reportedErrors).not.toHaveBeenCalled();
 
+    // Without options it is a chunk of this page.
+    moduleLoads.length = 0;
+    expect(mts.__LoadLepusChunk('worklet')).toBe(true);
+    expect(moduleLoads.map(([url]) => url)).toEqual([worklet]);
+    expect(ran).toHaveLength(4);
+
     // A chunk of another component is neither loaded nor run.
     moduleLoads.length = 0;
     expect(mts.__LoadLepusChunk('worklet', { dynamicComponentEntry: 'absent' }))
@@ -378,8 +384,6 @@ describe('main-thread lifecycle runtime', () => {
     expect(reportedErrors).toHaveBeenCalledTimes(1);
     expect(reportedErrors.mock.calls[0]![0]).toBe('error');
 
-    expect(() => Reflect.apply(mts.__LoadLepusChunk, undefined, ['worklet']))
-      .toThrow(TypeError);
     expect(() =>
       Reflect.apply(mts.__LoadLepusChunk, undefined, ['worklet', null])
     )
