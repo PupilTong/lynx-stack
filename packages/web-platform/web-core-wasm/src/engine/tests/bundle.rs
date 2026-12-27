@@ -7,19 +7,14 @@
 
 use web_core_engine::link::NodeId;
 use web_core_engine::lynx::page::PageConfig;
-use web_core_style_info::css_property::{
-  CSSProperty, CSSPropertyEnum, ParsedDeclaration, ValueToken,
-};
+use web_core_style_info::css_property::CSSPropertyEnum;
 use web_core_style_info::css_tokenizer::token_types::{DIMENSION_TOKEN, IDENT_TOKEN, NUMBER_TOKEN};
-use web_core_style_info::raw_style_info::{
-  DeclarationBlock, OneSimpleSelector, OneSimpleSelectorType, RawStyleInfo, Rule, RulePrelude,
-  RuleType, Selector,
-};
+use web_core_style_info::raw_style_info::{OneSimpleSelectorType, RawStyleInfo, Rule, RuleType};
 
 use super::{AHEM, Page, ROOT};
 use crate::bundle::web::BundleSections;
 use crate::engine::{BundleError, Engine, Viewport};
-use crate::fixtures;
+use crate::fixtures::{self, rule};
 
 fn engine() -> Engine {
   Engine::new(
@@ -136,43 +131,6 @@ fn a_bundle_loads_only_into_a_fresh_engine() {
     }),
     Err(BundleError::Decode(_))
   ));
-}
-
-fn rule(
-  rule_type: RuleType,
-  selector_type: OneSimpleSelectorType,
-  selector: &str,
-  declarations: &[(CSSPropertyEnum, u8, &str)],
-  nested_rules: Vec<Rule>,
-) -> Rule {
-  Rule {
-    rule_type,
-    prelude: RulePrelude {
-      selector_list: vec![Selector {
-        simple_selectors: vec![OneSimpleSelector {
-          selector_type,
-          value: selector.to_owned(),
-        }],
-      }],
-    },
-    declaration_block: DeclarationBlock {
-      declarations: declarations
-        .iter()
-        .map(|&(id, token_type, value)| ParsedDeclaration {
-          property_id: CSSProperty {
-            id,
-            unknown_name: None,
-          },
-          value_token_list: vec![ValueToken {
-            token_type,
-            value: value.to_owned(),
-          }],
-          is_important: false,
-        })
-        .collect(),
-    },
-    nested_rules,
-  }
 }
 
 fn style_info(rules: Vec<Rule>) -> Vec<u8> {

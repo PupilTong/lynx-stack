@@ -694,7 +694,7 @@ export interface RealmCalls {
   queryNodes(request: NodeQueryRequest): unknown;
   switchExposure(on: boolean, sendEvent: boolean): void;
   intersectionObserverCommand(command: IntersectionObserverCommand): void;
-  /** Installs the container fetched from the absolute `url`; throws when it cannot be. */
+  /** Installs the container fetched from the absolute `url`, mounts its `StyleInfo` for the whole page after the sheets already there, and flushes; throws when it cannot be. */
   installContainer(url: string, bundle: BundleSections): void;
   /** Puts the sheet of a `StyleInfo` section at the place of the card's own and flushes; throws when the bytes are none, and then changes nothing. */
   replaceEntrySheet(styleInfo: Uint8Array): void;

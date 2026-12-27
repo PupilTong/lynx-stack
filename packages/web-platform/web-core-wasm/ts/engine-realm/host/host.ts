@@ -363,9 +363,9 @@ export function bundleLoaded({ url, error }: BundleLoadedMessage): void {
   for (const each of waiting) each(error);
 }
 
-/** `RealmCalls.installContainer`. */
+/** `RealmCalls.installContainer`: a container with a style sheet of its own changes the page without a flush of the card's. */
 export function installContainer(url: string, bundle: BundleSections): void {
-  engine().installContainer(
+  const styled = engine().installContainer(
     url,
     bundle.config,
     bundle.styleInfo,
@@ -374,6 +374,7 @@ export function installContainer(url: string, bundle: BundleSections): void {
     bundle.customSections,
   );
   context.fetched.add(url);
+  if (styled) flushNow();
 }
 
 /** `RealmCalls.replaceEntrySheet`: the page changes without a flush of the card's. */

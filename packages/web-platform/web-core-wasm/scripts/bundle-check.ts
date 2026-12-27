@@ -6,12 +6,16 @@
 // worker) in headless Chrome: the request and its `fetch` event, what a load
 // answers for a bundle, for Lynx XML, and for what is neither, that a bundle
 // which breaks in a later section gives nothing, that loads of one URL do not
-// mix, and that the document has one decode worker.
+// mix, and that the document has one decode worker. It also checks that the
+// style sheet of a bundle a card loads applies to the whole page, once.
 //
 // Run after `pnpm turbo build --filter @lynx-js/web-core-wasm`:
 //   node scripts/bundle-check.ts [--chrome <path>]
 
-import { encodeLynxXML } from '@lynx-js/web-core/encode';
+import {
+  encode as encodeBundle,
+  encodeLynxXML,
+} from '@lynx-js/web-core/encode';
 
 import { bundleSections } from './bundle-sections.ts';
 import {
@@ -44,7 +48,70 @@ const two = (extra: string): string =>
     `<script thread="background">globalThis.ran = 1</script>${extra}</lynx>`,
   );
 
+type Tasm = Parameters<typeof encodeBundle>[0];
+
+const backgrounds = (rules: Record<string, string>): unknown[] =>
+  Object.entries(rules).map(([name, color]) => ({
+    type: 'StyleRule',
+    selectorText: { value: `.${name}` },
+    style: [{ name: 'background-color', value: color }],
+    variables: {},
+  }));
+
+/** A lazy bundle with `rules` in its `StyleInfo` and in its `CSS` section, and `apart` in a section alone. */
+function lazyBundle(
+  rules: Record<string, string>,
+  apart: Record<string, string>,
+): Uint8Array {
+  const section = (ruleList: unknown[]): unknown => ({
+    encoding: 'CSS',
+    content: { ruleList },
+  });
+  return encodeBundle(
+    {
+      styleInfo: { '0': backgrounds(rules) },
+      manifest: {},
+      cardType: 'react',
+      appType: 'DynamicComponent',
+      pageConfig: {},
+      lepusCode: { root: 'module.exports = "component"' },
+      customSections: {
+        CSS: section(backgrounds(rules)),
+        apart: section(backgrounds(apart)),
+      },
+      elementTemplates: {},
+    } as unknown as Tasm,
+  );
+}
+
+/** A card that leaves the page one function per step. The first two flush nothing. */
+const lazyStyles = `<lynx engine-version="4.2"><style>
+.both, .first, .second, .apart { background-color: red; height: 10px }
+</style><script thread="main">
+const page = __CreatePage('0', 0)
+for (const name of ['both', 'first', 'second', 'apart']) {
+  const element = __CreateView(0)
+  __SetID(element, name)
+  __SetClasses(element, name)
+  __AppendElement(page, element)
+}
+__FlushElementTree()
+const adopt = (section) => __AdoptStyleSheet(__LoadStyleSheet(section, '/first.web.bundle'))
+parent.styleSteps = {
+  first: () => lynx.fetchBundle('/first.web.bundle').then(() => parent.stepped('first')),
+  second: () => __QueryComponent('/second.web.bundle', () => parent.stepped('second')),
+  adopt: () => { adopt('CSS'); adopt('CSS'); __FlushElementTree() },
+  apart: () => { adopt('apart'); __FlushElementTree() },
+}
+</script></lynx>`;
+
 const files: Record<string, string | Uint8Array> = {
+  '/lazy-styles.xml': lazyStyles,
+  '/first.web.bundle': lazyBundle(
+    { both: 'blue', first: 'blue' },
+    { apart: 'blue' },
+  ),
+  '/second.web.bundle': lazyBundle({ both: 'green', second: 'green' }, {}),
   '/red.web.bundle': red,
   '/blue.web.bundle': blue,
   '/cut.web.bundle': red.subarray(0, red.length - 20),
@@ -274,12 +341,60 @@ async function run(): Promise<void> {
     undefined,
     'a removed view leaves no script URL',
   );
+  await checkLazyStyles();
   same(
     await evaluate(
       `performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('/dist/decode-worker/index.js')).length`,
     ),
     1,
     'the document has started one decode worker',
+  );
+}
+
+/** The backgrounds of `lazyStyles`' views. */
+async function checkLazyStyles(): Promise<void> {
+  const colors = (): Promise<Record<string, string>> =>
+    evaluate(
+      `Object.fromEntries(['both', 'first', 'second', 'apart'].map((id) => [id, getComputedStyle(document.getElementById('styles').shadowRoot.querySelector('#' + id)).backgroundColor]))`,
+    );
+  const [red, green, blue] = [
+    'rgb(255, 0, 0)',
+    'rgb(0, 128, 0)',
+    'rgb(0, 0, 255)',
+  ] as const;
+  await evaluate(
+    `(window.steps = [], window.stepped = (name) => { steps.push(name) }, openCard('styles', '/lazy-styles.xml'), void 0)`,
+  );
+  await waitFor(`loads.includes('styles')`, 'the card of the lazy styles');
+  const card = { both: red, first: red, second: red, apart: red };
+  same(await colors(), card, 'the card has its own colours');
+  await evaluate(`void styleSteps.first()`);
+  await waitFor(`steps.includes('first')`, 'the first lazy bundle');
+  const first = { ...card, both: blue, first: blue };
+  same(
+    await colors(),
+    first,
+    'the sheet of a fetched bundle applies to the page, with no call of the card',
+  );
+  await evaluate(`void styleSteps.second()`);
+  await waitFor(`steps.includes('second')`, 'the second lazy bundle');
+  const second = { ...first, both: green, second: green };
+  same(
+    await colors(),
+    second,
+    'so does the sheet of a queried component, after the one before it',
+  );
+  await evaluate(`void styleSteps.adopt()`);
+  same(
+    await colors(),
+    second,
+    'adopting the section of a sheet that applies already adds nothing',
+  );
+  await evaluate(`void styleSteps.apart()`);
+  same(
+    await colors(),
+    { ...second, apart: blue },
+    'a section the StyleInfo does not have applies when it is adopted',
   );
 }
 

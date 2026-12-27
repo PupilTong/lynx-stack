@@ -38,9 +38,8 @@
 //! other selector rewrites are absent because nothing here needs them: every
 //! other Lynx tag name is this DOM's real element name, the `page` element
 //! really is the document element (so `:root` matches natively), and there is
-//! no entry-name `:not([l-e-name])` guard, because a lazy bundle's CSS is its
-//! `CSS` custom section, adopted page-wide, and its `StyleInfo` is never
-//! adopted.
+//! no entry-name `:not([l-e-name])` guard, because a lazy bundle's sheet
+//! applies to the whole page, as in native Lynx.
 
 use std::borrow::Cow;
 use std::cmp::Reverse;

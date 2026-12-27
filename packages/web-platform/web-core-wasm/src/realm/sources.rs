@@ -14,17 +14,18 @@
 //! sections have. The page installs a URL once (`ts/runtime/containers.ts`), so
 //! nothing here is ever replaced and the sections of every container share one map.
 //!
-//! A container's page
-//! configuration and `StyleInfo` are decoded and not kept: page policy is the
-//! card's, and a fetched container's CSS applies when a script adopts one of
-//! its named sheets.
+//! A container's page configuration is decoded and not kept: page policy is the
+//! card's. Its `StyleInfo` is handed back for the engine to mount.
 //!
 //! The boot text is `web_core_engine::lynx::page`'s `boot_module`, written with the bundle's page configuration, the screen the main thread
 //! measured and the entry's URL.
 //!
 //! A style sheet is named by URL too: the bundle's own sheet, which the
 //! engine mounted when it loaded the bundle, or a named sheet of any
-//! container, kept here until a realm adopts it.
+//! container, kept here until a realm adopts it. The encoder writes the rules of
+//! a fetched container's `CSS` sections to its `StyleInfo` as well, so a named
+//! sheet whose rules stand there in one run counts as mounted with it and is not
+//! kept: a script that adopts it adds nothing.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -46,7 +47,7 @@ pub(crate) struct Screen {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum StyleSheetAt<'a> {
-  Bundle,
+  Mounted,
   Named(&'a Arc<PreparsedStyleSheet>),
 }
 
@@ -55,8 +56,16 @@ pub(crate) struct CardSources {
   card: Url,
   config: PageConfig,
   main_thread: FxHashMap<String, String>,
-  style_sheets: FxHashMap<String, Arc<PreparsedStyleSheet>>,
+  style_sheets: FxHashMap<String, Option<Arc<PreparsedStyleSheet>>>,
   entry: Option<Url>,
+}
+
+fn has_rules_of(sheet: &PreparsedStyleSheet, named: &PreparsedStyleSheet) -> bool {
+  named.rules.is_empty()
+    || sheet
+      .rules
+      .windows(named.rules.len())
+      .any(|run| run == named.rules)
 }
 
 impl CardSources {
@@ -75,7 +84,7 @@ impl CardSources {
       style_sheets: FxHashMap::default(),
       entry: table.entry,
     };
-    sources.hold(&container, table.main_thread, style_sheets);
+    sources.hold(&container, table.main_thread, style_sheets, None);
     sources
   }
 
@@ -84,29 +93,36 @@ impl CardSources {
     container: &Url,
     main_thread: Vec<(Url, String)>,
     style_sheets: BTreeMap<String, Arc<PreparsedStyleSheet>>,
+    mounted: Option<&PreparsedStyleSheet>,
   ) {
     self
       .main_thread
       .extend(main_thread.into_iter().map(|(at, body)| (at.into(), body)));
-    self.style_sheets.extend(
-      style_sheets
-        .into_iter()
-        .map(|(name, sheet)| (named_style_url(container, &name).into(), sheet)),
-    );
+    self
+      .style_sheets
+      .extend(style_sheets.into_iter().map(|(name, sheet)| {
+        let waits = !mounted.is_some_and(|mounted| has_rules_of(mounted, &sheet));
+        (
+          named_style_url(container, &name).into(),
+          waits.then_some(sheet),
+        )
+      }));
   }
 
   pub(crate) fn install_container(
     &mut self,
     url: &Url,
     sections: &BundleSections,
-  ) -> Result<(), String> {
-    let template =
+  ) -> Result<Option<PreparsedStyleSheet>, String> {
+    let mut template =
       web::decode(sections).map_err(|error| format!("{url} could not be decoded: {error}"))?;
+    let style_sheet = template.style_sheet.take();
+    let named = std::mem::take(&mut template.named_style_sheets);
     let table = template
       .function_body_table(url)
       .map_err(|conflict| conflict.to_string())?;
-    self.hold(url, table.main_thread, template.named_style_sheets);
-    Ok(())
+    self.hold(url, table.main_thread, named, style_sheet.as_ref());
+    Ok(style_sheet.filter(|sheet| !sheet.rules.is_empty()))
   }
 
   #[must_use]
@@ -117,9 +133,14 @@ impl CardSources {
   #[must_use]
   pub(crate) fn style_sheet_at(&self, url: &str) -> Option<StyleSheetAt<'_>> {
     if bundle_style_url(&self.card).as_str() == url {
-      return Some(StyleSheetAt::Bundle);
+      return Some(StyleSheetAt::Mounted);
     }
-    self.style_sheets.get(url).map(StyleSheetAt::Named)
+    let sheet = self.style_sheets.get(url)?;
+    Some(
+      sheet
+        .as_ref()
+        .map_or(StyleSheetAt::Mounted, StyleSheetAt::Named),
+    )
   }
 
   pub(crate) fn boot_text(&self, screen: Screen) -> Result<String, String> {

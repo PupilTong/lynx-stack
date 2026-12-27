@@ -18,10 +18,14 @@ use web_core_engine::link::{Document, NodeId, Point2D};
 use web_core_engine::lynx::page::PageConfig;
 use web_core_engine::lynx::page::dispatch::{DISPATCH_BEGIN, OUTCOME_STOPPED};
 use web_core_engine::lynx::page::value::HostArgument;
+use web_core_style_info::css_property::CSSPropertyEnum;
+use web_core_style_info::css_tokenizer::token_types::IDENT_TOKEN;
+use web_core_style_info::raw_style_info::{OneSimpleSelectorType, RawStyleInfo, RuleType};
+use web_core_style_info::raw_style_info_map::RawStyleInfoMap;
 
 use super::{CardSources, Event, LONG_PRESS, Payload, Realm, Screen, StyleSheetAt};
 use crate::engine::{Engine, Viewport};
-use crate::fixtures;
+use crate::fixtures::{self, rule};
 
 const DISPATCH_END: u32 = 2;
 const DISPATCH_GLOBAL: u32 = 4;
@@ -156,14 +160,78 @@ fn a_style_sheet_is_named_by_its_url() {
   ));
   assert!(matches!(
     sources.style_sheet_at("https://cards.example/basic-bindtap.web.bundle/style-info.css"),
-    Some(StyleSheetAt::Bundle)
+    Some(StyleSheetAt::Mounted)
   ));
   assert!(
     sources
       .style_sheet_at("https://cdn.example/lazy.bundle/style-info.css")
       .is_none(),
-    "a fetched container's StyleInfo is not kept"
+    "a fetched container's StyleInfo is mounted, not kept"
   );
+}
+
+fn class_rules(colors: &[(&str, &str)]) -> RawStyleInfo {
+  let mut info = RawStyleInfo::default();
+  for &(class, color) in colors {
+    info.push_rule(
+      0,
+      rule(
+        RuleType::Declaration,
+        OneSimpleSelectorType::ClassSelector,
+        class,
+        &[(CSSPropertyEnum::BackgroundColor, IDENT_TOKEN, color)],
+        vec![],
+      ),
+    );
+  }
+  info
+}
+
+#[test]
+fn a_container_answers_its_own_sheet_once_and_the_sections_it_covers_as_mounted() {
+  let mut engine = engine();
+  let mut sources = sources(&mut engine);
+  let all = [("a", "red"), ("b", "green"), ("c", "blue")];
+  let mut map = RawStyleInfoMap::default();
+  map.insert("whole".to_owned(), class_rules(&all));
+  map.insert("part".to_owned(), class_rules(&all[1..]));
+  map.insert("empty".to_owned(), class_rules(&[]));
+  map.insert("other".to_owned(), class_rules(&[("a", "blue")]));
+  map.insert("apart".to_owned(), class_rules(&[all[0], all[2]]));
+  let named = map.to_bytes().expect("the map serializes").to_vec();
+  let sections = |own: &[(&str, &str)]| BundleSections {
+    style_info: Some(class_rules(own).to_bytes().expect("serializes").to_vec()),
+    custom_sections_style_info: Some(named.clone()),
+    ..BundleSections::default()
+  };
+  let lazy = Url::parse("https://cdn.example/lazy.bundle").unwrap();
+  let sheet = sources
+    .install_container(&lazy, &sections(&all))
+    .expect("the container installs")
+    .expect("a sheet to mount");
+  assert_eq!(sheet.rules.len(), 3);
+  let mounted = |sources: &CardSources, container: &Url, name: &str| {
+    let at = named_style_url(container, name);
+    matches!(
+      sources
+        .style_sheet_at(at.as_str())
+        .expect("an installed sheet"),
+      StyleSheetAt::Mounted
+    )
+  };
+  for name in ["whole", "part", "empty"] {
+    assert!(mounted(&sources, &lazy, name), "{name}");
+  }
+  for name in ["other", "apart"] {
+    assert!(!mounted(&sources, &lazy, name), "{name}");
+  }
+
+  let plain = Url::parse("https://cdn.example/plain.bundle").unwrap();
+  let sheet = sources
+    .install_container(&plain, &sections(&[]))
+    .expect("the container installs");
+  assert_eq!(sheet, None, "a sheet without rules is not mounted");
+  assert!(!mounted(&sources, &plain, "whole"));
 }
 
 #[test]

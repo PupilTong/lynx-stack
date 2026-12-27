@@ -59,12 +59,12 @@ Status values:
 
 ### Style sheets
 
-| Member              | Status                                                                                                                                                                                                 |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `hasStyleSheet`     | implemented: `hasStyleSheet`. True for the bundle's own sheet's URL and for the URL of each named sheet of an installed container (`src/bundle/section_url.rs`), resolved against the page's base URL. |
-| `adoptStyleSheet`   | implemented: `adoptStyleSheet`, which mounts the named sheet the URL names (the bundle's own is already mounted). A `shadowRoot` argument, a frame's in the shared modules, is unsupported.            |
-| `preloadStyleSheet` | inert: a container's sheets are in memory once it is installed, so there is nothing to request ahead.                                                                                                  |
-| `replaceStyleSheet` | implemented by the page (`ts/runtime/entry-style.ts`, "Loads" below): the CSS hot update of the card, after the call has returned. One that names another bundle warns and does nothing.               |
+| Member              | Status                                                                                                                                                                                                                                          |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hasStyleSheet`     | implemented: `hasStyleSheet`. True for the bundle's own sheet's URL and for the URL of each named sheet of an installed container (`src/bundle/section_url.rs`), resolved against the page's base URL.                                          |
+| `adoptStyleSheet`   | implemented: `adoptStyleSheet`, which mounts the named sheet the URL names. The bundle's own, and one whose rules a container's `StyleInfo` has, are already mounted. A `shadowRoot` argument, a frame's in the shared modules, is unsupported. |
+| `preloadStyleSheet` | inert: a container's sheets are in memory once it is installed, so there is nothing to request ahead.                                                                                                                                           |
+| `replaceStyleSheet` | implemented by the page (`ts/runtime/entry-style.ts`, "Loads" below): the CSS hot update of the card, after the call has returned. One that names another bundle warns and does nothing.                                                        |
 
 ### Scripts, timers, frames, the background thread
 
@@ -162,8 +162,8 @@ go to the engine with `start`.
   `lynx.QueryComponent` in the background thread) is fetched and installed once per
   view, whichever thread asks (`ts/runtime/containers.ts`). The realm asks with
   `loadBundle` and `bundleLoaded` answers. `RealmCalls.installContainer` gives the
-  engine the sections, which keeps the main-thread bodies and the named style
-  sheets by URL, and `updateBTSChunk` gives the Worker the blob URLs under the name
+  engine the sections, which mounts the `StyleInfo` for the whole page, keeps the
+  main-thread bodies and the named style sheets by URL, and flushes, and `updateBTSChunk` gives the Worker the blob URLs under the name
   the script used; only then is either thread answered. A fetched URL answers `true`
   from then on, for the life of the view. The card's own URL counts as fetched from
   the start. A failure is not remembered. A file that is no bundle is a failed load.

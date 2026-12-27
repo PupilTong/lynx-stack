@@ -1973,9 +1973,8 @@ export function __WebCoreWasmComputedStyleMap(
  *
  * `entryName` is ignored. web-core writes it to `l-e-name`, which only its
  * entry-name guard reads; that guard separates a lazy bundle's own
- * `StyleInfo` from its host card's, and a lazy bundle's `StyleInfo` is never
- * adopted here: its CSS is its `CSS` custom section, which the card adopts
- * page-wide through `__LoadStyleSheet` and `__AdoptStyleSheet`.
+ * `StyleInfo` from its host card's, and here a lazy bundle's `StyleInfo`
+ * applies to the whole page, as in native Lynx.
  */
 export function __SetCSSId(
   elements: unknown,

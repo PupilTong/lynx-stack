@@ -7,7 +7,14 @@
 //! A test reads its card when it runs, so the crate's tests compile in a
 //! checkout where the cards are not built, as `cargo clippy --tests` needs. The
 //! page takes a bundle apart before the engine sees it; `split` stands in for it
-//! here.
+//! here. `rule` makes the rules of a sheet that no card has.
+
+use web_core_style_info::css_property::{
+  CSSProperty, CSSPropertyEnum, ParsedDeclaration, ValueToken,
+};
+use web_core_style_info::raw_style_info::{
+  DeclarationBlock, OneSimpleSelector, OneSimpleSelectorType, Rule, RulePrelude, RuleType, Selector,
+};
 
 use crate::bundle::web::BundleSections;
 
@@ -50,4 +57,41 @@ fn split(bundle: &[u8]) -> BundleSections {
     }
   }
   sections
+}
+
+pub(crate) fn rule(
+  rule_type: RuleType,
+  selector_type: OneSimpleSelectorType,
+  selector: &str,
+  declarations: &[(CSSPropertyEnum, u8, &str)],
+  nested_rules: Vec<Rule>,
+) -> Rule {
+  Rule {
+    rule_type,
+    prelude: RulePrelude {
+      selector_list: vec![Selector {
+        simple_selectors: vec![OneSimpleSelector {
+          selector_type,
+          value: selector.to_owned(),
+        }],
+      }],
+    },
+    declaration_block: DeclarationBlock {
+      declarations: declarations
+        .iter()
+        .map(|&(id, token_type, value)| ParsedDeclaration {
+          property_id: CSSProperty {
+            id,
+            unknown_name: None,
+          },
+          value_token_list: vec![ValueToken {
+            token_type,
+            value: value.to_owned(),
+          }],
+          is_important: false,
+        })
+        .collect(),
+    },
+    nested_rules,
+  }
 }

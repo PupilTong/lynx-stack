@@ -1203,10 +1203,16 @@ test.describe('reactlynx3 tests', () => {
         test.skip(isSSR, 'Lazy Component not support on SSR');
         await goto(page, title);
         await wait(500);
+        // web-core-wasm-e2e, owner's ruling 2026-12-23 (keep native behaviour,
+        // `docs/lynx-view-compat.md` of web-core-wasm, "A lazy bundle's style
+        // sheet"): the sheet applies to the whole page, after the card's.
+        const card = isWebCoreWasm(test.info())
+          ? 'rgb(255, 165, 0)' // orange
+          : 'rgb(255, 0, 0)'; // red
         await expect(page.locator('.container').nth(0)).toHaveCSS(
           'background-color',
-          'rgb(255, 0, 0)',
-        ); // red
+          card,
+        );
         await expect(page.locator('.container').nth(1)).toHaveCSS(
           'background-color',
           'rgb(255, 165, 0)',
@@ -1238,6 +1244,21 @@ test.describe('reactlynx3 tests', () => {
         test.skip(isSSR, 'Lazy Component not support on SSR');
         await goto(page, title);
         await wait(500);
+        if (isWebCoreWasm(test.info())) {
+          // web-core-wasm-e2e, owner's ruling 2026-12-23 (keep native
+          // behaviour, as above): both sheets apply to the whole page, and that
+          // of the bundle which finished loading last, orange or gray, colours
+          // all three.
+          const containers = page.locator('.container');
+          await expect(containers).toHaveCount(3);
+          const colors = await containers.evaluateAll((all) =>
+            all.map((element) => getComputedStyle(element).backgroundColor)
+          );
+          expect(['rgb(255, 165, 0)', 'rgb(128, 128, 128)'])
+            .toContain(colors[0]);
+          expect(colors).toEqual([colors[0], colors[0], colors[0]]);
+          return;
+        }
         await expect(page.locator('.container').nth(0)).toHaveCSS(
           'background-color',
           'rgb(255, 0, 0)',

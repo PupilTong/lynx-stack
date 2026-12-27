@@ -19,8 +19,8 @@
 // As in web-core, an update of the other kind than the card's (`isLazy`) or
 // without `StyleInfo` is left out: the hot update runtime does not know on web
 // which entry a chunk is of, and sends the update of a lazy bundle for the card.
-// The style sheet of a lazy bundle itself is not applied in this runtime
-// (`containers.ts`), so an update that names one is refused.
+// The engine keeps no handle of a lazy bundle's sheet (`containers.ts`), so an
+// update that names one is refused.
 
 import type { BundleSections, RealmCalls } from './protocol.ts';
 import { decodeBundle } from './resource-loader.ts';

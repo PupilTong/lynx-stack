@@ -52,7 +52,7 @@ export class Engine {
     hasStyleSheet(url: string): boolean;
     insertBefore(parent: number, child: number, reference?: number | null): void;
     inspectorSheetRule(sheet: number, index: number): string[] | undefined;
-    installContainer(url: string, config?: string | null, style_info?: Uint8Array | null, custom_sections_style_info?: Uint8Array | null, lepus_code?: Uint8Array | null, custom_sections?: Uint8Array | null): void;
+    installContainer(url: string, config?: string | null, style_info?: Uint8Array | null, custom_sections_style_info?: Uint8Array | null, lepus_code?: Uint8Array | null, custom_sections?: Uint8Array | null): boolean;
     invokeElementMethod(node_id: number, method: string, params: string): any;
     laidOutRect(node_id: number): string;
     listenerClosed(node_id: number, name: string): void;
@@ -169,7 +169,7 @@ export interface InitOutput {
     readonly engine_hasStyleSheet: (a: number, b: number, c: number) => number;
     readonly engine_insertBefore: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly engine_inspectorSheetRule: (a: number, b: number, c: number) => [number, number, number, number];
-    readonly engine_installContainer: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => [number, number];
+    readonly engine_installContainer: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => [number, number, number];
     readonly engine_invokeElementMethod: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly engine_laidOutRect: (a: number, b: number) => [number, number, number, number];
     readonly engine_listenerClosed: (a: number, b: number, c: number, d: number) => [number, number];

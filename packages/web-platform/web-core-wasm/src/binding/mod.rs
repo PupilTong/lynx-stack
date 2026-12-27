@@ -174,7 +174,7 @@ impl Engine {
     custom_sections_style_info: Option<Vec<u8>>,
     lepus_code: Option<Vec<u8>>,
     custom_sections: Option<Vec<u8>>,
-  ) -> Result<(), JsError> {
+  ) -> Result<bool, JsError> {
     let container = host(Url::parse(url).map_err(|error| format!("{url}: {error}")))?;
     let sources = host(
       self
@@ -182,7 +182,7 @@ impl Engine {
         .sources_mut()
         .ok_or_else(|| "no bundle has been loaded".to_owned()),
     )?;
-    host(sources.install_container(
+    let sheet = host(sources.install_container(
       &container,
       &BundleSections {
         config,
@@ -191,7 +191,11 @@ impl Engine {
         lepus_code,
         custom_sections,
       },
-    ))
+    ))?;
+    if let Some(sheet) = &sheet {
+      self.inner.mount_style_sheet(sheet);
+    }
+    Ok(sheet.is_some())
   }
 
   #[wasm_bindgen(js_name = replaceEntrySheet)]
@@ -237,7 +241,7 @@ impl Engine {
   pub fn adopt_style_sheet(&mut self, url: &str) -> Result<(), JsError> {
     let sources = host(self.loaded())?;
     let sheet = match sources.style_sheet_at(url) {
-      Some(StyleSheetAt::Bundle) => return Ok(()),
+      Some(StyleSheetAt::Mounted) => return Ok(()),
       Some(StyleSheetAt::Named(sheet)) => Arc::clone(sheet),
       None => {
         return Err(JsError::new(&format!(

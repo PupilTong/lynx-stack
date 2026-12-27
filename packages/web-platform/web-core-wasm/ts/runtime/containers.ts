@@ -13,8 +13,10 @@
 // knows a container by its absolute URL; so each name is told to the Worker
 // once more. A failure is not kept: the next call loads again.
 //
-// The container's page configuration and its own style sheet are not applied.
-// Its CSS applies when a script adopts a section of it by name.
+// The container's page configuration is not applied. Its own style sheet, its
+// `StyleInfo`, applies to the whole page when the container is installed, so
+// once, and after the sheets that are there. A script that adopts a section of
+// the same rules by name adds nothing (`src/realm/sources.rs`).
 
 import type { ExternalBundleResponse } from '@lynx-js/web-core/endpoints';
 

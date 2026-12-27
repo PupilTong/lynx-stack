@@ -870,21 +870,27 @@ page has only what the engine draws, so the card is read from the engine
     page changes after the call has returned, with a flush of its own, and what is wrong
     with the bundle is an error on the console, where web-core's call throws.
   - An update that names a lazy bundle is refused, with one warning per bundle:
-    a container's own style sheet is not applied here.
+    the engine keeps no handle of a container's sheet to replace.
   - A running animation takes the new keyframes of its `@keyframes` rule and keeps its
     time, as in web-core. One whose `@keyframes` rule is removed goes on with the
     keyframes it has, one that waits for a rule of its name does not start when the
     update brings the rule alone, and a loaded font of a removed `@font-face` rule
     stays in use (`web-core-engine/README.md`, "Style sheets").
 - **A lazy bundle's style sheet** applies to the whole page, after the card's
-  sheet, as in native Lynx: ReactLynx adopts the bundle's `CSS` section with
-  `__LoadStyleSheet` and `__AdoptStyleSheet`.
-  With two bundles that have the same selector the one adopted last wins, which
-  is the one that finished loading last. web-core has neither function; it
-  applies the `StyleInfo` of a bundle `lynx.fetchBundle` loads as soon as it is
-  decoded, for the whole page too (`LynxViewInstance.ts:469-501`), and scopes the
-  style of a bundle loaded with `__QueryComponent` to its own elements. Here
-  neither kind's `StyleInfo` or page configuration is applied.
+  sheet, as in native Lynx. The runtime applies the `StyleInfo` of a bundle that
+  `lynx.fetchBundle`, `__QueryComponent`, `lynx.QueryComponent` or a lazy import
+  loads when it installs the bundle, which it does once per view and URL. With two
+  bundles that have the same selector the one that finished loading last wins.
+  web-core does the same for a bundle `lynx.fetchBundle` loads
+  (`LynxViewInstance.ts:469-501`), and scopes the style of a bundle loaded with
+  `__QueryComponent` to its own elements: there a rule of the component does not
+  reach the card, nor a rule of the card the component.
+  A bundle for `lynx.fetchBundle` carries the rules of its `CSS` sections twice, in
+  the `StyleInfo` and by name. ReactLynx adopts the `CSS` section with
+  `__LoadStyleSheet` and `__AdoptStyleSheet`, which web-core does not have; for
+  a section whose rules the `StyleInfo` has, that adds nothing here. A
+  section whose rules it does not have applies when it is adopted. The page
+  configuration of a loaded bundle is not applied.
 - **`<list>`.** The component is the engine's.
   What a card sees differently from web-core:
   - cells are built lazily: the ones within about a scrollport of the visible
