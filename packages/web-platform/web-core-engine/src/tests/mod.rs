@@ -23,6 +23,7 @@ mod harness_smoke;
 mod if_function;
 mod incremental_relayout;
 mod inheritance_computed;
+mod keyframes_change;
 mod layout;
 mod matched_styles;
 mod media_queries;

@@ -51,10 +51,10 @@
 //! created and immediately frozen at its start, and plays from zero on
 //! reveal.
 
+mod keyframes;
 pub(crate) mod wake;
 
 use rustc_hash::FxHashSet;
-use stylo::context::{SharedStyleContext, StyleSystemOptions};
 use stylo::data::ElementData;
 use stylo::dom::OpaqueNode;
 use stylo::driver;
@@ -70,7 +70,7 @@ use stylo_atoms::Atom;
 
 use crate::layout_output::{AnimationOutput, Noted};
 use crate::style::damage::StyleDamage;
-use crate::style::flush::{LayoutThreadStateGuard, NO_PAINTERS, RecalcStyle};
+use crate::style::flush::{LayoutThreadStateGuard, RecalcStyle};
 use crate::style::timeline::ScrollTimelines;
 use crate::tree::document::{Document, NodeId};
 use crate::tree::node::{ANIMATES_OPACITY, ANIMATES_TRANSFORM, Node};
@@ -457,7 +457,7 @@ impl Document {
 
   pub(crate) fn sync_animation_state(&mut self) -> bool {
     let cancelled = self.drop_cancelled_animations();
-    let mut relayout = !cancelled.is_empty() && self.recascade_cancelled_animations(&cancelled);
+    let mut relayout = !cancelled.is_empty() && self.recascade_animations_of(&cancelled);
 
     let handle = self.animations().context_handle();
     let mut held = std::mem::take(&mut self.animations_mut().held);
@@ -585,8 +585,8 @@ impl Document {
       })
   }
 
-  fn recascade_cancelled_animations(&mut self, cancelled: &[NodeId]) -> bool {
-    let root = self.hint_animated_elements(cancelled);
+  fn recascade_animations_of(&mut self, elements: &[NodeId]) -> bool {
+    let root = self.hint_animated_elements(elements);
     let tick = self.recascade_animated_elements(root);
     tick.relayout
   }
@@ -722,8 +722,6 @@ impl Document {
   }
 
   pub(super) fn recascade_animated_elements(&mut self, root: NodeId) -> AnimationTick {
-    let now = self.animations().now();
-    let animations = self.animations().context_handle();
     let phase = self.begin_flush_phase();
     let snapshots = SnapshotMap::new();
     let traversed = {
@@ -731,17 +729,7 @@ impl Document {
         .get(root)
         .expect("the document element is never removed");
       let guards = self.style_engine().rule_guards();
-      let shared = SharedStyleContext {
-        stylist: self.style_engine().stylist(),
-        visited_styles_enabled: false,
-        options: StyleSystemOptions::default(),
-        guards: guards.guards(),
-        current_time_for_animations: now,
-        traversal_flags: TraversalFlags::AnimationOnly,
-        snapshot_map: &snapshots,
-        animations,
-        registered_speculative_painters: &NO_PAINTERS,
-      };
+      let shared = self.style_context(&guards, &snapshots, TraversalFlags::AnimationOnly);
       let traversal = RecalcStyle::new(shared, self.arenas().container_units_flag());
       let token = <RecalcStyle<'_> as stylo::traversal::DomTraversal<&Node>>::pre_traverse(
         root_ref,
