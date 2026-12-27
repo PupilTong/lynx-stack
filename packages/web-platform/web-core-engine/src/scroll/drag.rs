@@ -18,6 +18,7 @@
 //! is no lock when one container is the nearest for both axes.
 //!
 //! What a sequence gives:
+//! - `tracked`: the press is held here, so the runtime reports its moves and its end.
 //! - `consumed`: a step of it moved something. It is a scroll from then on, so the page's press
 //!   state ends and there is no tap. Movement that scrolled nothing leaves both alone.
 //! - `stopped`: the press came down on a container that the user's own input had left moving, and
@@ -29,10 +30,18 @@
 //! drags when the runtime allows it, but not from selectable text, where its
 //! drag selects.
 //!
+//! A cancel is no release: it leaves no fling, and what the press held only
+//! settles.
+//!
+//! A wheel event belongs to the axis it turns further on, the vertical one in
+//! a tie. When a container claims that axis (`Document::claimed_scroll_axes`)
+//! the event is the engine's with both its components, whether or not it moves
+//! something; else it is the page's around the view, and nothing moves.
+//!
 //! The release velocity is read from the last samples within a short window,
 //! and is zero when the pointer rested before the release.
 
-use euclid::default::{Point2D, Vector2D};
+use euclid::default::{Point2D, Size2D, Vector2D};
 use smallvec::SmallVec;
 
 use super::ScrollAxes;
@@ -43,6 +52,8 @@ use crate::tree::document::{Document, NodeId};
 
 const DRAG_SLOP: f32 = 8.0;
 
+const WHEEL_LINE_PX: f32 = 16.0;
+
 const VELOCITY_WINDOW_SECONDS: f64 = 0.1;
 
 const VELOCITY_MIN_SPAN_SECONDS: f64 = 0.005;
@@ -51,8 +62,23 @@ const VELOCITY_SAMPLES: usize = 8;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PointerAnswer {
+  pub tracked: bool,
   pub consumed: bool,
   pub stopped: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WheelAnswer {
+  NoContainer,
+  AtRest,
+  Moved,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WheelUnit {
+  Pixel,
+  Line,
+  Page,
 }
 
 #[derive(Debug, Default)]
@@ -115,7 +141,7 @@ impl Document {
     now: f64,
     prevented: bool,
   ) -> PointerAnswer {
-    self.pointer_up(pointer, now);
+    self.pointer_cancel(pointer, now);
     if !position.is_finite() {
       return PointerAnswer::default();
     }
@@ -131,10 +157,11 @@ impl Document {
       None
     };
     let answer = PointerAnswer {
+      tracked: stopped || from.is_some(),
       consumed: false,
       stopped,
     };
-    if stopped || from.is_some() {
+    if answer.tracked {
       self.motion_mut().presses.push(Press {
         pointer,
         gesture,
@@ -209,38 +236,70 @@ impl Document {
   }
 
   pub fn pointer_up(&mut self, pointer: PointerId, now: f64) -> PointerAnswer {
+    self.end_press(pointer, now, false)
+  }
+
+  pub fn pointer_cancel(&mut self, pointer: PointerId, now: f64) -> PointerAnswer {
+    self.end_press(pointer, now, true)
+  }
+
+  fn end_press(&mut self, pointer: PointerId, now: f64, cancelled: bool) -> PointerAnswer {
     let presses = &mut self.motion_mut().presses;
     let Some(index) = presses.iter().position(|press| press.pointer == pointer) else {
       return PointerAnswer::default();
     };
     let press = presses.remove(index);
     match press.from {
-      Some(from) if press.answer.consumed => {
+      Some(from) if press.answer.consumed && !cancelled => {
         let velocity = press.track.release_velocity(now);
         self.release_drag(from, press.gesture, velocity, now);
       }
       _ => self.end_gesture(press.gesture, Some(now)),
     }
-    press.answer
+    PointerAnswer {
+      tracked: false,
+      ..press.answer
+    }
   }
 
   pub fn scroll_wheel(
     &mut self,
     target: NodeId,
     delta: Vector2D<f32>,
+    unit: WheelUnit,
     now: f64,
     prevented: bool,
-  ) -> bool {
-    if prevented || !delta.is_finite() {
-      return false;
+  ) -> WheelAnswer {
+    if prevented || !delta.is_finite() || delta == Vector2D::zero() {
+      return WheelAnswer::NoContainer;
+    }
+    let claimed = self.claimed_scroll_axes(target);
+    let horizontal = delta.x.abs() > delta.y.abs();
+    if !(if horizontal { claimed.x } else { claimed.y }) {
+      return WheelAnswer::NoContainer;
     }
     let axes = ScrollAxes {
       x: delta.x != 0.0,
       y: delta.y != 0.0,
     };
-    self
-      .chain_start(target, axes)
-      .is_some_and(|from| self.move_chain(from, delta, MovedBy::Wheel(now)) != Vector2D::zero())
+    let Some(from) = self.chain_start(target, axes) else {
+      return WheelAnswer::AtRest;
+    };
+    let delta = match unit {
+      WheelUnit::Pixel => delta,
+      WheelUnit::Line => delta * WHEEL_LINE_PX,
+      WheelUnit::Page => {
+        let port = self
+          .scroll_box(from)
+          .map_or_else(Size2D::zero, |scroll_box| scroll_box.scrollport);
+        Vector2D::new(delta.x * port.width, delta.y * port.height)
+      }
+    };
+    if self.move_chain(from, delta, MovedBy::Wheel(now)) == Vector2D::zero() {
+      WheelAnswer::AtRest
+    } else {
+      WheelAnswer::Moved
+    }
   }
 
   fn drag_axes(&self, from: NodeId, travel: Vector2D<f32>) -> ScrollAxes {

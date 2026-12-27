@@ -21,6 +21,11 @@
 //! chain where its `overscroll-behavior` says so, but takes nothing. So a
 //! chain starts at the first container over the target that either takes a
 //! scroll or ends the chain on an axis.
+//!
+//! A container claims an axis when the user can scroll it there and it has a
+//! range, or when its `overscroll-behavior` ends the chain there. What no
+//! container over a target claims is the page's around the view, for a wheel
+//! ([`super::drag`]) as for a finger, whose axes the runtime tells the browser.
 
 use euclid::default::Vector2D;
 use smallvec::SmallVec;
@@ -173,19 +178,38 @@ impl Document {
     let mut open = ScrollAxes { x: true, y: true };
     let (mut x, mut y) = (None, None);
     for (id, link) in self.scroll_chain(from) {
-      let range = self
-        .scroll_box(id)
-        .map_or_else(Vector2D::zero, |scroll_box| scroll_box.max_offset());
-      if open.x && link.user_scrollable.x && range.x > 0.0 {
+      let takes = self.takes_scroll(id, link);
+      if open.x && takes.x {
         x.get_or_insert(id);
       }
-      if open.y && link.user_scrollable.y && range.y > 0.0 {
+      if open.y && takes.y {
         y.get_or_insert(id);
       }
       open.x &= link.chains.x;
       open.y &= link.chains.y;
     }
     [x, y]
+  }
+
+  #[must_use]
+  pub fn claimed_scroll_axes(&self, target: NodeId) -> ScrollAxes {
+    let mut claimed = ScrollAxes::NONE;
+    for (id, link) in self.scroll_chain(target) {
+      let takes = self.takes_scroll(id, link);
+      claimed.x |= takes.x || !link.chains.x;
+      claimed.y |= takes.y || !link.chains.y;
+    }
+    claimed
+  }
+
+  fn takes_scroll(&self, id: NodeId, link: ChainLink) -> ScrollAxes {
+    let range = self
+      .scroll_box(id)
+      .map_or_else(Vector2D::zero, |scroll_box| scroll_box.max_offset());
+    ScrollAxes {
+      x: link.user_scrollable.x && range.x > 0.0,
+      y: link.user_scrollable.y && range.y > 0.0,
+    }
   }
 
   pub(super) fn scroll_chain(&self, from: NodeId) -> SmallVec<[(NodeId, ChainLink); 4]> {
@@ -204,6 +228,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
   use super::super::tests::nested_scrollers_with;
+  use super::super::{WheelAnswer, WheelUnit};
   use super::*;
   use crate::style::engine::StylesheetOrigin;
   use crate::tree::document::tests::device;
@@ -233,7 +258,9 @@ mod tests {
   }
 
   fn wheel(document: &mut Document, target: NodeId, x: f32, y: f32) -> bool {
-    document.scroll_wheel(target, Vector2D::new(x, y), 0.0, false)
+    let delta = Vector2D::new(x, y);
+    let answer = document.scroll_wheel(target, delta, WheelUnit::Pixel, 0.0, false);
+    answer == WheelAnswer::Moved
   }
 
   fn at(document: &Document, id: NodeId) -> (f32, f32) {
@@ -519,5 +546,62 @@ mod tests {
     wheel(&mut document, inner, 50.0, 50.0);
     assert_eq!(at(&document, inner), (50.0, 0.0));
     assert_eq!(at(&document, outer), (0.0, 50.0));
+  }
+
+  fn claimed(document: &Document, id: NodeId) -> (bool, bool) {
+    let axes = document.claimed_scroll_axes(id);
+    (axes.x, axes.y)
+  }
+
+  #[test]
+  fn an_axis_is_claimed_by_a_range_or_by_the_end_of_the_chain() {
+    let (mut document, outer, inner) = driven("");
+    let root = document.document_element().id();
+    assert_eq!(claimed(&document, root), (false, false));
+    assert_eq!(claimed(&document, outer), (false, true));
+    assert_eq!(claimed(&document, inner), (true, true));
+    document.add_stylesheet(
+      ".inner { overflow-y: hidden; flex-shrink: 0; } .tall { width: 500px; }
+       .outer { overflow: hidden; }",
+      StylesheetOrigin::Author,
+    );
+    document.layout();
+    assert_eq!(claimed(&document, outer), (false, false), "not the user's");
+    assert_eq!(claimed(&document, inner), (true, false));
+    document.add_stylesheet(
+      ".outer { overscroll-behavior-y: contain; }",
+      StylesheetOrigin::Author,
+    );
+    document.layout();
+    assert_eq!(claimed(&document, outer), (false, true));
+    assert_eq!(claimed(&document, inner), (true, true), "cumulative");
+  }
+
+  #[test]
+  fn a_wheel_is_taken_by_its_larger_axis_alone() {
+    let (mut document, _, inner) = driven(
+      ".outer { overflow: hidden; } .inner { overflow-y: hidden; flex-shrink: 0; }
+       .tall { width: 500px; }",
+    );
+    let mut turn = |x, y| {
+      let answer = document.scroll_wheel(inner, Vector2D::new(x, y), WheelUnit::Pixel, 0.0, false);
+      (answer, at(&document, inner).0)
+    };
+    assert_eq!(turn(10.0, 20.0), (WheelAnswer::NoContainer, 0.0));
+    assert_eq!(turn(20.0, 20.0), (WheelAnswer::NoContainer, 0.0), "a tie");
+    assert_eq!(turn(20.0, 10.0), (WheelAnswer::Moved, 20.0));
+    assert_eq!(turn(-90.0, 0.0), (WheelAnswer::Moved, 0.0));
+    assert_eq!(turn(-90.0, 0.0), (WheelAnswer::AtRest, 0.0));
+  }
+
+  #[test]
+  fn a_wheel_counts_in_lines_and_in_scrollports_too() {
+    let (mut document, _, inner) = driven("");
+    let mut turn = |unit, y| {
+      document.scroll_wheel(inner, Vector2D::new(0.0, y), unit, 0.0, false);
+      at(&document, inner)
+    };
+    assert_eq!(turn(WheelUnit::Line, 3.0), (0.0, 48.0));
+    assert_eq!(turn(WheelUnit::Page, 1.0), (0.0, 148.0));
   }
 }

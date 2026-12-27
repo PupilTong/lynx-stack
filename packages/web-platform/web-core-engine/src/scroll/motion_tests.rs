@@ -8,7 +8,7 @@
 
 use euclid::default::{Point2D, Vector2D};
 
-use super::{PointerAnswer, ScrollBehavior};
+use super::{PointerAnswer, ScrollBehavior, WheelAnswer, WheelUnit};
 use crate::input::PointerKind;
 use crate::style::engine::StylesheetOrigin;
 use crate::tree::document::tests::device;
@@ -115,9 +115,13 @@ impl Page {
   }
 
   fn wheel(&mut self, y: f32) -> bool {
-    self
-      .document
-      .scroll_wheel(self.scroller, Vector2D::new(0.0, y), self.now, false)
+    self.document.scroll_wheel(
+      self.scroller,
+      Vector2D::new(0.0, y),
+      WheelUnit::Pixel,
+      self.now,
+      false,
+    ) == WheelAnswer::Moved
   }
 
   fn frame(&mut self) -> bool {
@@ -172,19 +176,29 @@ fn close(value: f32, expected: f32) {
 }
 
 const NOTHING: PointerAnswer = PointerAnswer {
+  tracked: true,
   consumed: false,
   stopped: false,
 };
 
 const CONSUMED: PointerAnswer = PointerAnswer {
+  tracked: true,
   consumed: true,
   stopped: false,
 };
 
 const STOPPED: PointerAnswer = PointerAnswer {
+  tracked: true,
   consumed: false,
   stopped: true,
 };
+
+const fn ended(answer: PointerAnswer) -> PointerAnswer {
+  PointerAnswer {
+    tracked: false,
+    ..answer
+  }
+}
 
 #[test]
 fn a_drag_starts_past_the_slop_and_then_follows_the_pointer() {
@@ -198,7 +212,7 @@ fn a_drag_starts_past_the_slop_and_then_follows_the_pointer() {
   close(page.y(), 22.0);
   assert_eq!(page.drag_to(471.0), CONSUMED);
   close(page.y(), 21.0);
-  assert_eq!(page.rest_then_release(), CONSUMED);
+  assert_eq!(page.rest_then_release(), ended(CONSUMED));
   assert!(!page.frame());
 }
 
@@ -207,7 +221,7 @@ fn a_drag_that_moves_nothing_is_not_consumed() {
   let mut page = long();
   page.touch(500.0);
   assert_eq!(page.drag_to(600.0), NOTHING);
-  assert_eq!(page.release(), NOTHING);
+  assert_eq!(page.release(), ended(NOTHING));
   assert!(!page.frame());
   assert_eq!(page.moves(), (0.0, false));
 }
@@ -232,12 +246,13 @@ fn a_prevented_down_starts_no_drag_and_a_prevented_wheel_scrolls_nothing() {
   page
     .document
     .pointer_down(page.scroller, 1, PointerKind::Touch, at, page.now, true);
-  assert_eq!(page.drag_to(400.0), NOTHING);
+  assert_eq!(page.drag_to(400.0), PointerAnswer::default());
   let delta = Vector2D::new(0.0, 40.0);
-  assert!(
-    !page
+  assert_eq!(
+    page
       .document
-      .scroll_wheel(page.scroller, delta, page.now, true)
+      .scroll_wheel(page.scroller, delta, WheelUnit::Pixel, page.now, true),
+    WheelAnswer::NoContainer
   );
   close(page.y(), 0.0);
 }
@@ -316,7 +331,7 @@ fn a_down_on_a_flinging_scroller_stops_it_and_gives_no_tap() {
   assert!(page.document.is_scroll_moving(page.scroller));
   page.frame();
   close(page.y(), at);
-  assert_eq!(page.release(), STOPPED);
+  assert_eq!(page.release(), ended(STOPPED));
   assert!(!page.frame());
   close(page.y(), at);
 }
@@ -347,7 +362,7 @@ fn a_press_that_stops_a_settling_glide_gives_no_tap_and_settles_again_on_release
   assert_eq!(page.touch(300.0), STOPPED);
   page.frame();
   close(page.y(), at);
-  assert_eq!(page.release(), STOPPED);
+  assert_eq!(page.release(), ended(STOPPED));
   close(page.run(), 100.0);
 }
 
@@ -359,7 +374,7 @@ fn a_press_on_a_requested_glide_does_not_stop_it_and_the_tap_is_delivered() {
   page.frame();
   assert_eq!(page.touch(300.0), NOTHING);
   page.frame();
-  assert_eq!(page.release(), NOTHING);
+  assert_eq!(page.release(), ended(NOTHING));
   close(page.run(), 400.0);
 }
 
@@ -1018,7 +1033,7 @@ fn a_diagonal_wheel_is_not_locked() {
   let delta = Vector2D::new(20.0, 60.0);
   page
     .document
-    .scroll_wheel(page.list, delta, page.now, false);
+    .scroll_wheel(page.list, delta, WheelUnit::Pixel, page.now, false);
   assert_eq!(page.offsets(), ((20.0, 0.0), (0.0, 60.0)));
 }
 
@@ -1090,4 +1105,25 @@ fn a_document_whose_host_scrolls_is_unchanged() {
   assert!(!document.scrolls_move());
   assert!(document.take_scroll_moves().is_empty());
   assert_eq!(document.scroll_offset(root), Vector2D::zero());
+}
+
+#[test]
+fn a_cancelled_drag_flings_nothing_and_settles() {
+  let mut page = long();
+  page.touch(500.0);
+  for step in 1_u8..=5 {
+    page.drag_to(500.0 - 20.0 * f32::from(step));
+  }
+  let answer = page.document.pointer_cancel(1, page.now);
+  assert_eq!(answer, ended(CONSUMED));
+  close(page.y(), 92.0);
+  assert!(!page.document.scrolls_move());
+
+  let mut page = pager("");
+  page.touch(500.0);
+  page.drag_to(422.0);
+  close(page.y(), 70.0);
+  page.document.pointer_cancel(1, page.now);
+  page.run();
+  close(page.y(), 100.0);
 }

@@ -410,7 +410,8 @@ impl Document {
     })
   }
 
-  pub(crate) fn is_scroll_moving(&self, id: NodeId) -> bool {
+  #[must_use]
+  pub fn is_scroll_moving(&self, id: NodeId) -> bool {
     self.scroll_motion().is_some_and(|motion| {
       motion.is_moved(id)
         || motion.is_rested(id)

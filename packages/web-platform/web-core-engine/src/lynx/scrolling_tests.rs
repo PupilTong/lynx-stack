@@ -15,7 +15,7 @@ use super::{
 };
 use crate::input::PointerKind;
 use crate::link::event::EventDetail;
-use crate::link::scroll::PointerAnswer;
+use crate::link::scroll::{PointerAnswer, WheelUnit};
 use crate::link::{MethodCall, MethodOutcome, NodeId, Vector2D};
 
 const FRAME: f64 = 1.0 / 60.0;
@@ -263,9 +263,13 @@ fn a_scroll_in_the_slot_folds_the_header_first_and_unfolds_it_last() {
     (-50.0, 200.0, 50.0),
     (-150.0, 100.0, 0.0),
   ] {
-    page
-      .document
-      .scroll_wheel(inner, Vector2D::new(0.0, step), page.now, false);
+    page.document.scroll_wheel(
+      inner,
+      Vector2D::new(0.0, step),
+      WheelUnit::Pixel,
+      page.now,
+      false,
+    );
     page.flush();
     close(page.offset(coordinator).1, folded);
     close(page.offset(inner).1, scrolled);
@@ -292,7 +296,9 @@ fn a_coordinator_that_is_not_user_scrollable_never_folds() {
   let mut page = Page::new();
   let (coordinator, inner) = coordinator(&mut page, "enable-scroll");
   let step = Vector2D::new(0.0, 150.0);
-  page.document.scroll_wheel(inner, step, page.now, false);
+  page
+    .document
+    .scroll_wheel(inner, step, WheelUnit::Pixel, page.now, false);
   close(page.offset(coordinator).1, 0.0);
   close(page.offset(inner).1, 150.0);
 }
@@ -556,7 +562,7 @@ fn a_press_leaves_a_list_target_and_a_drag_ends_it() {
     page.frame();
   }
   let answer = page.down(cells[4], PointerKind::Touch, (50.0, 100.0));
-  assert_eq!(answer, PointerAnswer::default());
+  assert!(answer.tracked && !answer.stopped);
   size(&mut page, &cells[25..26], 60.0);
   page.frame();
   assert!(page.document.is_scroll_aimed(list));

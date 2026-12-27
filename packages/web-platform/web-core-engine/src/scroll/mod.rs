@@ -49,7 +49,7 @@ use crate::tree::node::Node;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ScrollAxes {
-  pub(crate) x: bool,
+  pub x: bool,
   pub y: bool,
 }
 
@@ -69,7 +69,7 @@ pub(crate) mod snap;
 #[cfg(test)]
 mod sticky_geometry_tests;
 
-pub use drag::PointerAnswer;
+pub use drag::{PointerAnswer, WheelAnswer, WheelUnit};
 pub use into_view::{ScrollIntoViewContainer, ScrollIntoViewOptions, ScrollLogicalPosition};
 pub use request::ScrollBehavior;
 pub(crate) use request::{AutoScrollRequest, ScrollRequest};
