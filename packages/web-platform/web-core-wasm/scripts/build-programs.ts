@@ -7,8 +7,9 @@
 // view's hidden frame runs; the background-thread Worker's
 // (`ts/background/index.ts` to `dist/background/`), with the page module that
 // speaks to it; the Worker's that compiles the engine's functions
-// (`ts/warm-up/index.ts` to `dist/warm-up/`); and the decode worker
-// (`ts/decode-worker/`), with the page module that speaks to it.
+// (`ts/warm-up/index.ts` to `dist/warm-up/`); the decode worker
+// (`ts/decode-worker/`), with the page module that speaks to it; and the
+// inspector (`ts/cdp/index.ts` to `dist/cdp/`), a module of the page.
 //
 // The first carries the built-ins of `ts/builtins`: each engine name
 // (`web-core-wasm:runtime`) resolves to the source file the directory's
@@ -244,6 +245,11 @@ const programs: Program[] = [
     entry: 'ts/runtime/resource-loader.ts',
     as: 'module',
     outfile: 'dist/runtime/resource-loader.js',
+  },
+  {
+    entry: 'ts/cdp/index.ts',
+    as: 'module',
+    outfile: 'dist/cdp/index.js',
   },
 ];
 

@@ -11,6 +11,10 @@
       "types": "./dist/client/index.d.ts",
       "default": "./dist/client/index.js"
     },
+    "./cdp": {
+      "types": "./dist/types/cdp/index.d.ts",
+      "default": "./dist/cdp/index.js"
+    },
     "./ui-ops": {
       "types": "./dist/ops.d.ts",
       "default": "./dist/ops.js"
