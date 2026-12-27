@@ -56,7 +56,6 @@ import type {
   EnginePage,
   FontLoad,
   FontMessage,
-  LoadedMessage,
   MainToEngine,
   MethodAnsweredMessage,
   PictureEvent,
@@ -76,7 +75,6 @@ import {
   dispatchExposureRecords,
   dispatchRouted,
   elementRectAnswered,
-  loaded,
   methodAnswered,
   scheduleEngineEvents,
 } from './host/host.ts';
@@ -322,7 +320,6 @@ async function start(message: StartMessage): Promise<void> {
 
 type Queued = Exclude<
   MainToEngine,
-  | LoadedMessage
   | BundleLoadedMessage
   | ElementRectResultMessage
   | MethodAnsweredMessage
@@ -456,9 +453,6 @@ const calls: RealmCalls = {
 
 function receive(message: MainToEngine): void {
   switch (message.type) {
-    case 'loaded':
-      if (!failed) loaded(message);
-      return;
     case 'bundleLoaded':
       if (!failed) bundleLoaded(message);
       return;

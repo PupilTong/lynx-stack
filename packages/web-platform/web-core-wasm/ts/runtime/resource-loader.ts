@@ -2,8 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// Every resource a view fetches for its card: the bundles, through web-core's
-// decode worker, and the scripts a card loads by themselves, on this thread.
+// Every bundle a view fetches for its card, through web-core's decode worker.
 //
 // The document has one decode worker (`ts/decode-worker/`), started by the
 // first load and used by all views. It fetches a bundle, or reads the response
@@ -23,10 +22,6 @@
 // The worker needs web-core's WebAssembly module only to turn styles into
 // browser CSS, which no load here asks for, so it is never sent `init`.
 //
-// A script's response is read here and not through web-core's dispatch, which
-// answers with a response for another thread, without the URL that answered:
-// that URL names the script in a stack and says whether it is JSON.
-//
 // A Lynx XML card may name scripts and style sheets by URL, or have several
 // scripts of one thread, which run in order. Neither is supported yet, and the
 // load of such a card fails with an error that says so.
@@ -36,7 +31,6 @@
 
 import {
   dispatchFetchEvent,
-  LynxFetchEvent,
   templateAcceptHeader,
   TemplateSectionLabel,
 } from '@lynx-js/web-core/decode-worker/client';
@@ -220,48 +214,4 @@ export async function loadBundle(
     decodeWorker(),
   ]);
   return inTurn(url, () => loadInWorker(url, answered));
-}
-
-/** A `fetch` event that keeps the response itself. */
-class ScriptFetchEvent extends LynxFetchEvent {
-  response: Promise<Response> | undefined;
-
-  override respondWith(response: Response | PromiseLike<Response>): void {
-    const answer = Promise.resolve(response);
-    super.respondWith(answer);
-    this.response = answer;
-  }
-}
-
-export interface FetchedScript {
-  /** The URL that answered, the requested one for a response a page made. */
-  url: string;
-  bytes: ArrayBuffer;
-}
-
-/** The body of the script at the absolute `url`, through the `fetch` event of `host` or `fetch`. */
-export async function fetchScript(
-  host: EventTarget,
-  url: string,
-): Promise<FetchedScript> {
-  const request = new Request(url);
-  const event = new ScriptFetchEvent('fetch', {
-    request,
-    bubbles: true,
-    composed: true,
-  });
-  host.dispatchEvent(event);
-  const response = await (event.response ?? fetch(request));
-  if (
-    !(response instanceof Response) || response.type === 'error'
-    || response.type === 'opaque' || response.type === 'opaqueredirect'
-  ) {
-    throw new TypeError(`${url} was answered with no readable response`);
-  }
-  if (!response.ok) {
-    throw new TypeError(
-      `${url} was answered with status ${String(response.status)}`,
-    );
-  }
-  return { url: response.url || url, bytes: await response.arrayBuffer() };
 }

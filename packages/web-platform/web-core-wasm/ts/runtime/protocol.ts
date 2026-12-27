@@ -18,10 +18,8 @@
 // data, global props) are the ones the element received: the engine's side
 // decides what to read from them.
 //
-// What the main-thread script loads after boot (a lazy or external bundle, a
-// split chunk) is fetched by the instance, which dispatches the element's
-// `fetch` event: a script with `LoadMessage` and `LoadedMessage`, a bundle with
-// `LoadBundleMessage` and `BundleLoadedMessage`, whose sections the instance has
+// A bundle the main-thread script loads after boot is fetched by the instance,
+// which dispatches the element's `fetch` event: `LoadBundleMessage` and `BundleLoadedMessage`, whose sections the instance has
 // installed through `RealmCalls.installContainer` before it answers.
 //
 // The set is shaped for the engine and the script runtimes, which add
@@ -386,25 +384,6 @@ export interface UpdateI18nResourcesMessage {
   options: I18nResourceOptions;
 }
 
-/**
- * Asks the main thread for the script at `url`, an absolute URL. `id` matches
- * the answer.
- */
-export interface LoadMessage {
-  type: 'load';
-  id: number;
-  url: string;
-}
-
-/**
- * The answer to a `load`: the body and the URL that answered (after redirects), or the failure's text.
- */
-export interface LoadedMessage {
-  type: 'loaded';
-  id: number;
-  answer: { url: string; bytes: ArrayBuffer } | { error: string };
-}
-
 /** Asks the main thread for the bundle at `url`, as the script wrote it, which no other request is waiting for. */
 export interface LoadBundleMessage {
   type: 'loadBundle';
@@ -466,7 +445,6 @@ export type MainToEngine =
   | UpdateDataMessage
   | UpdateGlobalPropsMessage
   | UpdateI18nResourcesMessage
-  | LoadedMessage
   | BundleLoadedMessage
   | ElementRectResultMessage
   | MethodAnsweredMessage;
@@ -649,7 +627,6 @@ export type EngineToMain =
   | ErrorMessage
   | ScriptErrorMessage
   | UpdatedMessage
-  | LoadMessage
   | LoadBundleMessage
   | SwitchExposureMessage
   | CreateIntersectionObserverMessage

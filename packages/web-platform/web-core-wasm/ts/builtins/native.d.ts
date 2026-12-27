@@ -775,16 +775,6 @@ declare module 'web-core-wasm-internal:host' {
    */
   export function resolveUrl(url: string): string;
   /**
-   * The URL a module at `base` names by `specifier` — the same resolution an
-   * `import` there gets, so a `require` and an `import` name one module by one
-   * URL. Absolute and relative URLs resolve; a bare name other than a built-in
-   * throws, as does a `base` that is not a URL.
-   *
-   * Loads nothing. `resolveModuleUrl(url, "./")` is that URL's directory, with
-   * its trailing slash.
-   */
-  export function resolveModuleUrl(base: string, specifier: string): string;
-  /**
    * Loads the source at `url` and compiles it, before returning.
    *
    * Caching and the `module` object are none of its business: a relative
@@ -809,33 +799,12 @@ declare module 'web-core-wasm-internal:host' {
    * The call parks the job it runs in until the host answers: the engine
    * thread's tasks keep running, and no other job does — not this realm's
    * promise jobs, and not a realm sharing its thread. A load the host cannot
-   * answer throws. A load of the URL whose source `requestModule` is
-   * delivering takes that source: it requests nothing and parks nothing.
+   * answer throws.
    */
   export function loadModuleSync(
     url: string,
     parameters: string,
   ): LoadedModuleSource;
-  /**
-   * Requests the source `loadModuleSync(url, …)` would, without waiting, and
-   * answers the id of a `web-core-wasm:future` that settles when it has arrived:
-   * fulfilled with `undefined`, rejected with the text `loadModuleSync` throws
-   * for the same failure. The request goes out in this call.
-   *
-   * The source itself is never a value here. While the future's settle is
-   * delivered — `__WebCoreWasmSettleFuture` and the promise jobs that follow it —
-   * the first `loadModuleSync` of the same URL takes the source. After that,
-   * taken or not, it is gone, and a later load requests the URL again. A
-   * `waitFuture` delivers nothing: `takeFuture` then answers `undefined` and
-   * drops the source.
-   *
-   * What an ES module imports is not requested ahead. Linking it loads each
-   * import this realm does not have as `loadModuleSync` does, parking the job.
-   *
-   * A URL that does not resolve, an engine name, and a native module's
-   * `lynx:` name throw: none is the host's to answer.
-   */
-  export function requestModule(url: string): number;
   /**
    * Waits for the future `id` names, for at most `timeoutMs` milliseconds.
    *

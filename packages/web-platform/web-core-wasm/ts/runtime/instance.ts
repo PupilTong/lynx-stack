@@ -97,18 +97,13 @@ import {
   fallbackFonts,
   missingFontMessage,
 } from './fonts.ts';
-import {
-  fetchScript,
-  loadBundle,
-  type LoadedBundle,
-} from './resource-loader.ts';
+import { loadBundle, type LoadedBundle } from './resource-loader.ts';
 import type {
   ElementRectMessage,
   EngineToMain,
   FallbackAnsweredMessage,
   FallbackRequestMessage,
   FontLoad,
-  LoadMessage,
   MainToEngine,
   ScreenMetrics,
   ScriptErrorMessage,
@@ -564,23 +559,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     );
   }
 
-  #load({ id, url }: LoadMessage): void {
-    fetchScript(this.#host, url).then(
-      (answer) => {
-        if (!this.#stopped) this.#engine.post({ type: 'loaded', id, answer });
-      },
-      (error: unknown) => {
-        if (!this.#stopped) {
-          this.#engine.post({
-            type: 'loaded',
-            id,
-            answer: { error: messageOf(error) },
-          });
-        }
-      },
-    );
-  }
-
   /** Loads a container the main-thread script asked for. */
   #loadContainer(url: string): void {
     const answer = (error: string | undefined): void => {
@@ -695,9 +673,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       }
       case 'scriptError':
         this.#reportScriptError(message);
-        return;
-      case 'load':
-        this.#load(message);
         return;
       case 'loadBundle':
         this.#loadContainer(message.url);

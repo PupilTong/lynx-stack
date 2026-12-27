@@ -111,11 +111,8 @@ rstest.mockRequire('web-core-wasm-internal:host', () => ({
   globalProps: () => undefined,
   background: () => backgroundCalls,
   nativeModuleEsmsBeforeEntry: () => '9:lynx:Echo',
-  // The two members every synchronous load is written over, stood in for:
-  // Node's own `URL`, and `new Function` for the wrapper the engine compiles a
-  // body in.
-  resolveModuleUrl: (base: string, specifier: string): string =>
-    new URL(specifier, base).href,
+  // The member every synchronous load is written over, stood in for by
+  // `new Function` for the wrapper the engine compiles a body in.
   loadModuleSync: (url: string, parameters: string) =>
     loadModuleSync(url, parameters),
   settleFuture: () => undefined,

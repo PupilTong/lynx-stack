@@ -20,9 +20,7 @@ import {
 // number, and that number is the whole of what crosses the boundary: only
 // primitives and structured clones cross it, so a future cannot be handed
 // over as itself, and what it settles to is taken by the same number once it
-// has. What a `requestModule` future settles to, a module's source, never
-// crosses: the value here is `undefined`, and the host lends the source to
-// `loadModuleSync` while it delivers the settle.
+// has.
 //
 // This side owns the two shapes a realm asks for it in, and the fact that
 // they are exclusive:

@@ -40,15 +40,12 @@
 import {
   createFrameDemand,
   createFutures,
-  createLoads,
   createTimers,
   describe,
   type ModuleSources,
   loadModuleSync as loadFrom,
   natives,
   queueTask,
-  resolveModuleUrl as resolveFrom,
-  requestModule as requestFrom,
   resolveUrl as resolveAgainst,
 } from '../../shared/realm-host.ts';
 import type {
@@ -61,7 +58,6 @@ import type {
   EventMessage,
   ExposureRecord,
   IntersectionsMessage,
-  LoadedMessage,
   MethodAnswer,
   MethodAnsweredMessage,
 } from '../../runtime/protocol.ts';
@@ -331,23 +327,12 @@ const futures = createFutures((id, rejected, value) => {
   });
 });
 
-const loads = createLoads((message) => {
-  context.post(message);
-});
-
 const sources: ModuleSources = {
   compile: compileFunction,
   namespaces,
-  futures,
-  loads,
   base: () => context.baseUrl,
   body: (url) => engine().mainThreadBody(url),
 };
-
-/** The main thread's answer to a load this realm asked for. */
-export function loaded(message: LoadedMessage): void {
-  loads.loaded(message);
-}
 
 /** The fetches still waiting for a container, by its URL as the script wrote it. */
 const fetching = new Map<string, ((error: string | undefined) => void)[]>();
@@ -1062,10 +1047,6 @@ export function resolveUrl(url: string): string {
   return resolveAgainst(url, context.baseUrl);
 }
 
-export function resolveModuleUrl(base: string, specifier: string): string {
-  return resolveFrom(base, specifier, namespaces);
-}
-
 /**
  * What main-thread code reads as `undefined`, as in web-core
  * (`decode.worker.ts:27-28`): parameters no caller passes a value for, so
@@ -1078,10 +1059,6 @@ export function loadModuleSync(
   parameters: string,
 ): LoadedModuleSource {
   return loadFrom(url, `${parameters}, ${UNDEFINED_NAMES}`, sources);
-}
-
-export function requestModule(url: string): number {
-  return requestFrom(url, sources);
 }
 
 export function waitFuture(id: number, timeoutMs: number): boolean {

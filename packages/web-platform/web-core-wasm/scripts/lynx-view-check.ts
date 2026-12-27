@@ -15,7 +15,7 @@
 // `"false"` removal, property upgrade, the one render per task, the wait for
 // a factory registered late, the dispose order, `injectStyleRules`, the
 // cached native-module calls, the forwarding of each method to the instance
-// with web-core's argument shapes, `reload()`, the `fetch` event, and the
+// with web-core's argument shapes, `reload()`, and the
 // document-level rules inserted once, ahead of the page's sheets.
 //
 // The runtime module the entry imports dynamically is mapped, through an
@@ -88,7 +88,6 @@ window.sheetsBefore = document.adoptedStyleSheets.length
 
 await import('/dist/client/index.js')
 window.instanceModule = await import('/dist/client/instance.js')
-window.loader = await import('/dist/runtime/resource-loader.js')
 window.ready = true
 </script>
 </body></html>`;
@@ -502,53 +501,6 @@ async function run(): Promise<void> {
     })()`),
     ['m1:Mod:1', 'm2:Mod:2', 'm3:X:3'],
     'cached native module calls resolve once a handler is assigned',
-  );
-
-  // The fetch event, as a script's load fires it. `bundle-check.ts` has a bundle's.
-  same(
-    await evaluate(`(async () => {
-      const { fetchScript } = loader
-      const textOf = ({ bytes }) => new TextDecoder().decode(bytes)
-      const out = {}
-      const v = document.createElement('lynx-view')
-      document.body.append(v)
-      out.noListener = textOf(await fetchScript(v, location.origin + '/shim/runtime.js'))
-      let kept
-      let secondName = 'no throw'
-      let laterCalled = false
-      const first = (event) => {
-        kept = event
-        out.request = event.request.url
-        out.target = event.target === v
-        event.respondWith(new Response('body'))
-        try { event.respondWith(new Response('again')) } catch (e) { secondName = e.name }
-      }
-      document.addEventListener('fetch', first)
-      document.addEventListener('fetch', () => { laterCalled = true })
-      const answer = await fetchScript(v, 'https://example.com/c')
-      out.second = secondName
-      out.laterCalled = laterCalled
-      out.answer = [answer.url, textOf(answer)]
-      try { kept.respondWith(new Response('late')); out.afterDispatch = 'no throw' } catch (e) { out.afterDispatch = e.name }
-      const loose = new kept.constructor('fetch', { request: new Request('https://example.com/a') })
-      try { loose.respondWith(new Response('x')); out.undispatched = 'no throw' } catch (e) { out.undispatched = e.name }
-      out.flags = [kept.bubbles, kept.composed]
-      document.removeEventListener('fetch', first)
-      v.remove()
-      return out
-    })()`),
-    {
-      noListener: 'export {}\n',
-      request: 'https://example.com/c',
-      target: true,
-      second: 'InvalidStateError',
-      laterCalled: false,
-      answer: ['https://example.com/c', 'body'],
-      afterDispatch: 'InvalidStateError',
-      undispatched: 'InvalidStateError',
-      flags: [true, true],
-    },
-    'the fetch event of a script',
   );
 }
 

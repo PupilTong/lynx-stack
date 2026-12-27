@@ -24,14 +24,6 @@
 // a body is compiled over the parameter list the realm names (`compile`), named
 // by its URL through `sourceURL` so a stack frame shows it. An engine name
 // answers the built-in's namespace.
-//
-// A resource neither holds is asked of the instance (`createLoads`),
-// where the element's `fetch` event is, and settles a future that stays
-// pending until the answer arrives (`createFutures`). A script answered so
-// is lent to `loadModuleSync` while its future is delivered and is then
-// dropped.
-
-import type { LoadedMessage, LoadMessage } from '../runtime/protocol.ts';
 
 const scope = globalThis as unknown as
   & WindowOrWorkerGlobalScope
@@ -123,31 +115,6 @@ export function createFrameDemand(
   };
 }
 
-function isRelative(specifier: string): boolean {
-  return specifier.startsWith('/') || specifier.startsWith('./')
-    || specifier.startsWith('../');
-}
-
-/** `resolveModuleUrl`: the URL a module at `base` names by `specifier`. */
-export function resolveModuleUrl(
-  base: string,
-  specifier: string,
-  namespaces: Namespaces,
-): string {
-  if (namespaces.has(specifier)) return specifier;
-  if (!isRelative(specifier) && !URL.canParse(specifier)) {
-    throw new TypeError(
-      `web-core-wasm-internal:host.resolveModuleUrl: \`${specifier}\` is a bare name, and only the built-ins are named so`,
-    );
-  }
-  if (!URL.canParse(specifier, base)) {
-    throw new TypeError(
-      `web-core-wasm-internal:host.resolveModuleUrl: \`${specifier}\` does not resolve against \`${base}\``,
-    );
-  }
-  return new URL(specifier, base).href;
-}
-
 /** `resolveUrl`: `url` resolved against the page's base URL, as web-core resolves what a card fetches. */
 export function resolveUrl(url: string, base: string): string {
   if (!URL.canParse(url, base)) {
@@ -169,8 +136,6 @@ export type CompileBody = (parameters: string, body: string) => unknown;
 export interface ModuleSources {
   compile: CompileBody;
   namespaces: Namespaces;
-  futures: Futures;
-  loads: Loads;
   /** The page's base URL, which a relative URL resolves against. */
   base(): string;
   /** The function body an installed container has at an absolute URL. */
@@ -179,7 +144,7 @@ export interface ModuleSources {
 
 /**
  * `loadModuleSync` over what the realm's side holds: a built-in by its engine
- * name, else the script being delivered or the function body at `url`,
+ * name, else the function body at `url`,
  * compiled with `parameters`, or parsed when the URL that answered names a
  * JSON file.
  */
@@ -191,19 +156,20 @@ export function loadModuleSync(
   const namespace = sources.namespaces.get(url);
   if (namespace !== undefined) return { url, kind: 'module', value: namespace };
   const resolved = resolveUrl(url, sources.base());
-  const lent = sources.futures.takeLent(resolved);
-  const text = lent?.text ?? sources.body(resolved);
+  const text = sources.body(resolved);
   if (text === undefined) {
     throw new Error(
       `web-core-wasm-internal:host.loadModuleSync: \`${resolved}\` is no section of a container this view has, and this runtime loads nothing synchronously from the network`,
     );
   }
-  const from = lent?.url ?? resolved;
-  if (isJson(from)) {
-    return { url: from, kind: 'json', value: JSON.parse(text) as unknown };
+  if (isJson(resolved)) {
+    return { url: resolved, kind: 'json', value: JSON.parse(text) as unknown };
   }
-  const value = sources.compile(parameters, `${text}\n//# sourceURL=${from}`);
-  return { url: from, kind: 'commonjs', value };
+  const value = sources.compile(
+    parameters,
+    `${text}\n//# sourceURL=${resolved}`,
+  );
+  return { url: resolved, kind: 'commonjs', value };
 }
 
 /** A thrown value as a message and a stack. */
@@ -260,16 +226,9 @@ export function namespacesOf(
   return namespaces;
 }
 
-/** A script the main thread answered with, and the URL that answered. */
-interface Script {
-  url: string;
-  text: string;
-}
-
-/** What a future settles to: a value, a script `requested` by that URL, or a failure's text. */
+/** What a future settles to: a value, or a failure's text. */
 export type Outcome =
   | { value: unknown }
-  | { requested: string; script: Script }
   | { error: string };
 
 export interface Futures {
@@ -278,8 +237,6 @@ export interface Futures {
   /** A future that is pending until `settle` is called with its id. */
   pending(): number;
   settle(id: number, outcome: Outcome): void;
-  /** The script lent to the delivery in progress, when it was requested by `url`; taken once. */
-  takeLent(url: string): Script | undefined;
   waitFuture(id: number, timeoutMs: number): boolean;
   takeFuture(id: number): unknown;
   settleFuture(id: number): void;
@@ -302,7 +259,6 @@ export function createFutures(
   /** Each live future: its outcome, `'pending'`, or `'converted'` when a Promise waits for it. */
   const table = new Map<number, Outcome | 'pending' | 'converted'>();
   const waited = new Map<number, Outcome>();
-  const lent = new Map<string, Script>();
   let next = 1;
   const register = (state: Outcome | 'pending'): number => {
     const id = next;
@@ -326,14 +282,6 @@ export function createFutures(
     queueTask(() => {
       if ('error' in outcome) {
         settle(id, true, outcome.error);
-      } else if ('script' in outcome) {
-        const { requested, script } = outcome;
-        lent.set(requested, script);
-        settle(id, false, undefined);
-        // The promise jobs the settle queued run before the next task.
-        queueTask(() => {
-          if (lent.get(requested) === script) lent.delete(requested);
-        });
       } else {
         settle(id, false, outcome.value);
       }
@@ -345,11 +293,6 @@ export function createFutures(
     settle(id: number, outcome: Outcome): void {
       if (table.get(id) === 'converted') deliver(id, outcome);
       else table.set(id, outcome);
-    },
-    takeLent(url: string): Script | undefined {
-      const script = lent.get(url);
-      lent.delete(url);
-      return script;
     },
     waitFuture(id: number, _timeoutMs: number): boolean {
       const state = live('waitFuture', id);
@@ -369,7 +312,7 @@ export function createFutures(
       }
       waited.delete(id);
       if ('error' in outcome) throw new Error(outcome.error);
-      return 'value' in outcome ? outcome.value : undefined;
+      return outcome.value;
     },
     settleFuture(id: number): void {
       const state = live('settleFuture', id);
@@ -377,64 +320,4 @@ export function createFutures(
       else deliver(id, state);
     },
   };
-}
-
-/** The loads a realm has asked the instance for. */
-export interface Loads {
-  /** Asks for the bytes at an absolute URL; `done` runs when the answer arrives. */
-  load(url: string, done: (answer: LoadedMessage['answer']) => void): void;
-  /** Takes the instance's answer. */
-  loaded(message: LoadedMessage): void;
-}
-
-export function createLoads(post: (message: LoadMessage) => void): Loads {
-  const waiting = new Map<number, (answer: LoadedMessage['answer']) => void>();
-  let next = 1;
-  return {
-    load(url, done): void {
-      const id = next;
-      next += 1;
-      waiting.set(id, done);
-      post({ type: 'load', id, url });
-    },
-    loaded({ id, answer }): void {
-      const done = waiting.get(id);
-      waiting.delete(id);
-      done?.(answer);
-    },
-  };
-}
-
-/**
- * `requestModule`: a future settled at once when a body is held at
- * `url`, else one the instance's answer settles, whose script is lent to
- * the `loadModuleSync` that follows its delivery. An engine name throws.
- */
-export function requestModule(url: string, sources: ModuleSources): number {
-  const { futures } = sources;
-  if (sources.namespaces.has(url)) {
-    throw new TypeError(
-      `web-core-wasm-internal:host.requestModule: \`${url}\` is an engine name, which no host request answers`,
-    );
-  }
-  const requested = resolveUrl(url, sources.base());
-  if (sources.body(requested) !== undefined) {
-    return futures.settled({ value: undefined });
-  }
-  const id = futures.pending();
-  sources.loads.load(requested, (answer) => {
-    futures.settle(
-      id,
-      'error' in answer
-        ? { error: `cannot load '${url}': ${answer.error}` }
-        : {
-          requested,
-          script: {
-            url: answer.url,
-            text: new TextDecoder().decode(answer.bytes),
-          },
-        },
-    );
-  });
-  return id;
 }
