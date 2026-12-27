@@ -638,17 +638,17 @@ describe('runtime events and diagnostics', () => {
         Object.prototype,
       );
       expect(mts.lynx.__globalProps['a.b']).toBe(4);
-      // The background thread is given what the page gave, after this realm's hook.
+      // The background thread is given the merged props, after this realm's hook.
       expect(sent.splice(0)).toEqual([
-        [
-          'updateGlobalProps',
-          JSON.parse('{"seed":3,"__proto__":{"own":true},"a.b":4}'),
-        ],
+        ['updateGlobalProps', mts.lynx.__globalProps],
       ]);
       mts.lynx.getEngine().removeEventListener('__UpdateGlobalProps', listener);
       apply({ keep: null });
       expect(hook).toHaveBeenCalledWith(mts.lynx.__globalProps);
       expect(mts.lynx.__globalProps).toMatchObject({ seed: 3, keep: null });
+      expect(sent.splice(0)).toEqual([
+        ['updateGlobalProps', mts.lynx.__globalProps],
+      ]);
       scope.updateGlobalProps = 3;
       expect(() => apply({ seed: 4 })).not.toThrow();
     } finally {

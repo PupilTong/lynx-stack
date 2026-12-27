@@ -562,8 +562,9 @@ function sendsDisexposure(options: unknown): boolean {
 
 /**
  * The page's `updateGlobalProps`: this realm's props are merged by top-level
- * key, as native's host merges them; the BTS is then given what the page gave,
- * as in web-core.
+ * key, as native's host merges them, and the BTS is then given the merged
+ * props. web-core gives it what the page gave; lynx-core keeps nothing of it
+ * and hands it to the card, so a card that merges ends with the same props.
  */
 export function __WebCoreWasmUpdateGlobalProps(
   data: Record<string, unknown>,
@@ -588,7 +589,7 @@ export function __WebCoreWasmUpdateGlobalProps(
   } catch (error) {
     _ReportError(error);
   }
-  toBackground()?.updateGlobalProps(data);
+  toBackground()?.updateGlobalProps(hostGlobalProps);
 }
 
 export function _AddEventListener() {

@@ -45,7 +45,8 @@
 // - The names of a card's main-thread script, with and without such a policy:
 //   the Lynx names are globals of its frame, one that is replaced is what bare
 //   calls use, and new global props reach code that has already run;
-//   `navigator` and `postMessage` are constants without a value.
+//   `navigator` and `postMessage` are constants without a value. After two
+//   updates with different keys both threads have the same global props.
 // - A Lynx XML card with a `<page>` and a main-thread script: web-core's
 //   lowering loads the script with `__LoadLepusChunk(name)`.
 //
@@ -131,12 +132,19 @@ globalThis.atStart = {
   receiver: typeof this,
 }
 globalThis.props = () => __globalProps
+lynx.getJSContext().addEventListener('props', ({ data }) => { globalThis.backgroundProps = data })
 const createView = __CreateView
 globalThis.created = 0
 globalThis.__CreateView = (...values) => { created += 1; return createView(...values) }
 globalThis.renderPage = () => {
   const page = __CreatePage('0', 0)
   __AppendElement(page, __CreateView(0))
+}
+</script><script thread="background">
+const app = lynx.getApp()
+app.updateGlobalProps = (props) => {
+  lynx.__globalProps = props
+  lynx.getCoreContext().dispatchEvent({ type: 'props', data: lynx.__globalProps })
 }
 </script></lynx>`);
 /** The header of `bad`, then a section of scripts (3) with one byte of content. */
@@ -978,6 +986,16 @@ async function checkNames(page: string, what: string): Promise<void> {
     ),
     { first: 1, second: 2 },
     `${what}: code that has already run reads the new global props`,
+  );
+  await evaluate(`${view}.updateGlobalProps({ third: 3 })`);
+  await waitFor(
+    `${frame}.backgroundProps?.third === 3`,
+    `${what}: the background script hears of the new global props`,
+  );
+  same(
+    await evaluate(`[${frame}.props(), ${frame}.backgroundProps]`),
+    [{ first: 1, second: 2, third: 3 }, { first: 1, second: 2, third: 3 }],
+    `${what}: both threads have the same global props`,
   );
   await evaluate(`${view}.remove()`);
 }

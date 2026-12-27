@@ -251,8 +251,8 @@ export function updateData(json: string): void {
  * Takes the frame's new `global-props`, JSON text of a plain object, as the
  * page's `update_global_props` takes the view's: merged over the card's
  * current global props, its top-level keys replacing theirs, the merged
- * object handed to the card's own `updateGlobalProps`, and then the given one
- * to the card's BTS. What it merges over is what `boot` handed
+ * object handed to the card's own `updateGlobalProps`, and then to the card's
+ * BTS. What it merges over is what `boot` handed
  * `__WebCoreWasmInitializeMTS`, which seeds the same host copy the page's boot
  * seeds.
  */
