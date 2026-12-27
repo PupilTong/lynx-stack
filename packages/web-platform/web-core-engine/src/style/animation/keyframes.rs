@@ -31,7 +31,9 @@
 //! rule is gone finds no counterpart and goes on with what it has. One that
 //! has a counterpart only now, or is over, is not started: the document does
 //! not record which of the two it is. An animation of a pseudo-element is left
-//! as it is, since the document draws none.
+//! as it is, since the document draws none. A sheet mounted to a shadow tree is
+//! not taken as a change of the rules: the built-in elements mount theirs when
+//! the element is constructed, and it has no running animation then.
 
 use stylo::context::{CascadeInputs, StyleContext, ThreadLocalStyleContext};
 use stylo::dom::{OpaqueNode, TNode};

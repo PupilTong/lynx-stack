@@ -600,7 +600,6 @@ impl StyleEngine {
     let invalidations = styles.flush(&mut self.stylist, &guard);
     drop(guard);
     Self::note_flush(&mut self.changed_position_try_names, &invalidations);
-    self.rules_changed = true;
   }
 
   fn stylesheet_from_rules(&self, rules: Vec<CssRule>) -> Stylesheet {

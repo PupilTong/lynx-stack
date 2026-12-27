@@ -31,6 +31,10 @@ flush and keeps its start time, its iteration and its play state
   CSS Animations 2 cancels it.
 - An element that names a `@keyframes` rule which did not exist does not start the
   animation when the rule comes, unless its `animation` changes too.
+- A sheet mounted to a shadow tree (`Document::add_shadow_sheet`) is not taken as a
+  change of the rules, so its `@keyframes` do not reach an animation that already runs
+  in that tree. The built-in elements mount theirs when the element is constructed, and
+  nothing in the tree runs an animation then.
 - A face of a removed `@font-face` rule that is loaded goes on being used by text
   that names its family. One that is not loaded is absent from then on.
 
