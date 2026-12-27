@@ -57,10 +57,10 @@ cargo test -p web-core-wasm --all-features
 pnpm --filter @lynx-js/web-core-wasm test:type
 pnpm --filter @lynx-js/web-core-wasm test
 pnpm --filter @lynx-js/web-core-wasm check:runtime
-pnpm --filter @lynx-js/web-core-wasm check:cdp
-pnpm --filter @lynx-js/web-core-wasm check:gesture
+pnpm --filter @lynx-js/web-core-wasm check
 ```
 
 The `check:*` scripts open the built package in an installed Google Chrome
-(`--chrome <path>` names another). The Rust tests and the checks read the cards
-of `@lynx-js/web-core-wasm-fixtures`, which the build compiles.
+(`--chrome <path>` or the variable `CHROME` names another), and `check` runs
+all of them. The Rust tests and the checks read the cards of
+`@lynx-js/web-core-wasm-fixtures`, which the build compiles.

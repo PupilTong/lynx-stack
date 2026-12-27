@@ -178,15 +178,22 @@ export function launch(
   });
 }
 
-/** The DevTools session of the browser's first page. */
+/**
+ * The DevTools session of the browser's first page, which Chrome may open only
+ * after it has named its port.
+ */
 export async function pageSession(port: number): Promise<Session> {
-  const targets =
-    (await (await fetch(`http://127.0.0.1:${String(port)}/json/list`))
-      .json()) as {
-        type: string;
-        webSocketDebuggerUrl: string;
-      }[];
-  const target = targets.find((candidate) => candidate.type === 'page');
-  if (target === undefined) throw new Error('Chrome opened no page');
-  return connect(target.webSocketDebuggerUrl);
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    const targets =
+      (await (await fetch(`http://127.0.0.1:${String(port)}/json/list`))
+        .json()) as {
+          type: string;
+          webSocketDebuggerUrl: string;
+        }[];
+    const target = targets.find((candidate) => candidate.type === 'page');
+    if (target !== undefined) return connect(target.webSocketDebuggerUrl);
+    if (Date.now() > deadline) throw new Error('Chrome opened no page');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
