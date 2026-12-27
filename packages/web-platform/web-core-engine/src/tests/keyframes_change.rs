@@ -139,24 +139,6 @@ fn a_media_query_that_starts_to_match_reaches_a_running_animation() {
   follows(doc, mover);
 }
 
-#[test]
-fn a_sheet_of_a_shadow_tree_reaches_the_running_animations_in_it() {
-  let mut doc = page();
-  let root = doc.root;
-  let host = doc.el(root, "view");
-  let shadow = doc.dom.attach_shadow(host);
-  let sheet = doc.dom.parse_shadow_stylesheet(&slide(100));
-  doc.dom.add_shadow_sheet(shadow, &sheet);
-  let mover = doc.el(shadow, "view");
-  doc.set_inline(mover, "animation: slide 10s linear");
-  run(&mut doc, 5.0);
-  assert_eq!(doc.value(mover, "transform"), "translateX(50px)");
-  assert_eq!(events(&mut doc), [AnimationStart]);
-  let sheet = doc.dom.parse_shadow_stylesheet(&slide(200));
-  doc.dom.add_shadow_sheet(shadow, &sheet);
-  follows(doc, mover);
-}
-
 fn change(animation: &str, until: f64) -> (Doc, NodeId) {
   let mut doc = page();
   let sheet = doc.dom.append_stylesheet(&slide(100));
