@@ -13,6 +13,22 @@ the document answers. It names the engine through the public module `link`.
 elements with their UA style sheet, and in `lynx::page` the page configuration
 and the contract with the runtime's script. It uses the engine through `link`.
 
+## Style sheets
+
+`Document::append_rules` mounts rules as an author sheet of the document and
+returns its `MountedSheet`. `Document::replace_rules` takes that handle by value,
+mounts new rules at the sheet's place in the cascade order and returns the new
+handle; `Document::remove_rules` takes it and removes the sheet. A dropped handle
+leaves its sheet mounted. `lynx::page::style` has the same for the pre-parsed
+sheets of a bundle.
+
+What a replacement or removal does not reach:
+
+- An animation that is running keeps the keyframes it started with, also when its
+  `@keyframes` rule is gone. CSS Animations 2 updates it, or cancels it.
+- A face of a removed `@font-face` rule that is loaded goes on being used by text
+  that names its family. One that is not loaded is absent from then on.
+
 ## The layout module
 
 `layout_engine` holds the layout algorithms: CSS flexbox, CSS grid, grid lanes

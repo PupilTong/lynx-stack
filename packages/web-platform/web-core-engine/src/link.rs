@@ -33,7 +33,8 @@ pub use crate::style::device::Viewport;
 #[cfg(feature = "layout-test-utils")]
 pub use crate::style::device::{Device, standards_device};
 pub use crate::style::engine::{
-  CssDeclaration, CssKeyframe, CssRule, ShadowSheet, StylesheetOrigin, UserAgentStylesheet,
+  CssDeclaration, CssKeyframe, CssRule, MountedSheet, ShadowSheet, StylesheetOrigin,
+  UserAgentStylesheet,
 };
 pub use crate::style::font_face::{FallbackFontRequest, FontFaceSource};
 pub use crate::style::matched::{MatchedDeclaration, MatchedRule, MatchedSelector, MatchedStyles};

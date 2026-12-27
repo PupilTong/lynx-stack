@@ -19,7 +19,7 @@
 
 use std::borrow::Cow;
 
-use crate::link::{CssDeclaration, CssKeyframe, CssRule, Document};
+use crate::link::{CssDeclaration, CssKeyframe, CssRule, Document, MountedSheet};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PreparsedStyleSheet {
@@ -84,7 +84,19 @@ fn lower(document: &Document, sheet: &PreparsedStyleSheet) -> Vec<CssRule> {
     .collect()
 }
 
-pub fn add_preparsed_style_sheet(document: &mut Document, sheet: &PreparsedStyleSheet) {
+pub fn add_preparsed_style_sheet(
+  document: &mut Document,
+  sheet: &PreparsedStyleSheet,
+) -> MountedSheet {
   let rules = lower(document, sheet);
-  document.append_rules(rules);
+  document.append_rules(rules)
+}
+
+pub fn replace_preparsed_style_sheet(
+  document: &mut Document,
+  mounted: MountedSheet,
+  sheet: &PreparsedStyleSheet,
+) -> MountedSheet {
+  let rules = lower(document, sheet);
+  document.replace_rules(mounted, rules)
 }

@@ -3,6 +3,11 @@
 // LICENSE file in the root directory of this source tree.
 
 //! Standards-oriented CSS parsing, selector matching, and cascade execution.
+//!
+//! A sheet of rules (`Document::append_rules`) is mounted under a
+//! [`MountedSheet`], by which it is replaced where it stands in the cascade
+//! order, or removed. Either takes the handle by value, so a handle names a
+//! mounted sheet as long as it exists; dropping it leaves the sheet mounted.
 
 use std::borrow::Cow;
 use std::sync::atomic::AtomicBool;
@@ -30,7 +35,7 @@ pub use stylo::stylesheets::Origin as StylesheetOrigin;
 use stylo::stylesheets::keyframes_rule::{Keyframe, KeyframeSelectors, KeyframesRule};
 use stylo::stylesheets::{
   AllowImportRules, CssRule as StyloCssRule, CssRuleType, CssRules, DocumentStyleSheet, Origin,
-  StyleRule, Stylesheet, StylesheetContents, UrlExtraData,
+  StyleRule, Stylesheet, StylesheetContents, StylesheetInDocument, UrlExtraData,
 };
 use stylo::stylist::Stylist;
 use stylo::substitution::AttrTaint;
@@ -40,7 +45,7 @@ use stylo_atoms::Atom;
 use stylo_traits::ParsingMode;
 
 use crate::layout_output::EngineOutput;
-use crate::style::font_face::{FontFaceSource, FontFaces, declaration};
+use crate::style::font_face::{DeclaredRule, FontFaceSource, FontFaces, declaration};
 use crate::tree::document::{Document, NodeId};
 use crate::tree::shadow::ShadowRootData;
 
@@ -160,6 +165,12 @@ pub struct ShadowSheet {
   owner: StdArc<SharedRwLock>,
 }
 
+#[derive(Debug)]
+pub struct MountedSheet {
+  inner: DocumentStyleSheet,
+  owner: StdArc<SharedRwLock>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NoStyleUpdate {
   Invalid,
@@ -253,7 +264,7 @@ impl StyleEngine {
 
   pub(crate) fn take_declared_font_faces(
     &mut self,
-  ) -> Vec<(FontFaceDescriptor, Vec<FontFaceSource>)> {
+  ) -> Vec<(DeclaredRule, FontFaceDescriptor, Vec<FontFaceSource>)> {
     if !std::mem::take(&mut self.font_faces.dirty) {
       return Vec::new();
     }
@@ -273,8 +284,8 @@ impl StyleEngine {
           continue;
         }
         declared.push(rule.clone());
-        if let Some(face) = declaration(rule.read_with(guards.for_origin(origin))) {
-          faces.push(face);
+        if let Some((face, sources)) = declaration(rule.read_with(guards.for_origin(origin))) {
+          faces.push((rule.clone(), face, sources));
         }
       }
     }
@@ -510,16 +521,23 @@ impl StyleEngine {
   }
 
   fn mount_document_sheet(&mut self, sheet: DocumentStyleSheet, origin: Origin) {
+    let adopted = match origin {
+      Origin::Author => self.output.first_adopted().cloned(),
+      Origin::UserAgent | Origin::User => None,
+    };
+    self.change_document_sheets(origin, |stylist, guard| match adopted {
+      Some(adopted) => stylist.insert_stylesheet_before(sheet, adopted, guard),
+      None => stylist.append_stylesheet(sheet, guard),
+    });
+  }
+
+  fn change_document_sheets(
+    &mut self,
+    origin: Origin,
+    change: impl FnOnce(&mut Stylist, &SharedRwLockReadGuard<'_>),
+  ) {
     let guards = rule_guards(&self.lock);
-    let guard = guards.for_origin(origin);
-    match self.output.first_adopted() {
-      Some(adopted) if origin == Origin::Author => {
-        self
-          .stylist
-          .insert_stylesheet_before(sheet, adopted.clone(), guard);
-      }
-      _ => self.stylist.append_stylesheet(sheet, guard),
-    }
+    change(&mut self.stylist, guards.for_origin(origin));
     let invalidations = self.stylist.flush(&guards.guards());
     drop(guards);
     Self::note_flush(&mut self.changed_position_try_names, &invalidations);
@@ -589,9 +607,52 @@ impl StyleEngine {
     }
   }
 
-  pub(crate) fn append_rules(&mut self, rules: Vec<CssRule>) {
-    let sheet = self.stylesheet_from_rules(rules);
-    self.mount_document_sheet(DocumentStyleSheet(Arc::new(sheet)), Origin::Author);
+  pub(crate) fn append_rules(&mut self, rules: Vec<CssRule>) -> MountedSheet {
+    let sheet = self.sheet_to_mount(rules);
+    self.mount_document_sheet(sheet.inner.clone(), Origin::Author);
+    sheet
+  }
+
+  pub(crate) fn replace_rules(&mut self, old: MountedSheet, rules: Vec<CssRule>) -> MountedSheet {
+    self.assert_mounted_here(&old);
+    let sheet = self.sheet_to_mount(rules);
+    self.forget_font_faces(&old);
+    self.change_document_sheets(Origin::Author, |stylist, guard| {
+      stylist.insert_stylesheet_before(sheet.inner.clone(), old.inner.clone(), guard);
+      stylist.remove_stylesheet(old.inner, guard);
+    });
+    sheet
+  }
+
+  pub(crate) fn remove_rules(&mut self, sheet: MountedSheet) {
+    self.assert_mounted_here(&sheet);
+    self.forget_font_faces(&sheet);
+    self.change_document_sheets(Origin::Author, |stylist, guard| {
+      stylist.remove_stylesheet(sheet.inner, guard);
+    });
+  }
+
+  fn sheet_to_mount(&self, rules: Vec<CssRule>) -> MountedSheet {
+    MountedSheet {
+      inner: DocumentStyleSheet(Arc::new(self.stylesheet_from_rules(rules))),
+      owner: StdArc::clone(&self.lock),
+    }
+  }
+
+  fn assert_mounted_here(&self, sheet: &MountedSheet) {
+    assert!(
+      StdArc::ptr_eq(&sheet.owner, &self.lock),
+      "MountedSheet belongs to another Document"
+    );
+  }
+
+  fn forget_font_faces(&mut self, sheet: &MountedSheet) {
+    let guard = self.lock.read();
+    for rule in sheet.inner.contents(&guard).rules(&guard) {
+      if let StyloCssRule::FontFace(rule) = rule {
+        self.font_faces.forget(rule);
+      }
+    }
   }
 
   #[must_use]
@@ -752,8 +813,16 @@ impl Document {
     self.change_style_rules(|engine| engine.add_user_agent_stylesheet(sheet));
   }
 
-  pub fn append_rules(&mut self, rules: Vec<CssRule>) {
-    self.change_style_rules(|engine| engine.append_rules(rules));
+  pub fn append_rules(&mut self, rules: Vec<CssRule>) -> MountedSheet {
+    self.change_style_rules(|engine| engine.append_rules(rules))
+  }
+
+  pub fn replace_rules(&mut self, sheet: MountedSheet, rules: Vec<CssRule>) -> MountedSheet {
+    self.change_style_rules(|engine| engine.replace_rules(sheet, rules))
+  }
+
+  pub fn remove_rules(&mut self, sheet: MountedSheet) {
+    self.change_style_rules(|engine| engine.remove_rules(sheet));
   }
 
   #[must_use]
@@ -826,11 +895,12 @@ impl Document {
     }
   }
 
-  pub(crate) fn change_style_rules(&mut self, change: impl FnOnce(&mut StyleEngine)) {
-    change(self.style_engine_mut());
+  pub(crate) fn change_style_rules<R>(&mut self, change: impl FnOnce(&mut StyleEngine) -> R) -> R {
+    let result = change(self.style_engine_mut());
     let root = self.document_element().id();
     self.mark_subtree_dirty(root);
     self.declare_font_faces();
+    result
   }
 }
 

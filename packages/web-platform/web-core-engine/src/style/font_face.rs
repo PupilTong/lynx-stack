@@ -26,6 +26,11 @@
 //! shaped relayouts all text once, because a run naming that family shaped
 //! before the face existed and recorded no wait.
 //!
+//! The faces of a sheet that is replaced or removed are no longer declared.
+//! One that is not loaded is absent from then on, as a face that failed is.
+//! One that is loaded stays in the `TextContext`, which cannot give a font
+//! back, and text that names its family goes on using it.
+//!
 //! A context whose host answers fallback misses itself raises the other kind
 //! of request, a script's fallback fonts at a weight class, during the same
 //! shaping, into a queue of its own. One drain of that queue is one request
@@ -148,11 +153,33 @@ impl FallbackFontRequest {
   }
 }
 
+pub(crate) type DeclaredRule = Arc<Locked<FontFaceRule>>;
+
+#[derive(Debug)]
+struct DeclaredFace {
+  rule: DeclaredRule,
+  family: String,
+  sources: Vec<FontFaceSource>,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct FontFaces {
   pub(crate) dirty: bool,
-  pub(crate) declared: Vec<Arc<Locked<FontFaceRule>>>,
-  sources: FxHashMap<FontFaceId, (String, Vec<FontFaceSource>)>,
+  pub(crate) declared: Vec<DeclaredRule>,
+  faces: FxHashMap<FontFaceId, DeclaredFace>,
+  gone: Vec<FontFaceId>,
+}
+
+impl FontFaces {
+  pub(crate) fn forget(&mut self, rule: &DeclaredRule) {
+    self
+      .declared
+      .retain(|declared| !Arc::ptr_eq(declared, rule));
+    let gone = self
+      .faces
+      .extract_if(|_, face| Arc::ptr_eq(&face.rule, rule));
+    self.gone.extend(gone.map(|(id, _)| id));
+  }
 }
 
 pub(crate) fn declaration(
@@ -200,18 +227,24 @@ pub(crate) fn declaration(
 
 impl Document {
   pub(crate) fn declare_font_faces(&mut self) {
+    for face in std::mem::take(&mut self.style_engine_mut().font_faces.gone) {
+      self.font_face_failed(face);
+    }
     let declared = self.style_engine_mut().take_declared_font_faces();
     if declared.is_empty() {
       return;
     }
-    for (face, sources) in declared {
+    for (rule, face, sources) in declared {
       let family = face.family.clone();
       let id = self.text_context_mut().declare_font_face(face);
-      self
-        .style_engine_mut()
-        .font_faces
-        .sources
-        .insert(id, (family, sources));
+      self.style_engine_mut().font_faces.faces.insert(
+        id,
+        DeclaredFace {
+          rule,
+          family,
+          sources,
+        },
+      );
     }
     self.invalidate_layout_all();
   }
@@ -224,16 +257,16 @@ impl Document {
     if requests.is_empty() {
       return Vec::new();
     }
-    let sources = &self.style_engine().font_faces.sources;
+    let faces = &self.style_engine().font_faces.faces;
     requests
       .into_iter()
       .filter_map(|request| match request {
         FontRequest::Face(id) => {
-          let (family, sources) = sources.get(&id)?;
+          let face = faces.get(&id)?;
           Some(FontFaceRequest {
             id,
-            family: family.clone(),
-            sources: sources.clone(),
+            family: face.family.clone(),
+            sources: face.sources.clone(),
           })
         }
         FontRequest::Fallback { .. } | FontRequest::Emoji => None,
