@@ -8,6 +8,7 @@
 //! a node, and where a list stands after a jump and in a fling. `settle` builds cells as the list
 //! protocol of `ts/builtins` does (`fillAround`).
 
+use web_core_engine::link::scroll::ScrollBehavior;
 use web_core_engine::link::{NodeId, Vector2D};
 use web_core_engine::lynx::page::element::{
   PLACEHOLDER_ATTRIBUTE, create_placeholders, scroll_relevance_span,
@@ -168,7 +169,7 @@ impl Built {
 
   fn scroll(&mut self, y: f32) {
     let wire = self.page.engine.wire_id(self.list).expect("numbered");
-    assert!(self.page.engine.adopt_scroll_offset(wire, 0.0, y, false));
+    assert!(self.page.adopt_scroll_offset(wire, 0.0, y, false));
   }
 }
 
@@ -501,97 +502,19 @@ fn rows_with_a_node(list: &Built) -> Vec<NodeId> {
 }
 
 #[test]
-fn every_row_of_a_snap_list_has_a_node() {
+fn an_unbuilt_row_of_a_snap_list_has_no_node_and_the_list_ends_on_it() {
   let mut list = Built::new(&[("item-snap", "")], "", 100, "100");
   list.build(1);
-  list.page.flush().expect("the first screen");
-  assert_eq!(rows_with_a_node(&list), list.cells);
-  let nodes = list.page.engine.platform_node_count();
-  list.replace(3);
-  let dump = list.page.flush().expect("a built row");
-  assert_eq!(sent(&dump, "destroy").len(), 1, "{dump}");
-  assert!(list.page.engine.platform_node_count() >= nodes);
-  assert_eq!(rows_with_a_node(&list), list.cells);
-}
-
-#[test]
-fn the_first_ops_of_a_snap_list() {
-  let mut list = Built::new(&[("item-snap", "")], "", 2, "100");
-  list.page.expect(
-    r#"flush 0
-create 0 box
-create 1 box
-create 2 box
-create 3 box
-insert 0 1 before=none
-insert 1 3 before=none
-insert 1 2 before=3
-set-root 0
-set-layout 0 x=0 y=0 w=400 h=300 padding=0,0,0,0 border=0,0,0,0
-set-layout 1 x=0 y=0 w=400 h=300 padding=0,0,0,0 border=0,0,0,0 contained extent=400,300
-set-layout 2 x=0 y=0 w=400 h=100 padding=0,0,0,0 border=0,0,0,0
-set-layout 3 x=0 y=100 w=400 h=100 padding=0,0,0,0 border=0,0,0,0
-set-style 0 "overflow-x" "clip"
-set-style 0 "overflow-y" "clip"
-set-style 1 "contain" "size layout style"
-set-style 1 "overflow-x" "hidden"
-set-style 1 "overflow-y" "scroll"
-set-style 1 "scroll-snap-type" "y mandatory"
-set-style 1 "scroll-snap-stop" "always"
-set-style 2 "contain" "size layout style paint"
-set-style 2 "content-visibility" "auto"
-set-style 2 "overflow-x" "clip"
-set-style 2 "overflow-y" "clip"
-set-style 2 "scroll-snap-align" "start"
-set-style 3 "contain" "size layout style paint"
-set-style 3 "content-visibility" "auto"
-set-style 3 "overflow-x" "clip"
-set-style 3 "overflow-y" "clip"
-set-style 3 "scroll-snap-align" "start"
-enable-event view "scroll"
-enable-event view "scrollend"
-track-scroller 1 at=0,0 shift=0,0
-finish 1"#,
+  let first = list.page.flush().expect("the first screen");
+  assert!(!first.contains("scroll-snap"), "{first}");
+  assert_eq!(rows_with_a_node(&list), [list.cells[1]]);
+  let document = list.page.engine.document_mut();
+  document.scroll_to_with(
+    list.list,
+    Vector2D::new(0.0, 2_030.0),
+    ScrollBehavior::Instant,
   );
-}
-
-#[test]
-fn a_row_that_becomes_a_snap_area_gets_a_node_until_it_is_none() {
-  let mut list = Built::new(&[], "", 20, "100");
-  for at in [7, 3] {
-    list.build(at);
-  }
-  list.page.flush();
-  let nodes = list.page.engine.platform_node_count();
-  let built = [3, 7].map(|at| list.cells[at]);
-  assert_eq!(rows_with_a_node(&list), built);
-  for _ in 0..2 {
-    let document = list.page.engine.document_mut();
-    document.set_attribute(list.list, "item-snap", "");
-    let dump = list.page.flush().expect("the other rows");
-    assert_eq!(sent(&dump, "create").len(), 18, "{dump}");
-    assert_eq!(sent(&dump, "insert").len(), 18, "{dump}");
-    assert_eq!(rows_with_a_node(&list), list.cells);
-    let document = list.page.engine.document_mut();
-    document.remove_attribute(list.list, "item-snap");
-    let dump = list.page.flush().expect("only the built rows");
-    assert_eq!(sent(&dump, "destroy").len(), 18, "{dump}");
-    assert_eq!(sent(&dump, "insert").len(), 0, "{dump}");
-    assert_eq!(rows_with_a_node(&list), built);
-    assert_eq!(list.page.engine.platform_node_count(), nodes);
-  }
-}
-
-#[test]
-fn a_rule_of_the_card_makes_a_single_row_a_snap_area() {
-  let mut list = Built::new(&[], ".snaps { scroll-snap-align: center; }", 20, "100");
-  list.page.flush();
-  let document = list.page.engine.document_mut();
-  document.set_attribute(list.cells[12], "class", "snaps");
-  list.page.flush();
-  assert_eq!(rows_with_a_node(&list), [list.cells[12]]);
-  let document = list.page.engine.document_mut();
-  document.remove_attribute(list.cells[12], "class");
-  list.page.flush();
-  assert_eq!(rows_with_a_node(&list), []);
+  list.page.flush().expect("an offset");
+  let offset = list.page.engine.document().scroll_offset(list.list);
+  assert_eq!(offset, Vector2D::new(0.0, 2_050.0));
 }

@@ -34,7 +34,9 @@
 //! count either. Which `click` ends that press only the page knows, and says so
 //! with the `tap`. `admits_press` puts that beside `long_press_heard`: whether
 //! `next_call` gave the realm listeners for the last `longpress` the page
-//! reported.
+//! reported. A press that scrolled a container, or that stopped one, makes
+//! neither a `longpress` nor a `tap`. The page knows it, since the press can
+//! have been that of a view inside this one.
 //!
 //! After the segments run out, the realm is called once more when it still
 //! has the event open or a `global-bindEvent` listener to run (`post_call`).
@@ -181,11 +183,16 @@ pub(crate) struct DispatchStack {
 }
 
 impl DispatchStack {
-  pub(crate) fn admits_press(&mut self, name: &str, after_long_press: bool) -> bool {
+  pub(crate) fn admits_press(
+    &mut self,
+    name: &str,
+    after_long_press: bool,
+    after_scroll: bool,
+  ) -> bool {
     if name == LONG_PRESS {
       self.long_press_heard = false;
     }
-    !(after_long_press && self.long_press_heard)
+    !(after_scroll || (after_long_press && self.long_press_heard))
   }
 
   pub(crate) fn begin(&mut self, document: &LynxDocument, event: Event) -> bool {

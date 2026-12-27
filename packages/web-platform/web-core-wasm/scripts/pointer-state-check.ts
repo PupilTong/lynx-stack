@@ -357,8 +357,8 @@ async function withTouch(): Promise<void> {
   for (let step = 1; step <= 6; step++) {
     await touch('touchMove', [{ x: tall.x, y: tall.y - step * 10 }]);
   }
-  await waitFor('cancelled === 1', 'the pointercancel of the scroll', 3000);
-  await expectState([], [], 'the finger that scrolls');
+  await expectState([], ['tall'], 'the finger that scrolls');
+  same(await evaluate('cancelled'), 0, 'which the browser does not cancel');
   await touch('touchEnd', []);
   await expectState([], [], 'the finger that scrolled up');
   await session.send('Emulation.setTouchEmulationEnabled', { enabled: false });

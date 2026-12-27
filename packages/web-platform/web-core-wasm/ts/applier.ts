@@ -124,7 +124,7 @@ export interface UiOpApplierOptions {
   onListen?: (id: number, name: string, enabled: boolean) => void;
   /** Called after a whole flush has been applied. */
   onFlush?: (info: UiOpFlushInfo) => void;
-  /** Where the browser has the scroll containers that changed, at most once a frame (`ts/scroll/scrollers.ts`). */
+  /** The scroll containers the browser itself moved, at most once a frame (`ts/scroll/scrollers.ts`). */
   onScroll?: (reports: ScrollReport[]) => void;
   /** Called when node `id` gets an element (`Create`, with its kind) and when it loses it (`Destroy`). */
   onElement?: (id: number, kind?: Kind) => void;
@@ -270,6 +270,7 @@ class Tree implements UiOpVisitor {
     this.#onElement = options.onElement;
     this.#onAttribute = options.onAttribute;
     this.#scroll = new ScrollDriver(
+      container,
       (id) => this.#node(Opcode.SetLayout, id),
       (reports) => {
         options.onScroll?.(reports);
@@ -428,7 +429,7 @@ class Tree implements UiOpVisitor {
   destroy(id: number): void {
     const element = this.#node(Opcode.Destroy, id);
     stickyWrapperOf(element).remove();
-    this.#scroll.forget(id);
+    this.#scroll.untrack(id);
     this.#nodes.delete(id);
     this.#inlineParents.delete(id);
     this.#textLayers.delete(id);
@@ -449,15 +450,11 @@ class Tree implements UiOpVisitor {
   }
 
   setStyle(id: number, property: string, value: string): void {
-    const element = this.#node(Opcode.SetStyle, id);
-    element.style.setProperty(property, value);
-    this.#scroll.styled(id, element, property, value);
+    this.#node(Opcode.SetStyle, id).style.setProperty(property, value);
   }
 
   removeStyle(id: number, property: string): void {
-    const element = this.#node(Opcode.RemoveStyle, id);
-    element.style.removeProperty(property);
-    this.#scroll.styled(id, element, property, '');
+    this.#node(Opcode.RemoveStyle, id).style.removeProperty(property);
   }
 
   setLayout(

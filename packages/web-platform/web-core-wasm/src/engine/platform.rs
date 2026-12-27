@@ -11,8 +11,7 @@
 //! text, `display: contents` and `display: none` subtrees and generated boxes
 //! have none. Neither has an unbuilt cell of a list, though it has a box
 //! (`is_left_out`): it draws nothing, and the list's extent and the built
-//! rows' places are sent without it. One whose `scroll-snap-align` is not
-//! `none` has a node: the browser ends a scroll only on a snap area it has. A
+//! rows' places are sent without it. A
 //! node whose box went because an ancestor skips its contents is kept as it is
 //! (`keeps`, `Record::skipped`), with a typed value or an offset in it.
 //!
@@ -55,7 +54,7 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use web_core_engine::link::layout::FixedContainingBlock;
-use web_core_engine::link::stylo::values::computed::{Display, ScrollSnapAlign};
+use web_core_engine::link::stylo::values::computed::Display;
 use web_core_engine::link::{Document, Node, NodeId, Rect, Vector2D};
 use web_core_engine::lynx::LynxDocument;
 use web_core_engine::lynx::page::element::is_placeholder;
@@ -146,9 +145,6 @@ pub(crate) fn has_node(document: &Document, id: NodeId) -> bool {
 
 pub(crate) fn is_left_out(node: &Node) -> bool {
   is_placeholder(node)
-    && node
-      .computed_style()
-      .is_none_or(|style| *style.get_scroll_snap_align() == ScrollSnapAlign::none())
 }
 
 fn holds_nodes(document: &Document, id: NodeId) -> bool {

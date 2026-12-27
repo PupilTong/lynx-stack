@@ -18,7 +18,7 @@ export class Engine {
     beginExposureEvent(name: string, target: number, timestamp: number): boolean;
     beginKeyEvent(name: string, target: number | null | undefined, key: string, code: string, repeat: boolean, alt: boolean, ctrl: boolean, meta: boolean, shift: boolean, timestamp: number): boolean;
     beginPointerEvent(name: string, target: number, bubbles: boolean, x: number, y: number, button: number, buttons: number, pointer_id: number, pointer_type: string, timestamp: number): boolean;
-    beginPressEvent(name: string, target: number, bubbles: boolean, x: number, y: number, client_x: number, client_y: number, page_x: number, page_y: number, after_long_press: boolean, timestamp: number): boolean;
+    beginPressEvent(name: string, target: number, bubbles: boolean, x: number, y: number, client_x: number, client_y: number, page_x: number, page_y: number, after_long_press: boolean, after_scroll: boolean, timestamp: number): boolean;
     beginSyntheticEvent(node_id: number, name: string, bubbles: boolean, composed: boolean, timestamp: number): boolean;
     beginTouchEvent(name: string, target: number, bubbles: boolean, x: number, y: number, points: Float64Array, timestamp: number): boolean;
     beginWheelEvent(name: string, target: number, bubbles: boolean, x: number, y: number, delta_x: number, delta_y: number, timestamp: number): boolean;
@@ -73,6 +73,9 @@ export class Engine {
     pictureFailed(source: string): void;
     pictureLoaded(source: string, width: number, height: number): void;
     pictureReady(source: string): void;
+    pointerDown(target: number, pointer_id: number, pointer_type: string, x: number, y: number, timestamp: number, prevented: boolean): number;
+    pointerEnd(pointer_id: number, timestamp: number, cancelled: boolean): void;
+    pointerMove(pointer_id: number, x: number, y: number, timestamp: number, prevented: boolean): number;
     queryElementIds(root: number, selector: string, first_only: number, include_root: number): Uint8Array;
     registerFont(alias: string, file: FontFile): number;
     releaseElement(node_id: number): void;
@@ -93,6 +96,7 @@ export class Engine {
     setFrameHeight(frame: number, height: number): Uint8Array | undefined;
     setInlineStyleProperty(node_id: number, name: string, value: string): void;
     setInlineStyles(node_id: number, declarations: string[]): void;
+    setMouseDragScrolls(scrolls: boolean): void;
     setProgressTimelines(scroll: boolean, view: boolean): void;
     shadowHost(node_id: number): number | undefined;
     shadowRoot(node_id: number): number | undefined;
@@ -102,8 +106,9 @@ export class Engine {
     tagName(node_id: number): string;
     takeFallbackRequests(): any[];
     takeFontLoads(): any[];
-    tick(now: number): Uint8Array | undefined;
+    tick(now: number, input_now: number): Uint8Array | undefined;
     wantsFrame(): boolean;
+    wheel(target: number, delta_x: number, delta_y: number, delta_mode: number, timestamp: number, prevented: boolean): boolean;
     wireId(node_id: number): number | undefined;
 }
 
@@ -135,7 +140,7 @@ export interface InitOutput {
     readonly engine_beginExposureEvent: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly engine_beginKeyEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => number;
     readonly engine_beginPointerEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
-    readonly engine_beginPressEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
+    readonly engine_beginPressEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => number;
     readonly engine_beginSyntheticEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly engine_beginTouchEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly engine_beginWheelEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
@@ -190,6 +195,9 @@ export interface InitOutput {
     readonly engine_pictureFailed: (a: number, b: number, c: number) => void;
     readonly engine_pictureLoaded: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly engine_pictureReady: (a: number, b: number, c: number) => void;
+    readonly engine_pointerDown: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
+    readonly engine_pointerEnd: (a: number, b: number, c: number, d: number) => void;
+    readonly engine_pointerMove: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly engine_queryElementIds: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly engine_registerFont: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly engine_releaseElement: (a: number, b: number) => [number, number];
@@ -210,6 +218,7 @@ export interface InitOutput {
     readonly engine_setFrameHeight: (a: number, b: number, c: number) => [number, number];
     readonly engine_setInlineStyleProperty: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly engine_setInlineStyles: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly engine_setMouseDragScrolls: (a: number, b: number) => void;
     readonly engine_setProgressTimelines: (a: number, b: number, c: number) => void;
     readonly engine_shadowHost: (a: number, b: number) => [number, number, number, number];
     readonly engine_shadowRoot: (a: number, b: number) => [number, number, number, number];
@@ -219,8 +228,9 @@ export interface InitOutput {
     readonly engine_tagName: (a: number, b: number) => [number, number, number, number];
     readonly engine_takeFallbackRequests: (a: number) => [number, number];
     readonly engine_takeFontLoads: (a: number) => [number, number];
-    readonly engine_tick: (a: number, b: number) => [number, number];
+    readonly engine_tick: (a: number, b: number, c: number) => [number, number];
     readonly engine_wantsFrame: (a: number) => number;
+    readonly engine_wheel: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly engine_wireId: (a: number, b: number) => [number, number, number];
     readonly fontfile_missingAlias: () => [number, number];
     readonly fontfile_missingBytes: () => [number, number];

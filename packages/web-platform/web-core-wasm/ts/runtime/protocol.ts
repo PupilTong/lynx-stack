@@ -276,33 +276,31 @@ export interface EventMessage {
   over?: number | null;
   /** The `click` of the press a `longpress` was posted for: no `tap` when a listener heard that `longpress`. */
   afterLongPress?: true;
+  /** The `click` or the `longpress` of a press that scrolled something or stopped it, which makes no `tap` and no `longpress`. */
+  afterScroll?: true;
 }
 
-/** One scroll container in the engine's coordinates, CSS px: the arguments of `Components::adopt_scroll`. */
+/** One scroll container the browser moved, in CSS px: the arguments of `Components::adopt_scroll`. */
 export interface ScrollReport {
   id: number;
   left: number;
   top: number;
-  reachLeft: number;
-  reachTop: number;
-  /** The latest request or auto-scroll handled; 0 before the first. */
-  serial: number;
-  shiftLeft: number;
-  shiftTop: number;
   atRest: boolean;
-  /** The latest request handled when the user last moved the scroller; 0 before that. */
-  takenOver: number;
 }
 
 /**
- * Where the browser has the scroll containers that moved, or whose request
- * or correction was carried out: at most one message per animation frame for
- * the view (`ts/scroll/scrollers.ts`). The engine stores the offsets and the
- * components make the scrollers' events from them.
+ * Where the scroll containers are that the browser itself moved: at most one
+ * message per animation frame for the view (`ts/scroll/scrollers.ts`).
  */
 export interface ScrollMessage {
   type: 'scroll';
   reports: ScrollReport[];
+}
+
+/** The element's `mouseDragScroll`: whether a drag of the mouse scrolls as a finger's does. */
+export interface MouseDragScrollMessage {
+  type: 'mouseDragScroll';
+  scrolls: boolean;
 }
 
 /** What the user did in a text field's control (`docs/text-field.md`), from node `field`. Offsets are UTF-16 units. */
@@ -452,6 +450,7 @@ export type MainToEngine =
   | PictureEventMessage
   | EventMessage
   | ScrollMessage
+  | MouseDragScrollMessage
   | FieldMessage
   | SelectionMessage
   | ExposureRecordsMessage
@@ -686,11 +685,46 @@ export interface EnginePage {
   checkFinish(duration: number, iterations: number): string | undefined;
 }
 
+/** The input the engine scrolls by, called in the listener of the event with its members (`scroll-input.ts`). */
+export interface ScrollInputCalls {
+  /**
+   * A press the engine may scroll by. The answer's bits: 1, the engine follows the press and
+   * hears its moves and its end; 2, it scrolled something or stopped it.
+   */
+  pointerDown(
+    target: number,
+    pointerId: number,
+    pointerType: string,
+    x: number,
+    y: number,
+    timestamp: number,
+    prevented: boolean,
+  ): number | undefined;
+  /** Answers as `pointerDown`. */
+  pointerMove(
+    pointerId: number,
+    x: number,
+    y: number,
+    timestamp: number,
+    prevented: boolean,
+  ): number | undefined;
+  pointerEnd(pointerId: number, timestamp: number, cancelled: boolean): void;
+  /** Whether the engine takes the event, scrolled or not: then the browser does not scroll by it. */
+  wheel(
+    target: number,
+    deltaX: number,
+    deltaY: number,
+    deltaMode: number,
+    timestamp: number,
+    prevented: boolean,
+  ): boolean | undefined;
+}
+
 /**
  * What the page calls of the main-thread script realm, each an entry of its
  * own. Once the card has failed or been disposed of they do nothing.
  */
-export interface RealmCalls {
+export interface RealmCalls extends ScrollInputCalls {
   /** Calls the global function `name`, and throws what it throws; a message on the console when there is none. */
   callLepusMethod(name: string, data: unknown): unknown;
   receiveContextEvent(event: ContextMessage): void;

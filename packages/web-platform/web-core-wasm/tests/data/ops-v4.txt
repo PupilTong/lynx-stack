@@ -23,17 +23,15 @@ insert view 4 before=none
 enable-event view "keydown"
 disable-event view "keydown"
 remove view 4
-scroll-shift 1 -1.5,24
-track-scroller 1 at=2,30.5 shift=0,-8
+track-scroller 1 x
+track-scroller 1 x y
+track-scroller 1
 set-circular 1 x 320
 set-circular 1 none
-scroll-to 1 #7 0,100 smooth yields
-scroll-to 1 #8 12.25,0 continues=#7
-auto-scroll 1 #9 -60 x stops
+set-scroll-offset 1 -1.5,100.25 moving
+set-scroll-offset 1 12,0
 set-sticky 2 top=0 left=-5 box=1,2,3,4 in=5,6,7,800.5
 clear-sticky 2
-set-fold-slot 2 1
-set-fold-slot 2 none
 load-picture "a.png" markup=none crossorigin="anonymous" referrerpolicy=none
 load-picture "svg-content:1" markup="<svg/>" crossorigin=none referrerpolicy=none
 set-picture 1 "a.png"

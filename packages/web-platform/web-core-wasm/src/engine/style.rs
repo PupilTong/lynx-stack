@@ -123,7 +123,7 @@ const fn sent_as((name, equals): Longhand, sent: &'static str) -> Forwarded {
   }
 }
 
-pub(crate) static FORWARDED: [Forwarded; 80] = [
+pub(crate) static FORWARDED: [Forwarded; 77] = [
   computed(longhand!(background_color_equals)),
   computed(longhand!(background_image_equals)),
   computed(longhand!(background_position_x_equals)),
@@ -185,9 +185,6 @@ pub(crate) static FORWARDED: [Forwarded; 80] = [
   computed(longhand!(z_index_equals)),
   read(longhand!(overscroll_behavior_x_equals), Read::Overscroll),
   read(longhand!(overscroll_behavior_y_equals), Read::Overscroll),
-  computed(longhand!(scroll_snap_type_equals)),
-  computed(longhand!(scroll_snap_align_equals)),
-  computed(longhand!(scroll_snap_stop_equals)),
   computed(longhand!(scroll_margin_top_equals)),
   computed(longhand!(scroll_margin_right_equals)),
   computed(longhand!(scroll_margin_bottom_equals)),

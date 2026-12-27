@@ -78,7 +78,7 @@ fn states(page: &Page) -> Vec<&str> {
     .into_iter()
     .flatten()
     .map(String::as_str)
-    .filter(|name| name.starts_with(':'))
+    .filter(|name| [":active", ":hover"].contains(name))
     .collect();
   names.sort_unstable();
   names

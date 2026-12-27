@@ -36,12 +36,13 @@
 // engine node a DOM event was at, whether it bubbles and its facts, through
 // one capturing, passive listener per DOM name, attached while some node
 // listens for its Lynx name. Positions are relative to the host's border
-// box, read at the event, as web-core's `lynxViewClientLeft`/`Top`. The scroll
-// containers are the applier's (`ts/scroll/`), whose reports go on to the
-// engine.
+// box, read at the event, as web-core's `lynxViewClientLeft`/`Top`. The input
+// the engine scrolls by is called in at the event (`scroll-input.ts`). The scroll
+// containers are the applier's (`ts/scroll/`), whose reports of what the
+// browser itself moved go on to the engine.
 //
 // The components are the engine's. What stays here is what only the browser
-// has: it scrolls, loads the pictures (`picture-loader.ts`), runs web views and
+// has: it loads the pictures (`picture-loader.ts`), runs web views and
 // sounds (`media-elements.ts`) and the animations a card starts
 // (`element-animations.ts`), observes exposure and intersections
 // (`exposure-services.ts`, `intersection-observers.ts`), finds long presses
@@ -76,6 +77,7 @@ import {
   LONG_PRESS_EVENT,
   lynxEventName,
   RELEASE_EVENTS,
+  SCROLL_INPUT,
   STATE_EVENTS,
 } from './events.ts';
 import { eventFacts, pressFacts } from './cross-thread-event.ts';
@@ -90,7 +92,8 @@ import { ExposureServices } from './exposure-services.ts';
 import { IntersectionObservers } from './intersection-observers.ts';
 import { ownFrame, reportFrameHeight } from './frame-height.ts';
 import { takeEngineRules } from './injected-style.ts';
-import { LongPress } from './long-press.ts';
+import { LongPress, madeByPointer } from './long-press.ts';
+import { pressScrolled, ScrollInput } from './scroll-input.ts';
 import { MediaElements } from './media-elements.ts';
 import { PictureLoader } from './picture-loader.ts';
 import { TextFields } from './text-fields.ts';
@@ -185,11 +188,13 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     { request: FallbackRequestMessage; failure: { error: unknown } | undefined }
   >();
   readonly #attributeObserver: MutationObserver;
+  readonly #frames = new Map<number, LynxViewElement>();
   readonly #listening = new Map<string, number>();
   readonly #attached = new Map<string, EventTarget>();
   /** The pointers pressed in the view, while the engine follows `:active`. */
   readonly #pressed = new Set<number>();
   readonly #longPress: LongPress<EventMessage>;
+  readonly #scrollInput: ScrollInput;
   readonly #selectionSync: SelectionSync;
   readonly #exposure: ExposureServices;
   readonly #intersections: IntersectionObservers;
@@ -250,8 +255,15 @@ export class EngineLynxViewInstance implements LynxViewInstance {
           };
       },
       (message) => {
-        this.#post(message);
+        this.#post(
+          pressScrolled() ? { ...message, afterScroll: true } : message,
+        );
       },
+    );
+    this.#scrollInput = new ScrollInput(
+      this.#host,
+      (event) => this.#targetOf(event),
+      () => this.#stopped ? undefined : this.#engine.calls,
     );
     this.#selectionSync = new SelectionSync(
       this.#shadowRoot,
@@ -329,6 +341,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       onElement: (id, kind) => {
         const element = this.#applier.elementOf(id);
         if (kind === Kind.Frame) this.#ownFrame(id, element as LynxViewElement);
+        else this.#frames.delete(id);
         if (kind === undefined) this.#media.remove(id);
         else this.#media.add(id, kind, element!);
         this.#textFields.elementChanged(id, element, kind);
@@ -351,6 +364,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     });
 
     this.#transformVH = init.transformVH;
+    if (init.mouseDragScroll) this.setMouseDragScroll(true);
     this.#host.style.display = 'flex';
     this.#viewport = this.#measure(contentBox(this.#host));
     const realm = () => this.#engine.calls;
@@ -496,6 +510,13 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#background.sendNativeModuleEvent(moduleName, data);
   }
 
+  setMouseDragScroll(scrolls: boolean): void {
+    if (this.#stopped) return;
+    this.#post({ type: 'mouseDragScroll', scrolls });
+    // A page cannot reach a frame's view to set it.
+    for (const frame of this.#frames.values()) frame.mouseDragScroll = scrolls;
+  }
+
   updateI18nResources(
     data: InitI18nResources,
     options: I18nResourceTranslationOptions,
@@ -630,6 +651,8 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   }
 
   #ownFrame(id: number, view: LynxViewElement): void {
+    this.#frames.set(id, view);
+    view.mouseDragScroll = this.#host.mouseDragScroll;
     ownFrame(view, (height) => {
       if (!this.#stopped && this.#applier.elementOf(id) === view) {
         this.#post({ type: 'frameHeight', frame: id, height });
@@ -929,6 +952,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       this.#attached.set(domName, on);
     }
     this.#longPress.listen(this.#hears(LONG_PRESS_EVENT));
+    this.#scrollInput.listen(this.#hears(SCROLL_INPUT));
     if (this.#hears(ACTIVE_STATE)) {
       for (const name of RELEASE_EVENTS) {
         document.addEventListener(name, this.#releasedOutside, {
@@ -960,6 +984,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     }
     this.#attached.clear();
     this.#longPress.dispose();
+    this.#scrollInput.dispose();
     this.#detachReleases();
   }
 
@@ -997,6 +1022,9 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       ...(over === undefined ? {} : { over }),
       ...(event.type === 'click' && this.#longPress.endsWith(event)
         ? { afterLongPress: true }
+        : {}),
+      ...(event.type === 'click' && pressScrolled() && madeByPointer(event)
+        ? { afterScroll: true }
         : {}),
     });
   };

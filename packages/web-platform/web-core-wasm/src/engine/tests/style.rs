@@ -104,16 +104,19 @@ fn a_transition_of_another_property_is_ticked_by_the_engine() {
   let css = CSS.to_owned() + " view { transition: z-index 100ms linear; }";
   let mut page = Page::new(&css);
   let view = page.el(ROOT, "view", "z-index: 0");
-  let first = page.engine.tick(0.0).expect("the first screen");
+  let first = page.engine.tick(0.0, 0.0).expect("the first screen");
   page.model.apply(&first);
   page.engine.document_mut().write_style(view, "z-index: 100");
   for now in [0.0, 16.0] {
-    if let Some(buffer) = page.engine.tick(now) {
+    if let Some(buffer) = page.engine.tick(now, now) {
       page.model.apply(&buffer);
     }
   }
   assert!(page.engine.wants_frame() && page.engine.next_tick().is_none());
-  let frame = page.engine.tick(66.0).expect("a frame changes the value");
+  let frame = page
+    .engine
+    .tick(66.0, 66.0)
+    .expect("a frame changes the value");
   let dump = crate::ops::dump(&frame);
   page.model.apply(&frame);
   assert_eq!(
@@ -125,7 +128,7 @@ fn a_transition_of_another_property_is_ticked_by_the_engine() {
     "{dump}"
   );
   assert_eq!(frame.len(), 76, "one animating value is one small flush");
-  let last = page.engine.tick(200.0).expect("the transition ends");
+  let last = page.engine.tick(200.0, 200.0).expect("the transition ends");
   page.model.apply(&last);
   page.model.assert_matches(&page.engine);
   assert!(!page.engine.wants_frame());
@@ -137,11 +140,11 @@ fn a_transition_the_engine_ticks_reports_its_events() {
     + " view { transition: background-color linear 100ms; } .haha { background-color: #00e; }";
   let mut page = Page::new(&css);
   let view = page.el(ROOT, "view", "");
-  page.engine.tick(0.0);
+  page.engine.tick(0.0, 0.0);
   page.engine.document_mut().set_classes(view, "haha");
   let mut events = Vec::new();
   for now in [0.0, 16.0, 66.0, 200.0] {
-    page.engine.tick(now);
+    page.engine.tick(now, now);
     for event in page.engine.document_mut().take_animation_events() {
       assert_eq!((event.node, &*event.name), (view, "background-color"));
       events.push(event.kind.event_type());
@@ -169,19 +172,13 @@ fn what_the_engine_keeps_per_node_is_only_what_it_sent() {
 }
 
 #[test]
-fn a_scroller_is_sent_the_scrolling_values_of_its_component_and_the_card() {
+fn the_scroll_margins_are_sent_and_the_snap_values_are_not() {
   let mut page = Page::new(CSS);
   let swiper = page.el(ROOT, "x-swiper", "");
   let item = page.el(swiper, "x-swiper-item", "");
   let dump = page.flush().expect("the first screen");
-  let snaps = |document: &web_core_engine::lynx::LynxDocument, node| {
-    document.computed_style_text(node, "scroll-snap-align", true)
-  };
-  let align = snaps(page.engine.document(), item).expect("a computed value");
-  assert_ne!(align, "none", "a component's own rule snaps");
+  assert!(!dump.contains("scroll-snap"), "{dump}");
   let wire = page.engine.wire_id(item).expect("numbered");
-  let line = format!(r#"set-style {wire} "scroll-snap-align" "{align}""#);
-  assert!(dump.contains(&line), "{dump}");
 
   page
     .engine
@@ -222,7 +219,7 @@ fn only_the_runs_of_an_inline_element_state_pointer_events() {
 
 #[test]
 fn every_forwarded_property_is_stated_when_it_is_not_the_base_value() {
-  const DECLARED: [(&str, &str); 16] = [
+  const DECLARED: [(&str, &str); 15] = [
     ("border-", "border: 2px dashed red; border-radius: 3px"),
     (
       "border-image-",
@@ -241,10 +238,6 @@ fn every_forwarded_property_is_stated_when_it_is_not_the_base_value() {
     ("overscroll-behavior-", "overscroll-behavior: contain"),
     ("scroll-margin-", "scroll-margin: 1px"),
     ("scroll-padding-", "scroll-padding: 1px"),
-    (
-      "scroll-snap-",
-      "scroll-snap-type: y mandatory; scroll-snap-align: start; scroll-snap-stop: always",
-    ),
     (
       "offset-",
       "offset-path: path('M 0 0 L 9 9'); offset-distance: 3px; offset-rotate: 5deg",

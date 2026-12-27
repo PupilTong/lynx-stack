@@ -23,6 +23,11 @@ const DURATION_MS = 500;
 /** How far the pointer may be from where it went down, in CSS px. */
 const SLOP = 8;
 
+/** Whether a pointer made `click`, and not the keyboard or `HTMLElement.click()`. */
+export function madeByPointer(click: Event): boolean {
+  return (click as UIEvent).detail > 0;
+}
+
 const DURING = [
   'pointermove',
   'pointerup',
@@ -78,7 +83,7 @@ export class LongPress<T> {
 
   /** Whether `click` ends the press last reported. */
   endsWith(click: Event): boolean {
-    return this.#reported && (click as UIEvent).detail > 0;
+    return this.#reported && madeByPointer(click);
   }
 
   dispose(): void {

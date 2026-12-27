@@ -89,35 +89,18 @@ function scrollLine(op: ScrollOp): string {
   const frame = ({ left, top, width, height }: StickyRect): string =>
     [left, top, width, height].join(',');
   switch (op.type) {
-    case 'shift':
-      return `scroll-shift ${node} ${String(op.left)},${String(op.top)}`;
-    case 'track': {
-      const { left, top, shiftLeft, shiftTop } = op.start;
-      return `track-scroller ${node} at=${[left, top].join(',')} shift=${
-        [shiftLeft, shiftTop].join(',')
-      }`;
-    }
+    case 'track':
+      return `track-scroller ${[node, ...op.axes].join(' ')}`;
     case 'circular':
       return `set-circular ${node} ${
         op.axis === undefined
           ? 'none'
           : `${op.axis.horizontal ? 'x' : 'y'} ${String(op.axis.period)}`
       }`;
-    case 'scrollTo': {
-      const { serial, left, top, smooth, yieldsToPointer, continues } =
-        op.request;
-      return `scroll-to ${node} #${String(serial)} ${[left, top].join(',')}${
-        smooth ? ' smooth' : ''
-      }${yieldsToPointer ? ' yields' : ''}${
-        continues === 0 ? '' : ` continues=#${String(continues)}`
-      }`;
-    }
-    case 'autoScroll': {
-      const { serial, rate, horizontal, stopAtEdge } = op.run;
-      return `auto-scroll ${node} #${String(serial)} ${String(rate)}${
-        horizontal ? ' x' : ''
-      }${stopAtEdge ? ' stops' : ''}`;
-    }
+    case 'offset':
+      return `set-scroll-offset ${node} ${String(op.offset.left)},${
+        String(op.offset.top)
+      }${op.moving ? ' moving' : ''}`;
     case 'sticky': {
       if (op.box === undefined) return `clear-sticky ${node}`;
       const insets = Object.entries(op.box.insets).filter(([, inset]) =>
@@ -127,10 +110,6 @@ function scrollLine(op: ScrollOp): string {
         insets.map(([side, inset]) => ` ${side}=${String(inset)}`).join('')
       } box=${frame(op.box.box)} in=${frame(op.box.containing)}`;
     }
-    case 'foldSlot':
-      return `set-fold-slot ${node} ${
-        id(op.coordinator === NONE ? null : op.coordinator)
-      }`;
   }
 }
 
@@ -234,7 +213,7 @@ function dump(buffer: ArrayBuffer): string[] {
 }
 
 function fixture(): ArrayBuffer {
-  const bytes = readFileSync(path.join(data, 'ops-v3.bin'));
+  const bytes = readFileSync(path.join(data, 'ops-v4.bin'));
   return bytes.buffer.slice(
     bytes.byteOffset,
     bytes.byteOffset + bytes.byteLength,
@@ -242,10 +221,10 @@ function fixture(): ArrayBuffer {
 }
 
 test('the Rust writer fixture decodes to the op list the Rust reader dumps', () => {
-  const expected = readFileSync(path.join(data, 'ops-v3.txt'), 'utf8').trimEnd()
+  const expected = readFileSync(path.join(data, 'ops-v4.txt'), 'utf8').trimEnd()
     .split('\n');
   expect(dump(fixture())).toStrictEqual(expected);
-  expect(expected.length).toBe(55);
+  expect(expected.length).toBe(53);
   expect(expected[14]).toBe(
     'set-layout 1 x=10.5 y=-4 w=200 h=120.25 padding=1,2,3,4 border=5,6,7,8',
   );
@@ -253,13 +232,13 @@ test('the Rust writer fixture decodes to the op list the Rust reader dumps', () 
     'set-layout 2 x=10.5 y=-4 w=200 h=120.25 padding=1,2,3,4 border=5,6,7,8 fixed extent=300,960.5',
   );
   expect(expected[21]).toBe('insert view 4 before=none');
-  expect(expected[48]).toBe(
+  expect(expected[46]).toBe(
     'set-layout 1 x=10.5 y=-4 w=200 h=120.25 padding=1,2,3,4 border=5,6,7,8 contained',
   );
-  expect(expected[50]).toBe(
+  expect(expected[48]).toBe(
     'set-loose-text 2 "Hello wörld\\n" [at=5 held=1 breaks=true] [at=11 held=0 breaks=false]',
   );
-  expect(expected[54]).toBe('finish 1');
+  expect(expected[52]).toBe('finish 1');
 });
 
 test('strings are decoded once per flush', () => {

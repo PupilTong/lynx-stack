@@ -23,11 +23,14 @@
 //! flush, or returns `None` with nothing to send. The first flush with the
 //! page root's box has the first-screen bit.
 //!
-//! What the browser owns, it reports. `adopt_scrolls` (`scroll.rs`) stores the
-//! scrollers' offsets through `Components::adopt_scroll`, so the components see
-//! them and queue `scroll` and `scrollend` as they do natively; it changes no
-//! box, but the next `flush` may find other `content-visibility: auto` boxes
-//! relevant. `adopt_selection` stores what the user selected in a text, in
+//! The document drives every scroll (`scroll.rs`). What moved is reported to the
+//! components, which queue `scroll` and `scrollend`, before the layout and
+//! after it: a layout settles what came to rest and finds other
+//! `content-visibility: auto` boxes relevant, and following a list's target
+//! moves the list, so when something moved the document is laid out and
+//! reported once more in the same flush.
+//!
+//! What the browser owns, it reports. `adopt_selection` stores what the user selected in a text, in
 //! offsets of the text's source, and queues the texts' `selectionchange`.
 //!
 //! A viewport with `auto_height` belongs to a `LynxViewElement` whose height is
@@ -153,6 +156,7 @@ fn new_document(components: &Components, viewport: Viewport, config: PageConfig)
   document.set_indefinite_viewport_height(viewport.auto_height);
   document.set_layout_grid(Some(BLINK_LAYOUT_UNITS_PER_PX));
   document.set_circular_items_drawn_once();
+  document.drive_scrolls();
   document.text_context_mut().request_fallbacks();
   document.register_last_resort_font(text::MISSING_FONT.clone());
   document.add_user_agent_stylesheet(&BUILT_CELL_SHEET);
@@ -184,6 +188,7 @@ pub(crate) struct Engine {
   text: TextState,
   fields: TextFields,
   scrolls: SentScrolls,
+  mouse_drag_scrolls: bool,
   animations: ExportedAnimations,
   pictures: Pictures,
   players: Players,
@@ -224,6 +229,7 @@ impl Engine {
       text: TextState::default(),
       fields: TextFields::default(),
       scrolls: SentScrolls::default(),
+      mouse_drag_scrolls: false,
       animations: ExportedAnimations::default(),
       pictures: Pictures::default(),
       players: Players::default(),
@@ -329,6 +335,9 @@ impl Engine {
       if let Some(base) = &self.base_url {
         self.document.set_base_url(base.clone());
       }
+      self
+        .document
+        .set_mouse_drag_scrolls(self.mouse_drag_scrolls);
       self.text.register_all(&mut self.document);
     }
     self.config = config;
@@ -402,6 +411,7 @@ impl Engine {
 
   pub(crate) fn flush(&mut self) -> Option<Vec<u8>> {
     dispatch_focus_events(&mut self.document);
+    self.report_scrolls();
     self.lay_out();
     for _ in 0..LIST_TARGET_PASSES {
       if !self.components.follow_list_targets(&mut self.document) {
@@ -409,8 +419,11 @@ impl Engine {
       }
       self.lay_out();
     }
+    if self.report_scrolls() || self.document.scrolls_move() {
+      self.lay_out();
+      self.report_scrolls();
+    }
     self.document.update_resize_observations();
-    self.queue_instant_scrolls();
     self.generate()
   }
 
@@ -487,7 +500,9 @@ impl Engine {
     self.text.register(&mut self.document, alias, file)
   }
 
-  pub(crate) fn tick(&mut self, now_ms: f64) -> Option<Vec<u8>> {
+  pub(crate) fn tick(&mut self, now_ms: f64, input_ms: f64) -> Option<Vec<u8>> {
+    self.document.advance_scrolls(input_ms / 1000.0);
+    self.report_scrolls();
     let _ = self.document.advance_animations(now_ms / 1000.0);
     self.flush()
   }
@@ -498,7 +513,9 @@ impl Engine {
 
   #[must_use]
   pub(crate) fn wants_frame(&self) -> bool {
-    self.relevance_owed || self.document.animation_wake().every_frame
+    self.relevance_owed
+      || self.document.scrolls_move()
+      || self.document.animation_wake().every_frame
   }
 
   #[must_use]
@@ -527,7 +544,6 @@ impl Engine {
     let boxes = self.document.take_layout_box_changes();
     let mut styles = self.document.take_style_changes();
     let reflowed = self.document.take_text_layout_reports();
-    self.sync_anchor_shifts();
     self
       .pictures
       .write_requests(&mut self.document, &self.components, &mut self.writer);

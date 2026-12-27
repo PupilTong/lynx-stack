@@ -363,9 +363,15 @@ async function withTouch(): Promise<void> {
     [],
     'a finger that scrolls makes neither',
   );
-  check(
-    (await evaluate<string[]>('dom')).includes('pointercancel'),
-    'the browser scrolled with it',
+  same(
+    [
+      await evaluate(
+        `target('tall').parentElement.closest('[l-scrolls]').scrollTop`,
+      ),
+      (await evaluate<string[]>('dom')).includes('pointercancel'),
+    ],
+    [52, false],
+    'the engine scrolled with it, less the slop, and the browser did not',
   );
   await session.send('Emulation.setTouchEmulationEnabled', { enabled: false });
 }

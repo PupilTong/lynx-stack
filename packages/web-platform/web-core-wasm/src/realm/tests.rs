@@ -386,7 +386,7 @@ fn long_press(target: NodeId) -> Event {
 }
 
 fn run_long_press(document: &mut Document, realm: &mut Realm, target: NodeId) {
-  assert!(realm.dispatches().admits_press(LONG_PRESS, false));
+  assert!(realm.dispatches().admits_press(LONG_PRESS, false, false));
   if realm.dispatches().begin(document, long_press(target)) {
     drain(document, realm, 0);
   }
@@ -414,12 +414,12 @@ fn a_long_press_heard_on_its_path_takes_the_place_of_the_tap() {
     let mut realm = Realm::default();
     run_long_press(document, &mut realm, tree.inner);
     assert_eq!(
-      realm.dispatches().admits_press("tap", true),
+      realm.dispatches().admits_press("tap", true, false),
       !heard,
       "a listener of the kind {kind} on {listener}"
     );
     assert!(
-      realm.dispatches().admits_press("tap", false),
+      realm.dispatches().admits_press("tap", false, false),
       "the tap of another press"
     );
   }
@@ -430,18 +430,27 @@ fn a_long_press_nobody_hears_leaves_the_tap() {
   let mut tree = tree();
   let (_, document) = tree.engine.components_and_document();
   let mut realm = Realm::default();
-  assert!(realm.dispatches().admits_press("tap", true));
+  assert!(realm.dispatches().admits_press("tap", true, false));
   run_long_press(document, &mut realm, tree.inner);
-  assert!(realm.dispatches().admits_press("tap", true));
+  assert!(realm.dispatches().admits_press("tap", true, false));
 
   document.add_listener(tree.inner, LONG_PRESS, ListenerKinds::from_bits(1));
   run_long_press(document, &mut realm, tree.inner);
-  assert!(!realm.dispatches().admits_press("tap", true));
+  assert!(!realm.dispatches().admits_press("tap", true, false));
   run_long_press(document, &mut realm, tree.outer);
   assert!(
-    realm.dispatches().admits_press("tap", true),
+    realm.dispatches().admits_press("tap", true, false),
     "the last one counts, and no listener is on its path"
   );
+}
+
+#[test]
+fn a_press_that_scrolled_makes_no_tap_and_no_long_press() {
+  let mut realm = Realm::default();
+  for name in ["tap", LONG_PRESS] {
+    assert!(!realm.dispatches().admits_press(name, false, true));
+    assert!(realm.dispatches().admits_press(name, false, false));
+  }
 }
 
 #[test]
@@ -456,7 +465,7 @@ fn a_long_press_the_card_dispatches_leaves_the_tap() {
   };
   assert!(realm.dispatches().begin(document, event));
   drain(document, &mut realm, 0);
-  assert!(realm.dispatches().admits_press("tap", true));
+  assert!(realm.dispatches().admits_press("tap", true, false));
 }
 
 #[test]

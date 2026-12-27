@@ -78,14 +78,11 @@ Operand kinds:
 | 13     | SetRoot           | id                                                                                                                                                                                                                | this node is the page root: attach it to the container                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 14     | Finish            | flags:u32                                                                                                                                                                                                         | last op of every flush. bit 0: this flush completes the first screen                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 15     | SetInline         | id, parent:id                                                                                                                                                                                                     | `id` is an inline element of a text: it has no box and is never `Insert`ed or given a `SetLayout`, and the runs that name it in `SetText` are drawn inside its element. `parent` is the inline element around it, or the text host. Follows the node's Create and precedes the `SetText` that names it                                                                                                                                                                                                                                                                                                                    |
-| 16     | ScrollShift       | id, left:f32, top:f32                                                                                                                                                                                             | the sum of the engine's anchor corrections of a scroller, when it changed; before any op that moves a box ("Scrolling")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| 17     | TrackScroller     | id, left:f32, top:f32, shiftLeft:f32, shiftTop:f32                                                                                                                                                                | `id` became a scroll container: its offset, and the sum already in it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 17     | TrackScroller     | id, axes:u32                                                                                                                                                                                                      | `id` is a scroll container. `axes`: 1 horizontal, 2 vertical, each when the container or one above it in the view claims that axis ("Scrolling")                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 18     | SetCircular       | id, horizontal:u32, period:f32                                                                                                                                                                                    | the axis (1 horizontal, 0 vertical) wraps every `period` px; 0 wraps no longer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| 19     | ScrollTo          | id, serial:u32, left:f32, top:f32, flags:u32, continues:u32                                                                                                                                                       | flags: 1 smooth, 2 not while a finger is on the scroller; continues: the serial of the request this one gives a new target, or 0                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| 20     | AutoScroll        | id, serial:u32, rate:f32, flags:u32                                                                                                                                                                               | scroll by `rate` px a second, 0 stops. Flags: 1 horizontal, 2 ends at the edge                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 19     | SetScrollOffset   | id, left:f32, top:f32, moving:u32                                                                                                                                                                                 | the offset of a scroll container; `moving` is 1 while it goes on                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 21     | SetSticky         | id, set:u32, top:f32, right:f32, bottom:f32, left:f32, box:4×f32, containing:4×f32                                                                                                                                | the box sticks. `set` says which insets are not `auto`: 1 top, 2 right, 4 bottom, 8 left. The rectangles are x, y, width, height in the space of the node's `SetLayout`; follows it                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 22     | ClearSticky       | id                                                                                                                                                                                                                | it sticks no longer; precedes its next `SetLayout`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| 23     | SetFoldSlot       | slot:id, coordinator:id                                                                                                                                                                                           | the slot folds this scroller first, or none when `NONE`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | 24     | LoadPicture       | source:str, markup:str, crossorigin:str, referrerpolicy:str                                                                                                                                                       | load the picture `source`; the last three may be `NONE`. `markup` is the SVG text `source` stands for ("Pictures")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 25     | ForgetPicture     | source:str                                                                                                                                                                                                        | no node will show `source` again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 26     | SetPicture        | id, source:str                                                                                                                                                                                                    | what a `Picture` node shows, a source an earlier `LoadPicture` named, or nothing when `NONE`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -125,13 +122,17 @@ out of `SetText`: a `raw-text` is no event target
 (`docs/lynx-view-compat.md`), and the applier had no other use for it. It gave
 `SetLooseText` its line ends.
 
+Version 4 gave the scrolling to the engine ("Scrolling"). `TrackScroller` lost
+the offset and got the axes, `SetScrollOffset` took the place of `ScrollTo`, and
+`ScrollShift`, `AutoScroll` and `SetFoldSlot` went.
+
 A new bit of `SetLayout`'s flags keeps the version too: the word and every
 operand stay where they are, and an older reader, which tests only the bits it
 knows, draws the same page without what the bit adds. `LAYOUT_CONTAINED` came
 that way. A bit that changes the meaning or the place of an operand an older
 reader reads would need a new version.
 
-Optional operands of version 3, found by the length of their record:
+Optional operands of version 4, found by the length of their record:
 
 - `SetLayout`: the flags word, and with flags bit 1 (`LAYOUT_SCROLL_EXTENT`)
   two f32 words after it, the node's scrollable width and height from its
@@ -436,7 +437,7 @@ property (text is `SetText`'s), except to a text field ("Text fields" below).
 | transforms            | `transform`, `transform-origin`, `transform-box`, `perspective`, `perspective-origin`, `transform-style`, `backface-visibility`, `offset-path`, `offset-distance`, `offset-rotate`                           |
 | containing blocks     | `will-change` (with `transform` added while a transform animation runs), `contain` (the effective containment), `content-visibility`                                                                         |
 | clipping and stacking | `overflow-x`, `overflow-y`, `z-index`                                                                                                                                                                        |
-| scrolling             | `overscroll-behavior-{x,y}`, `scroll-snap-{type,align,stop}`, `scroll-margin-{top,right,bottom,left}`, `scroll-padding-{top,right,bottom,left}`                                                              |
+| scrolling             | `overscroll-behavior-{x,y}`, `scroll-margin-{top,right,bottom,left}`, `scroll-padding-{top,right,bottom,left}`                                                                                               |
 | replaced content      | `object-fit`, `object-position`                                                                                                                                                                              |
 | inherited             | `visibility`, `pointer-events`, `user-select`, `cursor`, `image-rendering`, `paint-order`                                                                                                                    |
 
@@ -517,9 +518,7 @@ The set goes out when it changes, and again when the node, the source or the
 subject got a new element. A flush reads the set again only of an element the
 document noted a change for (`Document::take_animation_changes`) or whose
 platform element was made, hidden, revealed or removed in it. Beside it the flush writes the node's `opacity` and
-`transform` as it computed them, `transform` also where it is `none`, because
-`ts/scroll/snap-areas.ts` takes a box without an inline transform for its own
-snap area. Neither is written again before the next set: a later tick or
+`transform` as it computed them, `transform` also where it is `none`. Neither is written again before the next set: a later tick or
 layout computes them for the instant and the offset it knows, and the engine
 keeps that to itself. The empty set that ends an export comes with both as
 they are then.
@@ -572,8 +571,9 @@ DOM event, whether or not a node listens too:
 
 - `:active`: `pointerdown` in the view and the `pointerup` or `pointercancel`
   that ends the press. Which press counts is the engine's rule (`ActivePress`): the first pointer down with its
-  primary button, until its release or cancel, never ended by movement. The
-  browser sends `pointercancel` when it scrolls with the finger. A release
+  primary button, until its release or cancel, never ended by movement alone: the engine ends it when the press scrolls
+  something ("Scrolling"), and the browser with a `pointercancel` when it
+  scrolls the page with the finger. A release
   outside the view, or outside the window, is heard on `document` while the
   pointer was pressed in the view; its message has the target `null` and is
   dispatched to nobody.
@@ -601,55 +601,66 @@ Both messages carry the facts `press`: the point from the `<lynx-view-exp>`, fro
 browser's viewport and from its document. The message of the `click` that ends a
 press a `longpress` was posted for has `afterLongPress`. The engine keeps whether a
 listener on the path heard the last `longpress` (`DispatchStack::admits_press`), and
-dispatches no `tap` when both hold. A `click` of the keyboard or of
+dispatches no `tap` when both hold. Both messages have `afterScroll` when the
+press scrolled something or stopped it, and then neither is dispatched. A
+`click` of the keyboard or of
 `HTMLElement.click()` is never marked.
 
-**Scrolling.** The browser scrolls each scroll container and owns its offset;
-the engine adopts what it reports (`Components::adopt_scroll`), and the
-components fire `scroll`, `scrollend`, the threshold events and a pager's or
-swiper's `change` from it. What the engine wants of a scroller it says with the
-ops 16 to 23 (`src/engine/scroll.rs`, `ts/scroll/`), in three places of a flush:
+**Scrolling.** The engine scrolls; the browser shows. Every scroll container is
+a real one in the page, whose `scrollLeft` and `scrollTop` the engine writes, so
+the browser's own scroll bars, `position: sticky`, scroll timelines and hit
+testing follow.
 
-- `ScrollShift` first, before any op that moves a box. Scroll anchoring runs in
-  the engine, whose sum of corrections this is; the main thread adds the
-  difference to the offset the browser has, also under a finger or in a fling.
+_Input._ While a container of the card claims an axis, the engine asks for the
+name `:scroll` on the whole view, and the main thread (`ts/runtime/scroll-input.ts`)
+calls it (`ScrollInputCalls`, `ts/runtime/protocol.ts`) in the listener of each
+primary `pointerdown`, of what follows it on `document`, and of each `wheel`. The
+answer says whether the engine follows the press, whether the press scrolled
+something or stopped it, and whether it takes the wheel, whose default is then
+prevented. A container claims an axis when the user can scroll it there and it
+has a range there, or when its `overscroll-behavior` ends the chain there; an
+inner one has the claims of those above it too. A `wheel` is judged by its
+larger component, the vertical one when they are equal: where nothing claims
+that axis the whole event is the browser's. For a finger the browser needs the
+answer before it asks: `TrackScroller` carries the claimed axes, the applier
+writes them as `l-scrolls`, and `ts/engine-layout.ts` leaves only the other axis
+to the browser with `touch-action`. When the browser takes a pan it sends
+`pointercancel`, which ends the press without a fling.
+
+What input moves is written in the flush of the next frame, and each frame moves
+on what moves by itself: a fling, a snap, a smooth scroll, an auto-scroll. A
+frame is asked for as long as something moves.
+
+_Ops_, in two places of a flush:
+
 - `ClearSticky` before the `SetLayout` that places the box again.
 - The rest last, with every box in place. `TrackScroller` precedes the others
-  that name its node: the box became a scroll container, at this offset and with
-  this sum. `ScrollTo` and `AutoScroll` stay pending in the engine until a report
-  has their serial. A `ScrollTo` with `continues` moves the target of a scroll
-  that a request started, because the cell a list scrolls to moved
-  (`web-core-engine/src/lynx/list_target.rs`). The main thread drops it once the user
-  has touched, dragged or wheeled the scroller since that request, and each
-  report says which request was the latest when they did (`takenOver`).
-  A smooth one is from then on written every frame by `ts/scroll/drive.ts`,
-  since a browser starts each smooth `scrollTo` from rest.
+  that name its node. `SetScrollOffset` comes when the offset is not the one the
+  page has: a scroll, a correction of scroll anchoring, a request of the card or a
+  range that got smaller, and once more when what moved is at rest.
+
+A browser that keeps whole offsets is written the pixel ahead of the motion
+while it goes on, and the nearest one at rest (`ts/scroll/written-offset.ts`).
 
 `SetSticky` carries the box at its normal-flow place, its containing block
 within the same offset parent and the insets that are set: the main thread puts
 the element into a wrapper as large as the containing block (`l-sticky`), where
 the browser's own `position: sticky` holds it. A grid item's containing block
 is its grid area, so a sticky cell of a `flow` list does not stick, in web-core
-neither. `SetCircular` gives a scroller whose axis wraps the length of one
+neither. `SetCircular` gives a container whose axis wraps the length of one
 period; its items are laid out once, and the main thread shows each in the copy
-nearest the middle of the scrollport. `SetFoldSlot` names the
-`x-foldview-ng` a slot folds before what is in it scrolls.
+nearest the middle of the scrollport (`ts/scroll/circular.ts`).
 
-A report has the offset, how far the scroller will go on by itself (an
-estimate), the serial of the last request carried out, the sum of corrections
-in the offset and whether it rests; there is at most one message a frame, with
-every scroller that changed. The engine flushes after it. The program also waits
-for the next turn of an `autoplay` swiper with a timer of its own.
+_What the browser moves itself_, for a key, a focused box it brings into view,
+an assistive tool or a script of the page, is a `scroll` event at another offset
+than the one written. It is reported, at most one message a frame for the view,
+and once more at rest; the engine adopts it (`Components::adopt_scroll`), ends
+what it had going on there, and snaps from it. The components fire `scroll`,
+`scrollend`, the threshold events and a pager's or swiper's `change` in the
+flush after a move, whoever made it.
 
-The offsets are read in an animation frame and the engine adopts them in the
-task of that frame, so a report is always of the layout of the last flush. A
-flush that resizes a scroller, or makes its extent smaller, can have the browser
-clamp or snap the offset; that change has a `scroll` event of its own, so it is
-reported like any other.
-
-A box with a `transform` snaps at the box the engine laid out: the applier gives
-it an invisible sibling with that box and its `scroll-snap-align` (`l-snap`),
-because a browser snaps to the transformed box.
+The program also waits for the next turn of an `autoplay` swiper with a timer of
+its own.
 
 `BUILT_CELL_UA_RULES` (`src/engine/mod.rs`) is this runtime's own; the shared sheet
 does not have it. A cell built in place of a list's placeholder keeps the estimated size until its
@@ -662,7 +673,7 @@ that way.
 **Lists.** The cells are built lazily by `ts/builtins`: a flush lays out with `Document::layout_with_relevance`, which
 decides which cells are within a scrollport of the visible ones, and the cells
 it reveals are built in a later entry (`beginDocumentEvent`), which flushes
-again. An offset the main thread reports flushes too.
+again. A frame that scrolls is such a flush too.
 
 An unbuilt cell (`lynx::page::element::is_placeholder`) has a layout box at its
 estimate and no platform node (`is_left_out`, `src/engine/platform.rs`): it draws
@@ -675,13 +686,8 @@ answers about one are those about an element without a box
 (`boundingClientRect` has no size, an intersection observer reports it once as
 not intersecting).
 
-An unbuilt cell whose computed `scroll-snap-align` is not `none` does have its
-node: `item-snap` gives every cell `start`, and a rule of the card may give one
-any value. The browser ends a scroll of a snapping list on a snap area it has;
-with the built cells alone, a jump or a fast fling past them would end on the
-last one. Such a list pays for an element per row. A change of the value creates
-or destroys the nodes in the flush that restyles the cells, at a cost linear in
-their number; a flush that restyles none reads none for it.
+The snapping of a list is the engine's, on the boxes of the unbuilt cells too,
+so a list that snaps has no more nodes than another.
 
 **Frames.** The nested view's page height reaches the engine as the frame's
 intrinsic height (`set_frame_height`).
@@ -976,7 +982,7 @@ several files is several aliases.
   without it removes the attribute; it is written only when the flag differs
   from the last one.
 - The scroll ops go to `ts/scroll/driver.ts`, which holds the view's scrollers
-  and tells the applier's `onScroll` where the browser has them. An element
+  and tells the applier's `onScroll` of the moves the browser made. An element
   that moves in the document loses its offset, and every scroller in it does;
   the driver puts each back after the flush.
 - EnableEvent and DisableEvent keep a set of names per number, whether or
@@ -1092,9 +1098,9 @@ operands (for SetText: line and run counts that do not fit the record), and a
 
 ## Fixture
 
-`tests/data/ops-v3.bin` is a flush with every op, written by the Rust writer
+`tests/data/ops-v4.bin` is a flush with every op, written by the Rust writer
 (`WEB_CORE_WASM_UPDATE_FIXTURES=1 cargo test -p web-core-wasm` rewrites it
-and its dump `ops-v3.txt`; a plain run fails when the writer no longer
+and its dump `ops-v4.txt`; a plain run fails when the writer no longer
 produces it). `tests/runtime/ops.test.ts` decodes it with the TypeScript reader and
-compares the result with `ops-v3.txt`. The same variable rewrites
+compares the result with `ops-v4.txt`. The same variable rewrites
 `tests/data/forwarded-base.json` ("Forwarded values").

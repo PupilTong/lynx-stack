@@ -172,6 +172,7 @@ async function run(): Promise<void> {
       'transform-vh',
       'transform-rem',
       'transform-sp',
+      'mouse-drag-scroll',
     ],
     'observedAttributes',
   );
@@ -270,7 +271,7 @@ async function run(): Promise<void> {
       host: i.host === early, shadowRoot: i.shadowRoot === early.shadowRoot, url: i.url, initData: i.initData, globalProps: i.globalProps,
       lynxGroupId: i.lynxGroupId ?? null, lynxGroupScope: i.lynxGroupScope, nativeModulesMap: i.nativeModulesMap ?? null,
       nativeModulesInitData: i.nativeModulesInitData ?? null, napiModulesMap: i.napiModulesMap ?? null, initI18nResources: i.initI18nResources,
-      transformVW: i.transformVW, transformVH: i.transformVH, transformREM: i.transformREM, transformSP: i.transformSP,
+      transformVW: i.transformVW, transformVH: i.transformVH, transformREM: i.transformREM, transformSP: i.transformSP, mouseDragScroll: i.mouseDragScroll,
       browserConfig: i.browserConfig, isProfiling: i.isProfiling, ssr: i.ssr, keys: Object.keys(i).length } })()`),
     {
       host: true,
@@ -288,10 +289,11 @@ async function run(): Promise<void> {
       transformVH: false,
       transformREM: false,
       transformSP: false,
+      mouseDragScroll: false,
       browserConfig: { pixelRatio: 2 },
       isProfiling: true,
       ssr: false,
-      keys: 19,
+      keys: 20,
     },
     'init of the early view',
   );
@@ -310,7 +312,7 @@ async function run(): Promise<void> {
       v.setAttribute('init-data', '{"b":2}'); out.initData = v.initData
       v.setAttribute('data', '{"c":3}'); out.data = [v.data, v.initData]
       v.setAttribute('browser-config', '{"pixelWidth":5}'); out.browserConfig = v.browserConfig
-      for (const [attr, prop] of [['transform-vw', 'transformVW'], ['transform-vh', 'transformVH'], ['transform-rem', 'transformREM'], ['transform-sp', 'transformSP']]) {
+      for (const [attr, prop] of [['transform-vw', 'transformVW'], ['transform-vh', 'transformVH'], ['transform-rem', 'transformREM'], ['transform-sp', 'transformSP'], ['mouse-drag-scroll', 'mouseDragScroll']]) {
         v.setAttribute(attr, ''); out[prop] = v[prop]
       }
       v.setAttribute('is-profiling', ''); out.isProfiling = v.isProfiling
@@ -334,6 +336,7 @@ async function run(): Promise<void> {
       transformVH: true,
       transformREM: true,
       transformSP: true,
+      mouseDragScroll: true,
       isProfiling: true,
       lynxGroupId: 7,
       lynxGroupScope: 'page',
@@ -351,7 +354,7 @@ async function run(): Promise<void> {
     await evaluate(`(() => {
       const v = document.createElement('${lynxViewTag}')
       const out = {}
-      for (const [attr, prop] of [['transform-vw', 'transformVW'], ['transform-vh', 'transformVH'], ['transform-rem', 'transformREM'], ['transform-sp', 'transformSP'], ['is-profiling', 'isProfiling']]) {
+      for (const [attr, prop] of [['transform-vw', 'transformVW'], ['transform-vh', 'transformVH'], ['transform-rem', 'transformREM'], ['transform-sp', 'transformSP'], ['mouse-drag-scroll', 'mouseDragScroll'], ['is-profiling', 'isProfiling']]) {
         v[prop] = true; const on = v.getAttribute(attr)
         v[prop] = false; out[prop] = [on, v.getAttribute(attr)]
       }
@@ -370,6 +373,7 @@ async function run(): Promise<void> {
       transformVH: ['', null],
       transformREM: ['', null],
       transformSP: ['', null],
+      mouseDragScroll: ['', null],
       isProfiling: ['', null],
       lynxGroupId: '3',
       lynxGroupIdRemoved: null,

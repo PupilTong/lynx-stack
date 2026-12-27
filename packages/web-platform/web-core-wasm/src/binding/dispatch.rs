@@ -80,7 +80,7 @@ fn value(argument: &HostArgument<'_>) -> JsValue {
   }
 }
 
-fn pointer_kind(name: &str) -> PointerKind {
+pub(super) fn pointer_kind(name: &str) -> PointerKind {
   match name {
     "touch" => PointerKind::Touch,
     "pen" => PointerKind::Pen,
@@ -178,9 +178,13 @@ impl Engine {
     page_x: f32,
     page_y: f32,
     after_long_press: bool,
+    after_scroll: bool,
     timestamp: f64,
   ) -> bool {
-    if !self.realm.dispatches().admits_press(name, after_long_press)
+    if !self
+      .realm
+      .dispatches()
+      .admits_press(name, after_long_press, after_scroll)
       || (name == LONG_PRESS && !self.in_page(target))
     {
       return false;

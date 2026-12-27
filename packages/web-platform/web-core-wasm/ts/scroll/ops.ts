@@ -2,44 +2,38 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The UI ops of what the browser scrolls, opcodes 16 to 23, as
-// `src/ops/scroll.rs` writes them. `ts/ops.ts` checks a record's length
-// against `SCROLL_OPERANDS` and passes the op on as one object; there are at
-// most a few of them in a flush. `driver.ts` carries them out.
+// The UI ops of the scroll containers and the sticky boxes, as
+// `src/ops/scroll.rs` writes them. `ts/ops.ts` checks a record's length against
+// `SCROLL_OPERANDS` and passes the op on as one object. `driver.ts` carries them
+// out.
 
-import type {
-  AutoScrollRequest,
-  ScrollRequest,
-  ScrollStart,
-} from './scrollers.ts';
 import type { CircularAxis } from './circular.ts';
+import type { Offset } from './scrollers.ts';
 import type { StickyBox, StickyRect } from './sticky.ts';
 
-export const FIRST_SCROLL_OPCODE = 16;
-
 export const ScrollOpcode = {
-  Shift: 16,
   Track: 17,
   SetCircular: 18,
-  ScrollTo: 19,
-  AutoScroll: 20,
+  SetOffset: 19,
   SetSticky: 21,
   ClearSticky: 22,
-  SetFoldSlot: 23,
 } as const;
 
-/** The operand words of each, in the order of the opcodes. */
-export const SCROLL_OPERANDS: readonly number[] = [3, 5, 3, 6, 4, 14, 1, 2];
+/** The operand words of each. */
+export const SCROLL_OPERANDS: Readonly<Partial<Record<number, number>>> = {
+  [ScrollOpcode.Track]: 2,
+  [ScrollOpcode.SetCircular]: 3,
+  [ScrollOpcode.SetOffset]: 4,
+  [ScrollOpcode.SetSticky]: 14,
+  [ScrollOpcode.ClearSticky]: 1,
+};
 
 export type ScrollOp =
-  | { type: 'shift'; id: number; left: number; top: number }
-  | { type: 'track'; id: number; start: ScrollStart }
+  /** `axes`: those the engine scrolls at the node or at a container above it. */
+  | { type: 'track'; id: number; axes: '' | 'x' | 'y' | 'xy' }
   | { type: 'circular'; id: number; axis: CircularAxis | undefined }
-  | { type: 'scrollTo'; id: number; request: ScrollRequest }
-  | { type: 'autoScroll'; id: number; run: AutoScrollRequest }
-  | { type: 'sticky'; id: number; box: StickyBox | undefined }
-  /** `coordinator` is `NONE` where the slot folds nothing. */
-  | { type: 'foldSlot'; id: number; coordinator: number };
+  | { type: 'offset'; id: number; offset: Offset; moving: boolean }
+  | { type: 'sticky'; id: number; box: StickyBox | undefined };
 
 /** The op of opcode `code` whose operands start at word `o` of `w`, which `f` reads as floats. */
 export function readScrollOp(
@@ -57,18 +51,13 @@ export function readScrollOp(
   });
   const set = (at: number, bit: number): boolean => (w[at]! & bit) !== 0;
   switch (code) {
-    case ScrollOpcode.Shift:
-      return { type: 'shift', id, left: f[o + 1]!, top: f[o + 2]! };
     case ScrollOpcode.Track:
       return {
         type: 'track',
         id,
-        start: {
-          left: f[o + 1]!,
-          top: f[o + 2]!,
-          shiftLeft: f[o + 3]!,
-          shiftTop: f[o + 4]!,
-        },
+        axes: set(o + 1, 1)
+          ? (set(o + 1, 2) ? 'xy' : 'x')
+          : (set(o + 1, 2) ? 'y' : ''),
       };
     case ScrollOpcode.SetCircular:
       return {
@@ -78,29 +67,12 @@ export function readScrollOp(
           ? { horizontal: set(o + 1, 1), period: f[o + 2]! }
           : undefined,
       };
-    case ScrollOpcode.ScrollTo:
+    case ScrollOpcode.SetOffset:
       return {
-        type: 'scrollTo',
+        type: 'offset',
         id,
-        request: {
-          serial: w[o + 1]!,
-          left: f[o + 2]!,
-          top: f[o + 3]!,
-          smooth: set(o + 4, 1),
-          yieldsToPointer: set(o + 4, 2),
-          continues: w[o + 5]!,
-        },
-      };
-    case ScrollOpcode.AutoScroll:
-      return {
-        type: 'autoScroll',
-        id,
-        run: {
-          serial: w[o + 1]!,
-          rate: f[o + 2]!,
-          horizontal: set(o + 3, 1),
-          stopAtEdge: set(o + 3, 2),
-        },
+        offset: { left: f[o + 1]!, top: f[o + 2]! },
+        moving: set(o + 3, 1),
       };
     case ScrollOpcode.SetSticky: {
       const inset = (
@@ -123,8 +95,6 @@ export function readScrollOp(
     }
     case ScrollOpcode.ClearSticky:
       return { type: 'sticky', id, box: undefined };
-    case ScrollOpcode.SetFoldSlot:
-      return { type: 'foldSlot', id, coordinator: w[o + 1]! };
     default:
       throw new Error(`opcode ${String(code)} is no scroll op`);
   }

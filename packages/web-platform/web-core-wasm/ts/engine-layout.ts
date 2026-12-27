@@ -60,6 +60,8 @@ export const LOOSE_TEXT_ATTRIBUTE = 'l-loose';
 export const LINE_BREAK_ATTRIBUTE = 'l-break';
 export const LINE_HANG_ATTRIBUTE = 'l-hang';
 export const SCROLL_EXTENT_ATTRIBUTE = 'l-extent';
+/** The axes the engine scrolls at an element or above it (`scroll/scrollers.ts`). */
+export const SCROLLS_ATTRIBUTE = 'l-scrolls';
 export const STRUT_HEIGHT = 1024;
 
 export const engineLayoutCss: string = `
@@ -150,6 +152,22 @@ textarea::placeholder {
   font-family: var(--l-placeholder-font-family, inherit);
   font-size: var(--l-placeholder-font-size, inherit);
   font-weight: var(--l-placeholder-font-weight, inherit);
+}
+[l-scrolls='x'],
+[l-scrolls='x'] * {
+  touch-action: pan-y pinch-zoom;
+}
+[l-scrolls='y'],
+[l-scrolls='y'] * {
+  touch-action: pan-x pinch-zoom;
+}
+[l-scrolls='xy'],
+[l-scrolls='xy'] * {
+  touch-action: pinch-zoom;
+}
+textarea {
+  touch-action: pan-x pan-y pinch-zoom !important;
+  overscroll-behavior: contain !important;
 }
 [l-extent] {
   left: 0;

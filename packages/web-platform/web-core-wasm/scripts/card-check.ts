@@ -205,8 +205,8 @@ type Step =
   /** A finger moves by `by` px on `selector`, downwards where positive, and lets go at rest. */
   | { kind: 'drag'; selector: string; by: number }
   | { kind: 'scrollTop'; selector: string; top: number }
-  /** The engine took this offset for a scroll container, the last one reported. */
-  | { kind: 'adopted'; left: number; top: number }
+  /** `selector`, or the scroller in it, comes to this offset. */
+  | { kind: 'offset'; selector: string; left: number; top: number }
   | { kind: 'call'; expression: string; result: unknown }
   | { kind: 'logObject'; property: string; value: string }
   /** A mouse press at a point of `selector`, from its top left corner. */
@@ -245,7 +245,7 @@ const CARDS: Record<string, Step[]> = {
       result: PAINTED.map(([, , initial]) => initial),
     },
   ],
-  // Chrome's scrollers with the card's scrolling properties: `#snap` rests
+  // The scroller snaps in the engine, and Chrome gets no snap value: `#snap` rests
   // where an item meets the scroll padding (the third less its scroll
   // margin), and the pager, whose own rules snap it while the card declares
   // nothing, rests between two pages once the card declares `none`.
@@ -255,7 +255,7 @@ const CARDS: Record<string, Step[]> = {
     {
       kind: 'call',
       expression: painted('#snap', SCROLLING),
-      result: ['y mandatory', '10px', 'contain', 'none'],
+      result: ['none', '10px', 'contain', 'none'],
     },
     {
       kind: 'call',
@@ -264,26 +264,26 @@ const CARDS: Record<string, Step[]> = {
         'scroll-snap-stop',
         'scroll-margin-top',
       ]),
-      result: ['start', 'always', '5px'],
+      result: ['none', 'normal', '5px'],
     },
     { kind: 'scroll', selector: '#snap', top: 130 },
     { kind: 'scrollTop', selector: '#snap', top: 90 },
-    { kind: 'adopted', left: 0, top: 90 },
+    { kind: 'offset', selector: '#snap', left: 0, top: 90 },
     { kind: 'scroll', selector: '#snap', top: 170 },
     { kind: 'scrollTop', selector: '#snap', top: 185 },
-    { kind: 'adopted', left: 0, top: 185 },
+    { kind: 'offset', selector: '#snap', left: 0, top: 185 },
     {
       kind: 'call',
       expression: painted('#pager', SCROLLING),
-      result: ['x mandatory', 'auto', 'auto', 'auto'],
+      result: ['none', 'auto', 'auto', 'auto'],
     },
     { kind: 'scrollPages', selector: '#pager', pages: 0.7 },
-    { kind: 'adopted', left: 200, top: 0 },
+    { kind: 'offset', selector: '#pager', left: 200, top: 0 },
     { kind: 'tap', selector: '#pager' },
     {
       kind: 'call',
       expression:
-        `waitUntil(() => getComputedStyle(target('#pager')).scrollSnapType === 'none')`,
+        `waitUntil(() => getComputedStyle(target('#pager')).overscrollBehaviorX === 'contain')`,
       result: true,
     },
     {
@@ -292,7 +292,7 @@ const CARDS: Record<string, Step[]> = {
       result: ['none', 'auto', 'contain', 'contain'],
     },
     { kind: 'scrollPages', selector: '#pager', pages: 0.7 },
-    { kind: 'adopted', left: 140, top: 0 },
+    { kind: 'offset', selector: '#pager', left: 140, top: 0 },
   ],
   // A pink 100 px box, green after a tap on it, pink after a second (the tap
   // runs the handler in the BTS, whose patch reaches the main-thread script,
@@ -612,7 +612,7 @@ const CARDS: Record<string, Step[]> = {
     top: 300,
   }],
   // One row of pages of the engine's size; the second page, reached by
-  // scrolling, fires `bindchange` and its offset is adopted by the engine.
+  // scrolling, fires `bindchange` and stays.
   'basic-element-x-viewpager-ng-bindchange': [
     {
       kind: 'children',
@@ -626,7 +626,7 @@ const CARDS: Record<string, Step[]> = {
       boxes: [[-1, 0, 1, 1], [0, 0, 1, 1], [1, 0, 1, 1], [2, 0, 1, 1]],
     },
     { kind: 'logObject', property: 'index', value: '1' },
-    { kind: 'adopted', left: 400, top: 0 },
+    { kind: 'offset', selector: '.viewpager-content', left: 400, top: 0 },
   ],
   // A hundred cells in two columns, estimated at 100 px and 60 px tall when
   // built: twelve rows of 60 px, the others at the estimate, gaps of 10 px.
@@ -675,7 +675,7 @@ const CARDS: Record<string, Step[]> = {
       ),
       result: true,
     },
-    { kind: 'adopted', left: 0, top: 1800 },
+    { kind: 'offset', selector: '#list', left: 0, top: 1800 },
     { kind: 'scroll', selector: '#list', top: 0 },
     {
       kind: 'call',
@@ -722,7 +722,7 @@ const CARDS: Record<string, Step[]> = {
       result: true,
     },
     { kind: 'scroll', selector: '#inner', top: 70 },
-    { kind: 'adopted', left: 0, top: 70 },
+    { kind: 'offset', selector: '#inner', left: 0, top: 70 },
     { kind: 'scroll', selector: '#list', top: 3000 },
     {
       kind: 'call',
@@ -846,7 +846,7 @@ const CARDS: Record<string, Step[]> = {
     },
     // Two swipers share the view's 400 px, so a page is 200 px wide.
     { kind: 'scrollPages', selector: '.page > *', pages: 2 },
-    { kind: 'adopted', left: 400, top: 0 },
+    { kind: 'offset', selector: '.page > *', left: 400, top: 0 },
   ],
   'basic-element-x-swiper-mode-flat-coverflow': [
     {
@@ -898,7 +898,7 @@ const CARDS: Record<string, Step[]> = {
         0.667,
       ]],
     },
-    { kind: 'adopted', left: 0, top: 200 },
+    { kind: 'offset', selector: '#foldview', left: 0, top: 200 },
   ],
   // Opens on its content, with the header above it, the footer below and a
   // room of 30% past each. Its method pulls the header in, a finger the header
@@ -923,7 +923,7 @@ const CARDS: Record<string, Step[]> = {
       method: 'autoStartRefresh',
       params: {},
     },
-    { kind: 'adopted', left: 0, top: 240 },
+    { kind: 'offset', selector: '.refresh-view', left: 0, top: 240 },
     {
       kind: 'children',
       selector: '.refresh-view',
@@ -934,17 +934,17 @@ const CARDS: Record<string, Step[]> = {
         0.063,
       ], [0, 1.125, 1, 0.3]],
     },
-    { kind: 'adopted', left: 0, top: 290 },
+    { kind: 'offset', selector: '.refresh-view', left: 0, top: 290 },
     { kind: 'still', selector: '.refresh-view' },
     { kind: 'drag', selector: '.refresh-view', by: 90 },
-    { kind: 'adopted', left: 0, top: 240 },
-    { kind: 'adopted', left: 0, top: 290 },
+    { kind: 'offset', selector: '.refresh-view', left: 0, top: 240 },
+    { kind: 'offset', selector: '.refresh-view', left: 0, top: 290 },
     { kind: 'still', selector: '.refresh-view' },
     { kind: 'scroll', selector: '.scroll-view', top: 10_000 },
     { kind: 'still', selector: '.scroll-view' },
     { kind: 'drag', selector: '.refresh-view', by: -90 },
-    { kind: 'adopted', left: 0, top: 340 },
-    { kind: 'adopted', left: 0, top: 290 },
+    { kind: 'offset', selector: '.refresh-view', left: 0, top: 340 },
+    { kind: 'offset', selector: '.refresh-view', left: 0, top: 290 },
   ],
   // A UI method called in the main-thread realm is answered by the main
   // thread: `boundingClientRect` relative to the view with an ancestor's
@@ -1468,19 +1468,16 @@ async function runStep(card: string, step: Step): Promise<void> {
         `${card}: ${step.selector} scrolled to ${String(step.top)}`,
       );
       return;
-    case 'adopted': {
-      const deadline = Date.now() + 5000;
+    case 'offset': {
+      const at =
+        `(({ scrollLeft, scrollTop }) => JSON.stringify([scrollLeft, scrollTop]))(scrollerOf(${
+          JSON.stringify(step.selector)
+        }))`;
       const want = JSON.stringify([step.left, step.top]);
-      let last = '';
-      while (last !== want && Date.now() < deadline) {
-        last = await evaluate<string>(
-          `JSON.stringify(engineOf('view').adopted.at(-1) ?? null)`,
-        );
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-      check(
-        last === want,
-        `${card}: the engine adopts the offset ${want}, not ${last}`,
+      await waitFor(
+        `${at} === '${want}'`,
+        `${card}: ${step.selector} to be at the offset ${want}`,
+        5000,
       );
       return;
     }
@@ -2524,11 +2521,8 @@ async function checkLongLists(): Promise<void> {
       } ms after it was due`,
     );
   };
-  // How far a fling over snap points goes is Chrome's choice and varies with timing: 3100 to 3500 px on
-  // macOS, 1000 to 1300 px there over plain boxes with each touch event sent 30 ms late, 800 and
-  // 1700 px on CI's Linux Chrome, 1700 with the events on time. The two jumps show that a scroll ends on
-  // a row that was not built when it began; the fling shows that a released swipe ends on the start of a
-  // row with its rows drawn.
+  // Every scroll ends on the start of a row, one that was not built when it
+  // began too, with its rows drawn.
   const ends: [
     name: string,
     scroll: () => Promise<void>,
@@ -2559,9 +2553,9 @@ async function checkLongLists(): Promise<void> {
   for (const [name, scroll, holds] of ends) {
     await open(SNAP_LIST);
     same(
-      await evaluate(`target('#list').childElementCount`),
-      ROWS + 1,
-      'long-list: every row of a snap list has an element',
+      await evaluate(`target('#list').childElementCount < 60`),
+      true,
+      'long-list: an element per built row of a snap list too',
     );
     await scroll();
     await step({ kind: 'still', ...list });

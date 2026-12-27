@@ -251,6 +251,8 @@ export interface CheckPage {
   serve?: (url: URL, headers: IncomingHttpHeaders) => Served | undefined;
   /** The viewport, when the check sets one. */
   metrics?: { width: number; height: number };
+  /** Command line flags for Chrome besides those every check has. */
+  flags?: string[];
   /** Run on the session before the page loads. */
   prepare?: () => Promise<void>;
   run: () => Promise<void>;
@@ -315,6 +317,7 @@ export async function runCheckPage(page: CheckPage): Promise<void> {
   const port = (server.address() as AddressInfo).port;
   const chrome = await launch(chromePath(argument('--chrome')), [
     '--mute-audio',
+    ...page.flags ?? [],
   ]);
   try {
     session = await pageSession(chrome.port);

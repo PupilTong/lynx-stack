@@ -945,13 +945,7 @@ async function run(): Promise<void> {
         id: listId,
         left: 0,
         top: 50,
-        reachLeft: 0,
-        reachTop: 0,
-        serial: 0,
-        shiftLeft: 0,
-        shiftTop: 0,
         atRest: true,
-        takenOver: 0,
       }],
     },
     'the scroll offset the browser reached is posted to the engine',
@@ -1165,6 +1159,9 @@ async function run(): Promise<void> {
 
   // A wheel turn over the card.
   const card = await rectOf('a', 0, 'card');
+  const hostAtWheel = await evaluate<Rect>(
+    `(() => { const r = a.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height } })()`,
+  );
   await session.send('Input.dispatchMouseEvent', {
     type: 'mouseWheel',
     x: card.left + 4,
@@ -1180,19 +1177,16 @@ async function run(): Promise<void> {
   const wheel = a.sent.findLast((m) =>
     m.type === 'event' && m['name'] === 'wheel'
   );
-  const hostAfterWheel = await evaluate<Rect>(
-    `(() => { const r = a.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height } })()`,
-  );
   same(
     wheel === undefined ? null : wheel['facts'],
     {
       kind: 'wheel',
-      x: card.left + 4 - hostAfterWheel.left,
-      y: card.top + 4 - hostAfterWheel.top,
+      x: card.left + 4 - hostAtWheel.left,
+      y: card.top + 4 - hostAtWheel.top,
       deltaX: 0,
       deltaY: 30,
     },
-    'a wheel event carries its position against the view (read when the listener runs, after the document scrolled) and its delta',
+    'a wheel event carries its position against the view (read when the listener runs, before the document scrolls by it) and its delta',
   );
   await evaluate(`window.scrollTo(0, 0)`);
   same(

@@ -59,6 +59,7 @@ const lynxDisposedAttribute = 'l-disposed';
  * @property {number} lynxGroupId [optional] (attribute: "lynx-group-id") the background shared context id, which is used to share webworker between different lynx cards
  * @property {"document" | "page"} lynxGroupScope [optional] (attribute: "lynx-group-scope") how far views with the same lynxGroupId share a webworker. "document" (default) shares it within one document, "page" also shares it between the same-origin frames of the top-level page
  * @property {InitI18nResources} initI18nResources [optional] the complete set of i18nResources that on the container side, which can be obtained synchronously by _I18nResourceTranslation
+ * @property {boolean} mouseDragScroll [optional] (attribute: "mouse-drag-scroll") whether dragging with the mouse scrolls as a finger does. Not in web-core.
  * @property {(request: FallbackFontRequest) => Promise<readonly Uint8Array[]>} fallbackFonts [optional] gives fonts for text no font of the page's covers. Not in web-core.
  *
  * @event error lynx card fired an error
@@ -96,6 +97,7 @@ export class LynxViewElement extends HTMLElement {
     'transform-vh',
     'transform-rem',
     'transform-sp',
+    'mouse-drag-scroll',
   ];
   /**
    * @private
@@ -255,6 +257,27 @@ export class LynxViewElement extends HTMLElement {
     } else {
       this.#browserConfig = val;
     }
+  }
+
+  #mouseDragScroll: boolean = false;
+  /**
+   * @public
+   * @property mouseDragScroll
+   * Whether dragging with the mouse scrolls as a finger does, off by default.
+   * It can change while a card runs. Not in web-core.
+   */
+  get mouseDragScroll(): boolean {
+    return this.#mouseDragScroll;
+  }
+  set mouseDragScroll(val: boolean) {
+    if (val === this.#mouseDragScroll) return;
+    this.#mouseDragScroll = val;
+    if (val) {
+      this.setAttribute('mouse-drag-scroll', '');
+    } else {
+      this.removeAttribute('mouse-drag-scroll');
+    }
+    this.#instance?.setMouseDragScroll(val);
   }
 
   #transformVW: boolean = false;
@@ -640,6 +663,9 @@ export class LynxViewElement extends HTMLElement {
         case 'transform-sp':
           this.transformSP = newValue !== 'false' && newValue !== null;
           break;
+        case 'mouse-drag-scroll':
+          this.mouseDragScroll = newValue !== 'false' && newValue !== null;
+          break;
       }
     }
   }
@@ -753,6 +779,7 @@ export class LynxViewElement extends HTMLElement {
             transformVH: this.transformVH,
             transformREM: this.transformREM,
             transformSP: this.transformSP,
+            mouseDragScroll: this.mouseDragScroll,
             browserConfig: this.browserConfig,
             isProfiling: this.isProfiling,
             injectedStyleSheet,
@@ -795,6 +822,7 @@ export class LynxViewElement extends HTMLElement {
     this.#upgradeProperty('transformVH');
     this.#upgradeProperty('transformREM');
     this.#upgradeProperty('transformSP');
+    this.#upgradeProperty('mouseDragScroll');
     this.#upgradeProperty('isProfiling');
     this.#upgradeProperty('lynxGroupScope');
     if (this.url) {

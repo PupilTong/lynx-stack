@@ -43,12 +43,6 @@ function recordCalls(record, exports, instance, pointer) {
       record.ticks += 1
       return exports.engine_tick(...values)
     },
-    engine_adoptScrolls(...values) {
-      const taken = exports.engine_adoptScrolls(...values)
-      const last = record.sent.at(-1)
-      if (taken && last.type === 'scroll') for (const { left, top } of last.reports) record.adopted.push([left, top])
-      return taken
-    },
     __wbg_engine_free(...values) {
       record.freed += 1
       return exports.__wbg_engine_free(...values)
@@ -91,7 +85,7 @@ WebAssembly.instantiate = async (...given) => {
 const appendChild = Node.prototype.appendChild
 Node.prototype.appendChild = function (child) {
   if (child instanceof HTMLIFrameElement && child.srcdoc.includes('/dist/engine-realm/')) {
-    const record = { view: this.host, frame: child, engine: undefined, sent: [], received: [], ticks: 0, adopted: [], exports: undefined, instance: undefined, pointer: undefined, freed: 0, deliver: undefined, deliverToEngine: undefined, calls: undefined }
+    const record = { view: this.host, frame: child, engine: undefined, sent: [], received: [], ticks: 0, exports: undefined, instance: undefined, pointer: undefined, freed: 0, deliver: undefined, deliverToEngine: undefined, calls: undefined }
     engines.push(record)
     child.addEventListener('load', () => tapEngine(record, child.contentWindow), { capture: true, once: true })
   }

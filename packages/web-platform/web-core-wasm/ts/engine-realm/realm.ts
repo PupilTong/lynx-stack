@@ -34,7 +34,7 @@ import { compileAsyncFunction } from './compile.ts';
 import { context } from './host/context.ts';
 import * as host from './host/host.ts';
 import { namespaces } from './host/namespaces.ts';
-import type { RealmCalls } from '../runtime/protocol.ts';
+import type { RealmCalls, ScrollInputCalls } from '../runtime/protocol.ts';
 
 for (
   const [name, namespace] of namespacesOf(modules, bundles, {
@@ -127,7 +127,7 @@ export function updateGlobalProps(data: unknown): void {
   });
 }
 
-export const calls: RealmCalls = {
+export const calls: Omit<RealmCalls, keyof ScrollInputCalls> = {
   callLepusMethod: (name, data) =>
     host.call(() => runtime('__WebCoreWasmCallLepusMethod')(name, data)),
   receiveContextEvent(event) {

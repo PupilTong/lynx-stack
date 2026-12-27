@@ -1717,7 +1717,7 @@ async function run(): Promise<void> {
 
   // The scroll ops, each where it stands in the flush (`scroll-check.ts` has
   // what `ts/scroll/` does with them): a scroller tracked at an offset, one
-  // moved in the tree, a sticky box among its siblings, a request.
+  // moved in the tree, a sticky box among its siblings, a second offset.
   const frames =
     `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`;
   const scrolled = (id: number): Promise<number> =>
@@ -1737,7 +1737,8 @@ async function run(): Promise<void> {
     width: 50,
     height: 10,
   });
-  encoder.raw(ScrollOpcode.Track, [61, f32(0), f32(30), f32(0), f32(5)]);
+  encoder.raw(ScrollOpcode.Track, [61, 2]);
+  encoder.raw(ScrollOpcode.SetOffset, [61, f32(0), f32(30), 0]);
   encoder.raw(ScrollOpcode.SetSticky, [
     63,
     1,
@@ -1757,12 +1758,14 @@ async function run(): Promise<void> {
     'a tracked scroller opens at its offset, and the sticky box in it sticks',
   );
   same(
-    (await evaluate<{ id: number; top: number; shiftTop: number }[]>(`reports`))
-      .filter(({ id }) => id === 61).map((
-        { top, shiftTop },
-      ) => [top, shiftTop]),
-    [[30, 5]],
-    'the offset is reported once',
+    [
+      await evaluate(`reports.length`),
+      await evaluate(
+        `getComputedStyle(applier.elementOf(62)).touchAction`,
+      ),
+    ],
+    [0, 'pan-x pinch-zoom'],
+    'a written offset is not reported, and the browser pans the other axis',
   );
   encoder.create(64, 'box').insert(0, 64).setLayout(64, {
     x: 0,
@@ -1783,7 +1786,7 @@ async function run(): Promise<void> {
     [30, [-30, 0], [[61, null], [62, null], [61, 63]]],
     'a scroller that moves in the tree keeps its offset, and a sticky box its place among its siblings',
   );
-  encoder.raw(ScrollOpcode.ScrollTo, [61, 7, f32(0), f32(100), 0, 0]).raw(
+  encoder.raw(ScrollOpcode.SetOffset, [61, f32(0), f32(100), 0]).raw(
     ScrollOpcode.ClearSticky,
     [63],
   ).setLayout(63, { x: 0, y: 110, width: 50, height: 10 });
@@ -1793,15 +1796,13 @@ async function run(): Promise<void> {
     [
       await scrolled(61),
       await evaluate(places),
-      await evaluate(`reports.at(-1).serial`),
       await evaluate(
         `[...applier.elementOf(61).children].map((e) => applier.idOf(e))`,
       ),
     ],
-    [100, [-100, 10], 7, [61, 62, 63]],
-    'a request is carried out and acknowledged, and a released box is where the engine puts it',
+    [100, [-100, 10], [61, 62, 63]],
+    'an offset is written, and a released box is where the engine puts it',
   );
-  await evaluate(`reports.length = 0`);
   encoder.setLayout(
     61,
     { x: 0, y: 0, width: 50, height: 40 },
@@ -1815,43 +1816,6 @@ async function run(): Promise<void> {
     0,
     'a scroller whose content grew reports nothing',
   );
-  encoder.setLayout(
-    61,
-    { x: 0, y: 0, width: 50, height: 40 },
-    LAYOUT_SCROLL_EXTENT,
-    [50, 400],
-  );
-  await apply(encoder.finish());
-  await evaluate(frames);
-  // A turned box snaps at the box the engine laid out, not at the turned one.
-  encoder.setStyle(62, 'scroll-snap-align', 'center').setStyle(
-    62,
-    'transform',
-    'rotate(45deg)',
-  );
-  await apply(encoder.finish());
-  const snaps =
-    `[...applier.elementOf(61).children].slice(1).map((e) => [applier.idOf(e), e.offsetTop, e.offsetHeight, e.style.transform, getComputedStyle(e).scrollSnapAlign])`;
-  same(
-    await evaluate(snaps),
-    [[62, 0, 10, 'rotate(45deg)', 'none'], [63, 110, 10, '', 'none'], [
-      61,
-      0,
-      10,
-      '',
-      'center',
-    ]],
-    'the snap area of a transformed box is a sibling with its box',
-  );
-  encoder.removeStyle(62, 'transform');
-  await apply(encoder.finish());
-  same(await evaluate(snaps), [[62, 0, 10, '', 'center'], [
-    63,
-    110,
-    10,
-    '',
-    'none',
-  ]], 'and goes with the transform');
   encoder.destroy(60).destroy(64).destroy(61).destroy(62).destroy(63);
   await apply(encoder.finish());
 

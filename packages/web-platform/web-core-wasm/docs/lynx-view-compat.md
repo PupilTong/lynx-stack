@@ -45,19 +45,19 @@ instance module (`LynxView.ts:23-27`), so the definition does not wait for it.
 
 ## `exports` subpaths
 
-| web-core subpath                                                           | Here                          | Note                                                                                                                                                                                                |
-| -------------------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.` (`main: ./dist/client/index.js`)                                       | same                          | `main` points at the client entry, as in web-core; `sideEffects: true` as in web-core.                                                                                                              |
-| `./client`                                                                 | same                          | Defines `<lynx-view-exp>`, inserts the document-level rules (below), exports the same names.                                                                                                        |
-| `./server`                                                                 | not provided                  | SSR is not built; reserved.                                                                                                                                                                         |
-| `./encode`                                                                 | not provided                  | Not built yet; reserved.                                                                                                                                                                            |
-| `./animax`                                                                 | not provided                  | Not decided; reserved.                                                                                                                                                                              |
-| `./plugins/scroll-view-mouse-drag`                                         | not provided                  | web-core's module loads a plugin of web-elements that attaches to its `scroll-view` element. There is no such element here ("Elements" below); a drag of the engine's own belongs to its scrolling. |
-| `./client.prod.js`, `./client.prod.css`                                    | not provided                  | This package has no bundler build; reserved.                                                                                                                                                        |
-| `./cdp`                                                                    | same                          | The session, its 19 methods and its event; an implementation of its own, which reads the engine ("The `./cdp` entry" below).                                                                        |
-| `./background`, `./decode-worker`, `./decode-worker/client`, `./endpoints` | not provided                  | What this package takes from web-core for its Workers; their built copies are files of `dist/`, not subpaths.                                                                                       |
-| `./package.json`                                                           | same                          |                                                                                                                                                                                                     |
-| —                                                                          | `./ui-ops`, `./ui-op-applier` | This package's own modules; web-core has no equivalent.                                                                                                                                             |
+| web-core subpath                                                           | Here                          | Note                                                                                                                                                                                                                 |
+| -------------------------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.` (`main: ./dist/client/index.js`)                                       | same                          | `main` points at the client entry, as in web-core; `sideEffects: true` as in web-core.                                                                                                                               |
+| `./client`                                                                 | same                          | Defines `<lynx-view-exp>`, inserts the document-level rules (below), exports the same names.                                                                                                                         |
+| `./server`                                                                 | not provided                  | SSR is not built; reserved.                                                                                                                                                                                          |
+| `./encode`                                                                 | not provided                  | Not built yet; reserved.                                                                                                                                                                                             |
+| `./animax`                                                                 | not provided                  | Not decided; reserved.                                                                                                                                                                                               |
+| `./plugins/scroll-view-mouse-drag`                                         | not provided                  | web-core's module loads a plugin of web-elements that attaches to its `scroll-view` element. There is no such element here ("Elements" below); the element's `mouseDragScroll` does that for every scroll container. |
+| `./client.prod.js`, `./client.prod.css`                                    | not provided                  | This package has no bundler build; reserved.                                                                                                                                                                         |
+| `./cdp`                                                                    | same                          | The session, its 19 methods and its event; an implementation of its own, which reads the engine ("The `./cdp` entry" below).                                                                                         |
+| `./background`, `./decode-worker`, `./decode-worker/client`, `./endpoints` | not provided                  | What this package takes from web-core for its Workers; their built copies are files of `dist/`, not subpaths.                                                                                                        |
+| `./package.json`                                                           | same                          |                                                                                                                                                                                                                      |
+| —                                                                          | `./ui-ops`, `./ui-op-applier` | This package's own modules; web-core has no equivalent.                                                                                                                                                              |
 
 ## Exports of `./client`
 
@@ -139,6 +139,7 @@ test that looks into the view's shadow root sees something else:
 | `browserConfig`                             | `browser-config`                               | same, for the three named members                                | String parsing with the `Invalid browser-config` error. `pixelRatio`, `pixelWidth` and `pixelHeight` replace the measured screen in `SystemInfo` in the main-thread realm, which the BTS gets with the start message (`LynxViewInstance.ts:59-73`), read when the instance starts; layout keeps the element's box and the ratio of `ts/runtime/snap-ratio.ts`. Any other member, which web-core also spreads into `SystemInfo`, is not carried: `web_core_engine::lynx::page::script`'s boot text writes those three numbers.                                                                                                                                                 |
 | `transformVW`, `transformVH`                | `transform-vw`, `transform-vh`                 | same in the runtime                                              | Reflected both ways; read once per instance. web-core rewrites `vw` and `vh` to units of the host's content box (`1cqw`, `1cqh`); the engine's `vw` and `vh` are of that box already, except the `vh` of an `auto` height, which `transformVH` changes from the browser viewport's to the host's. web-core's `--vw-unit` and `--vh-unit`, which a page can override, are not read. Without the two properties web-core resolves both units against the browser viewport: "Auto sizing" below.                                                                                                                                                                                 |
 | `transformREM`, `transformSP`               | `transform-rem`, `transform-sp`                | same in the shell, runtime pending                               | Reflected both ways; read once per instance. web-core rewrites each `rem` and `sp` to a product with the page's custom property `--rem-unit` or `--sp-unit` (`token_transformer.rs:45-72`); the engine does not.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| —                                           | `mouseDragScroll`, `mouse-drag-scroll`         | added                                                            | A drag with the primary button of the mouse scrolls as a finger's does. Off by default. Reflected both ways; a change takes effect while a card runs. A `<frame>` has the value of the view around it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `isProfiling`                               | `is-profiling`                                 | same in the runtime                                              | Goes to the BTS with the start message, as in web-core. The main-thread script's profiling members do nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `resolveResource`                           | —                                              | same                                                             | A plain property, read when a source is first wanted; one that throws leaves the source as the card wrote it. web-core asks for the `src` and the placeholder of an `image`; here the `src` of an `svg` is asked for too.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `fallbackFonts`                             | —                                              | added                                                            | Not in web-core. Gives fonts for text no font added with `addEngineFont` covers: "Fonts" below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -246,17 +247,18 @@ other than `auto`, `pixelated` and `crisp-edges`, and as an image
 `image-set()`, a repeating gradient or a colour space in a gradient.
 
 The scrolling properties, `overscroll-behavior-*`, `scroll-snap-*`,
-`scroll-margin-*` and `scroll-padding-*`, act on the browser's scrollers. No
-native Lynx engine has them. Against web-core, which leaves a card's
+`scroll-margin-*` and `scroll-padding-*`, act in the engine, which scrolls. No
+native Lynx engine has them. The snap values are not sent to the browser, whose
+computed ones are the initial ones. Against web-core, which leaves a card's
 declaration to the browser's cascade:
 
 - the snapping of a swiper, a pager and a list is a rule of the engine's UA
   sheet, so a card's value wins over it whatever its specificity; web-elements'
   rules (`x-swiper[vertical]`, `x-list[item-snap]`) win over a class;
 - a card's `revert` is sent as the initial value;
-- `contain-bounce` and `circular`, values of the engine's own, act as
-  `contain`: the scroll stays in the container, the bounce is what the
-  platform's browser does, and nothing wraps. web-core's browser drops them.
+- `contain-bounce` and `circular`, values of the engine's own, are sent as
+  `contain`: the scroll stays in the container, and nothing is stretched past
+  the end. web-core's browser drops them.
 
 A `list`, a viewpager and a `scroll-view` are their own scrollers here, so each of
 these properties acts on them. A swiper and the scroller of `x-refresh-view`
@@ -282,7 +284,7 @@ mouse and emulated touch input of the DevTools protocol, the differences are:
   next tap elsewhere. Here it begins as the finger goes down and ends as it is lifted.
 - **A finger that is down.** Chrome matched neither state while an emulated
   finger was held; no real touch screen was tried. Here both match from
-  `pointerdown`, until the release or the browser's scroll.
+  `pointerdown`, until the release or the first scroll by it.
 - **Other mouse buttons.** Chrome's `:active` matches under a press of the
   right button too. Here only a press of the primary button counts, and none
   that follows another button still held, for which a browser fires no
@@ -560,8 +562,10 @@ page has only what the engine draws, so the card is read from the engine
   relative to the `<lynx-view-exp>`'s border box, web-core's `x`/`y`. Where the
   event objects differ:
   - `tap` is the browser's `click`, as in web-core. How far the pointer may move,
-    a scroll, a second finger, the keyboard and `HTMLElement.click()` are the
-    browser's to decide; native Lynx has limits of its own.
+    a second finger, the keyboard and `HTMLElement.click()` are the
+    browser's to decide; native Lynx has limits of its own. A press that scrolled
+    something, or stopped a container that was moving, makes no `tap`: the engine
+    decides that, for the view the press was in and those around it.
   - `longpress` is native's; web-core makes none. It is dispatched while the
     pointer is still down, 500 ms after the primary pointer went down, at the
     element and the point it went down at (`docs/ui-ops.md`, "Taps and long
@@ -570,7 +574,8 @@ page has only what the engine draws, so the card is read from the engine
     8 CSS px, for a finger too, and a press of the mouse's primary button makes one.
     What the browser itself does on a long press, its context menu and its text
     selection, is left to it, and where it sends `pointercancel` for that before
-    the time is up there is no `longpress`.
+    the time is up there is no `longpress`. Nor is there one of a press that
+    scrolled something or stopped a container that was moving.
   - A `longpress` that a listener on its capture or bubble path heard takes the
     place of the `tap` of the same press, as in native Lynx; a `global-bindEvent`
     listener does not count. Without such a listener the `tap` follows. web-core has
@@ -638,7 +643,7 @@ page has only what the engine draws, so the card is read from the engine
     it: at a device pixel ratio of 2.75, a box 50 px from the edge is
     50.17 px from it.
   - a method that scrolls answers when the engine has recorded the request;
-    the next flush sends it and the browser's scroller moves then
+    the next flush writes the offset
     (`ts/scroll/scrollers.ts`).
 - **Fonts.** web-core's text is laid out by the browser, which finds a system
   font for every character. The engine lays text out itself and sees no
@@ -835,23 +840,48 @@ page has only what the engine draws, so the card is read from the engine
   description; the events come from the engine, in the frame after their
   instant; and the ease of a reversed iteration is the browser's, where
   the engine's own values ease it as a forward one.
-- **Scrolling.** The browser scrolls real containers: the main thread reports each
-  scroller's offset to the engine, at most once per animation frame
-  while it scrolls and once when it stops (`ts/scroll/scrollers.ts`),
-  and the engine adopts it; its components fire `scroll`, `scrollend`, the
-  threshold events and `change` from it, `scrolltoupper` not for a scroller
-  that has not moved, where web-core fires it at the first draw. What the
-  engine asks of a scroller goes back as UI ops (`docs/ui-ops.md`,
-  "Components"): requests, auto-scroll, the corrections of scroll anchoring,
-  sticky boxes, circular swipers, the fold order. Two things to know: an instant `scrollTo` does not stop a fling, as in a
-  browser, and an item of a circular swiper shows in one place at a time, so
-  one narrower than the scrollport can have a gap at the seam.
+- **Scrolling.** The engine scrolls, by the pointer and wheel events of the view,
+  and writes its offsets to real scroll containers of the browser
+  (`docs/ui-ops.md`, "Scrolling"). In web-core the browser scrolls. So:
+  - the way of a fling, of a snap and of a smooth scroll is the engine's, the
+    same in every browser, and not the platform's;
+  - nothing is stretched or bounces past the end of a range, on a platform whose
+    browser does that too;
+  - a drag of a finger in nested containers of different axes stays on the axis
+    it began on;
+  - a wheel moves a container by its delta at once, and a container that snaps
+    goes to its snap position when no wheel event has come for a while;
+  - the page around the view does not go on with a scroll when a container is at
+    its end. From inside a container of the engine the page scrolls only along
+    an axis that no container there claims: one claims an axis when the user can
+    scroll it on that axis and it has a range there, or when its
+    `overscroll-behavior` ends the chain there. A wheel is judged whole, by its
+    larger component. One the engine leaves to the browser has its smaller
+    component too, by which the browser can scroll a container of that axis
+    under it, and snapping then ends on the next item;
+  - a card hears no `pointercancel` when a finger begins to scroll, and hears
+    `pointermove` and `pointerup` to the end of the drag. There is a
+    `pointercancel` when the browser takes the pan, for the page around;
+  - a mouse does not drag unless `mouseDragScroll` is on, and never on text the
+    user can select, on a text control or on a web view;
+  - a text control and a web view scroll what is in them themselves, and a
+    `<textarea>` keeps the finger, and the wheel while it has more to show;
+  - keys, focus, assistive tools and scripts of the page scroll a container
+    through the browser. The engine takes the offset over; in a circular
+    swiper such a scroll stops at the end of the browser's range and does not
+    go over the seam;
+  - in a browser that keeps whole offsets a container is written the pixel ahead
+    of its motion and the nearest one at rest, so it can go back by a pixel as it
+    comes to rest;
+  - an animation frame has at most one `scroll` of a container, except where
+    another message flushes between two frames, which can add one;
+  - `scrolltoupper` is not fired for a scroller that has not moved, where
+    web-core fires it at the first draw;
+  - an item of a circular swiper shows in one place at a time, so one narrower
+    than the scrollport can have a gap at the seam.
 - **Scroll-driven animations** of `opacity` and `transform` run in the browser
-  where it has progress timelines, and in the engine, a frame or more behind
-  the offset, where it has not (`docs/ui-ops.md`, "Animations"). An item of a
-  circular swiper that goes to its other copy keeps the value of the old one
-  for a frame, which shows only where the period is shorter than the
-  scrollport and an item.
+  where it has progress timelines, and in the engine where it has not
+  (`docs/ui-ops.md`, "Animations").
 - **`x-swiper`.** Two differences, both kept:
   - under `mode="carry"` the items scale with `linear` timing as the swiper
     turns, where web-core has `ease`. They look the same at rest.

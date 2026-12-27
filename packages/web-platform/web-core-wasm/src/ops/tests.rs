@@ -12,8 +12,8 @@ use super::{
 use crate::ops::animation::{Effect, Keyframe, Timeline, Timing, Track};
 use crate::ops::scroll::{Frame, Point, Sticky};
 
-const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/ops-v3.bin");
-const FIXTURE_DUMP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/ops-v3.txt");
+const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/ops-v4.bin");
+const FIXTURE_DUMP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/ops-v4.txt");
 
 fn layout() -> Layout {
   Layout {
@@ -69,17 +69,23 @@ const CONTAINED: [Placement; 2] = [
   },
 ];
 
-fn scroll_ops() -> [ScrollOp; 11] {
+fn scroll_ops() -> [ScrollOp; 9] {
   let point = |x, y| Point { x, y };
   [
-    ScrollOp::Shift {
+    ScrollOp::Track {
       id: 1,
-      sum: point(-1.5, 24.0),
+      x: true,
+      y: false,
     },
     ScrollOp::Track {
       id: 1,
-      offset: point(2.0, 30.5),
-      shift: point(0.0, -8.0),
+      x: true,
+      y: true,
+    },
+    ScrollOp::Track {
+      id: 1,
+      x: false,
+      y: false,
     },
     ScrollOp::SetCircular {
       id: 1,
@@ -91,28 +97,15 @@ fn scroll_ops() -> [ScrollOp; 11] {
       horizontal: false,
       period: None,
     },
-    ScrollOp::ScrollTo {
+    ScrollOp::SetOffset {
       id: 1,
-      serial: 7,
-      target: point(0.0, 100.0),
-      smooth: true,
-      yields_to_pointer: true,
-      continues: None,
+      offset: point(-1.5, 100.25),
+      moving: true,
     },
-    ScrollOp::ScrollTo {
+    ScrollOp::SetOffset {
       id: 1,
-      serial: 8,
-      target: point(12.25, 0.0),
-      smooth: false,
-      yields_to_pointer: false,
-      continues: Some(7),
-    },
-    ScrollOp::AutoScroll {
-      id: 1,
-      serial: 9,
-      rate: -60.0,
-      horizontal: true,
-      stop_at_edge: true,
+      offset: point(12.0, 0.0),
+      moving: false,
     },
     ScrollOp::SetSticky {
       id: 2,
@@ -133,14 +126,6 @@ fn scroll_ops() -> [ScrollOp; 11] {
       },
     },
     ScrollOp::ClearSticky { id: 2 },
-    ScrollOp::SetFoldSlot {
-      slot: 2,
-      coordinator: Some(1),
-    },
-    ScrollOp::SetFoldSlot {
-      slot: 2,
-      coordinator: None,
-    },
   ]
 }
 
@@ -294,7 +279,7 @@ fn every_op_round_trips() {
   let buffer = every_op(&mut OpWriter::new());
   let reader = OpReader::new(&buffer).unwrap();
   let decoded: Vec<Op<'_>> = reader.ops().collect::<Result<_, _>>().unwrap();
-  assert_eq!(decoded.len(), 54);
+  assert_eq!(decoded.len(), 52);
   assert_eq!(
     decoded[0],
     Op::Create {
@@ -399,11 +384,11 @@ fn every_op_round_trips() {
       before: None
     }
   );
-  for (op, scroll) in decoded[24..35].iter().zip(scroll_ops()) {
+  for (op, scroll) in decoded[24..33].iter().zip(scroll_ops()) {
     assert_eq!(*op, Op::Scroll(scroll));
   }
   assert_eq!(
-    decoded[35],
+    decoded[33],
     Op::LoadPicture {
       source: "a.png",
       request: PictureRequest {
@@ -413,14 +398,14 @@ fn every_op_round_trips() {
     }
   );
   assert_eq!(
-    decoded[37],
+    decoded[35],
     Op::SetPicture {
       id: 1,
       source: Some("a.png")
     }
   );
   assert_eq!(
-    decoded[40],
+    decoded[38],
     Op::SetParameter {
       id: 1,
       name: "html",
@@ -428,13 +413,13 @@ fn every_op_round_trips() {
     }
   );
   assert_eq!(
-    decoded[41],
+    decoded[39],
     Op::ForgetPicture {
       source: "svg-content:1"
     }
   );
   assert_eq!(
-    decoded[42],
+    decoded[40],
     Op::SetFieldValue {
       id: 4,
       basis: BASIS,
@@ -443,7 +428,7 @@ fn every_op_round_trips() {
     }
   );
   assert_eq!(
-    decoded[43],
+    decoded[41],
     Op::SetFieldSelection {
       id: 4,
       basis: BASIS,
@@ -451,7 +436,7 @@ fn every_op_round_trips() {
     }
   );
   assert_eq!(
-    decoded[44],
+    decoded[42],
     Op::SetFieldFocus {
       id: 4,
       focused: true
@@ -459,20 +444,20 @@ fn every_op_round_trips() {
   );
   let [set, ended] = [animations(), Vec::new()];
   assert_eq!(
-    decoded[45],
+    decoded[43],
     Op::SetAnimations {
       id: 1,
       effects: set
     }
   );
   assert_eq!(
-    decoded[46],
+    decoded[44],
     Op::SetAnimations {
       id: 1,
       effects: ended
     }
   );
-  for (op, placement) in decoded[47..49].iter().zip(CONTAINED) {
+  for (op, placement) in decoded[45..47].iter().zip(CONTAINED) {
     assert_eq!(
       *op,
       Op::SetLayout {
@@ -483,11 +468,11 @@ fn every_op_round_trips() {
     );
   }
   let looses = [(LOOSE, LINE_ENDS.to_vec()), ("", Vec::new())];
-  for (op, (text, ends)) in decoded[49..51].iter().zip(looses) {
+  for (op, (text, ends)) in decoded[47..49].iter().zip(looses) {
     assert_eq!(*op, Op::SetLooseText { id: 2, text, ends });
   }
-  assert_eq!(decoded[52], Op::Destroy { id: 2 });
-  assert_eq!(decoded[53], Op::Finish { flags: 1 });
+  assert_eq!(decoded[50], Op::Destroy { id: 2 });
+  assert_eq!(decoded[51], Op::Finish { flags: 1 });
 }
 
 #[test]

@@ -25,9 +25,11 @@
 // each an entry of its own. So does what the page calls for the BTS and at the
 // card's end (`RealmCalls`), which are plain calls.
 //
-// A `scroll` message stores the offsets the browser scrolled the scroll
-// containers to. The components make the scrollers' events of them, which are
-// dispatched in an entry of their own. The turns of an `autoplay` swiper are
+// The engine scrolls. The page calls it with each pointer and wheel event
+// (`RealmCalls`), which writes nothing: what moved is flushed in the next
+// frame, and each frame moves on what moves by itself. A `scroll` message has the
+// offsets of the containers the browser itself moved. The components make the
+// scrollers' events, which are dispatched in an entry of their own. The turns of an `autoplay` swiper are
 // theirs too; the program waits for the next one with a timer.
 // A layout may ask for `@font-face` files: after each flush the program passes
 // the requests on (`fontLoads`), and each `fontAnswer` is followed by a flush
@@ -60,6 +62,7 @@ import type {
   MethodAnsweredMessage,
   PictureEvent,
   RealmCalls,
+  ScrollInputCalls,
   ScrollReport,
   StartMessage,
   UpdateDataMessage,
@@ -197,7 +200,7 @@ function requestFrame(): void {
   natives.requestAnimationFrame((now) => {
     inTurn(() => {
       frameRequested = false;
-      postFlush(engine?.tick(now));
+      postFlush(engine?.tick(now, performance.now()));
     });
   });
 }
@@ -226,13 +229,7 @@ function adoptScrolls(live: Engine, reports: ScrollReport[]): void {
     report.id,
     report.left,
     report.top,
-    report.reachLeft,
-    report.reachTop,
-    report.serial,
-    report.shiftLeft,
-    report.shiftTop,
     report.atRest ? 1 : 0,
-    report.takenOver,
   ]);
   if (live.adoptScrolls(new Float64Array(flat))) postFlush(live.flush());
   else scheduleEngineEvents();
@@ -381,6 +378,9 @@ function handle(message: Queued): void | Promise<void> {
     case 'scroll':
       adoptScrolls(live(), message.reports);
       return;
+    case 'mouseDragScroll':
+      live().setMouseDragScrolls(message.scrolls);
+      return;
     case 'field':
       postFlush(reportToField(live(), message));
       return;
@@ -416,11 +416,35 @@ function handle(message: Queued): void | Promise<void> {
 }
 
 /** Runs `run` over the realm unless the card is over. */
-function whileLive<T>(run: (calls: RealmCalls) => T): T | undefined {
+function whileLive<T>(
+  run: (calls: Omit<RealmCalls, keyof ScrollInputCalls>) => T,
+): T | undefined {
   return failed || ended ? undefined : run(liveRealm().calls);
 }
 
+/** Hands one input event to the engine, which scrolls at once and is drawn in the next frame, unless it had no use for the event. */
+function input<T>(run: (engine: Engine) => T): T | undefined {
+  if (failed || ended || engine === undefined) return undefined;
+  try {
+    engine.syncClock(performance.now());
+    const answer = run(engine);
+    if (answer !== 0 && answer !== false) requestFrame();
+    return answer;
+  } catch (error) {
+    fail(error);
+    return undefined;
+  }
+}
+
 const calls: RealmCalls = {
+  pointerDown: (...press) => input((engine) => engine.pointerDown(...press)),
+  pointerMove: (...move) => input((engine) => engine.pointerMove(...move)),
+  pointerEnd: (...end) => {
+    input((engine) => {
+      engine.pointerEnd(...end);
+    });
+  },
+  wheel: (...turn) => input((engine) => engine.wheel(...turn)),
   callLepusMethod: (name, data) =>
     whileLive((realm) => realm.callLepusMethod(name, data)),
   receiveContextEvent: (event) =>

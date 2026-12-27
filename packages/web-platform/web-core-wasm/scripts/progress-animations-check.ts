@@ -16,21 +16,16 @@
 //
 // At rest: the values of both at the same offsets, for the items of a
 // `coverflow` swiper; of a circular one, over more than a period, whose items
-// `ts/scroll/circular.ts` moves by a margin; for an item with a snap sibling
-// (`ts/scroll/snap-areas.ts`), a sticky one (`ts/scroll/sticky.ts`) and one on
-// a `scroll()` timeline. An element with an animation on the clock too has
-// both in the browser, and both in the engine where the timelines are missing.
+// `ts/scroll/circular.ts` moves by a margin; for an item that snaps, a sticky
+// one (`ts/scroll/sticky.ts`) and one on a `scroll()` timeline. A finger that
+// stays down keeps a scroller at an offset between its snap positions. An
+// element with an animation on the clock too has both in the browser, and both
+// in the engine where the timelines are missing.
 //
-// In motion: every frame of a smooth programmatic scroll is read in the task
-// after it was drawn, and each value is compared with the value at rest for
-// the offset of that same frame, for the items in the scrollport. The lag of
-// a run is, over its moving frames, how many frames ago the scroller stood
-// where the values belong.
-//
-// An item of the circular swiper that goes to its other copy keeps the value
-// of the old one for a frame: it moves in the frame's `scroll` event, after
-// the browser sampled the timelines. Both places are outside the scrollport
-// unless the period is shorter than the port and an item.
+// In motion: every frame of a fling is read in the task after it was drawn,
+// and each value is compared with the value at rest for the offset of that same
+// frame, for the items in the scrollport. The lag of a run is, over its moving
+// frames, how many frames ago the scroller stood where the values belong.
 
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -40,8 +35,12 @@ import {
   check,
   evaluate,
   lynxViewTag,
+  type Point,
   runCheckPage,
   same,
+  session,
+  swipe,
+  touch,
   waitFor,
 } from './chrome-check.ts';
 
@@ -88,49 +87,58 @@ const scrolls = (element) => ['scroll', 'auto'].some((value) => getComputedStyle
 window.scrollerOf = (id) => { const host = root().querySelector('#' + id); return [host, ...host.querySelectorAll('*')].find(scrolls) }
 window.itemsOf = (id) => {
   const host = root()?.querySelector('#' + id)
-  return host == null ? [] : [...scrollerOf(id).children].filter((element) => !['l-snap', 'l-extent'].some((name) => element.hasAttribute(name)) && element.style.visibility !== 'hidden')
+  return host == null ? [] : [...scrollerOf(id).children].filter((element) => !element.hasAttribute('l-extent') && element.style.visibility !== 'hidden')
 }
 window.elementsOf = (what) => what === 'cover' || what === 'circle' ? itemsOf(what) : [root().querySelector('#' + what)]
 const side = (scroller) => scroller.scrollWidth > scroller.clientWidth ? 'left' : 'top'
 const at = (scroller) => side(scroller) === 'left' ? scroller.scrollLeft : scroller.scrollTop
 const read = (elements) => elements.map((element) => { const style = getComputedStyle(element); return [style.opacity, style.transform] })
-const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 const { port1, port2 } = new MessageChannel()
 port1.start()
 const drawn = () => new Promise((resolve) => requestAnimationFrame(() => { port1.addEventListener('message', resolve, { once: true }); port2.postMessage(0) }))
 window.offsetOf = (id) => at(scrollerOf(id))
-window.rest = async (id, what, offset) => {
-  const scroller = scrollerOf(id), elements = elementsOf(what)
-  scroller.style.scrollSnapType = 'none'
-  scroller.scrollTo({ [side(scroller)]: offset, behavior: 'instant' })
+// The values of \`what\` once they are the same for three frames.
+window.still = async (what) => {
   let before = '', still = 0
-  for (let frames = 0; frames < 120 && still < 8; frames += 1) {
-    await frame()
-    const now = JSON.stringify(read(elements))
+  for (let frames = 0; frames < 120 && still < 2; frames += 1) {
+    await drawn()
+    const now = JSON.stringify(read(elementsOf(what)))
     still = now === before ? still + 1 : 0
     before = now
   }
   return JSON.parse(before)
 }
-window.record = async (id, what, to) => {
-  const scroller = scrollerOf(id), elements = elementsOf(what), frames = []
-  scroller.style.scrollSnapType = 'none'
-  scroller.scrollTo({ [side(scroller)]: to, behavior: 'smooth' })
-  for (let still = 0; still < 10 && frames.length < 300;) {
+// Until the scroller has stood still for 30 frames.
+window.settled = async (id) => {
+  for (let still = 0, before; still < 30;) {
     await drawn()
-    const offset = at(scroller)
-    still = frames.length > 5 && frames.at(-1).offset === offset ? still + 1 : 0
-    const seen = elements.map((element) => element.offsetLeft < offset + scroller.clientWidth && element.offsetLeft + element.offsetWidth > offset)
-    frames.push({ offset, values: read(elements), seen })
+    const now = offsetOf(id)
+    still = now === before ? still + 1 : 0
+    before = now
   }
-  return frames
 }
+// Every frame until the scroller has moved and stood still for 60 of them.
+window.record = (id, what) => {
+  const scroller = scrollerOf(id), elements = elementsOf(what), frames = []
+  window.recorded = (async () => {
+    for (let still = 0, moved = false; !moved || still < 60;) {
+      await drawn()
+      const offset = at(scroller)
+      still = frames.at(-1)?.offset === offset ? still + 1 : 0
+      moved ||= frames.length > 0 && still === 0
+      const seen = elements.map((element) => element.offsetLeft < offset + scroller.clientWidth && element.offsetLeft + element.offsetWidth > offset)
+      frames.push({ offset, values: read(elements), seen })
+    }
+    return frames
+  })()
+}
+window.middle = (id) => { const { left, top, width, height } = scrollerOf(id).getBoundingClientRect(); return { x: left + width / 2, y: top + height / 2 } }
 window.ready = true
 `;
 
 const page = `<!doctype html>
 <html><head><meta charset="utf-8">
-<style>body { margin: 0 } ${lynxViewTag} { position: absolute; left: 0; top: 0; width: 400px; height: 500px }</style>
+<style>body { margin: 0 } ${lynxViewTag} { position: absolute; left: 1100px; top: 450px; width: 400px; height: 500px }</style>
 </head>
 <body><script type="module">${pageScript}</script></body></html>`;
 
@@ -186,26 +194,61 @@ const REST: [id: string, what: string, offsets: number[]][] = [
 const key = (what: string, offset: number): string =>
   `${what} at ${String(offset)}`;
 
+/** How far a finger goes before it drags. */
+const SLOP = 8;
+
+/** Takes the scroller through `offsets` with one finger that stays down, and gives the values of `what` at each. `offsets` go on over the seam of a circular one. */
+async function hold(
+  id: string,
+  what: string,
+  offsets: number[],
+): Promise<Value[][]> {
+  const from = await evaluate<Point>(`middle(${JSON.stringify(id)})`);
+  const start = await evaluate<number>(`offsetOf(${JSON.stringify(id)})`);
+  const across = id !== 'list';
+  const values: Value[][] = [];
+  await touch('touchStart', [from]);
+  let slop: number | undefined;
+  for (const offset of offsets) {
+    const by = offset - start;
+    if (by === 0 && slop === undefined) {
+      values.push(await evaluate(`still(${JSON.stringify(what)})`));
+      continue;
+    }
+    slop ??= Math.sign(by) * SLOP;
+    const travel = by + slop;
+    await touch('touchMove', [
+      across
+        ? { x: from.x - travel, y: from.y }
+        : { x: from.x, y: from.y - travel },
+    ]);
+    values.push(await evaluate(`still(${JSON.stringify(what)})`));
+  }
+  await touch('touchEnd', []);
+  await evaluate(`settled(${JSON.stringify(id)})`);
+  return values;
+}
+
+/** Where each stands at first; the circular one has its first item in the middle, over the seam of its period of 900. */
+const HOME: Record<string, number> = { cover: 0, circle: 840, list: 0 };
+
+/** Back to where every case starts. */
+async function home(id: string, what: string): Promise<void> {
+  const start = HOME[id]!;
+  await hold(id, what, [start]);
+  same(
+    await evaluate(`offsetOf(${JSON.stringify(id)})`),
+    start,
+    `${id} back at its start`,
+  );
+}
+
 async function rest(): Promise<Map<string, Value[]>> {
   const values = new Map<string, Value[]>();
   for (const [id, what, offsets] of REST) {
-    // The first copy of a circular scroller, where the engine's offset is 0.
-    const origin = await evaluate<number>(
-      `${JSON.stringify(id)} === 'circle' ? offsetOf('circle') : 0`,
-    );
-    for (const offset of offsets) {
-      values.set(
-        key(what, offset),
-        await evaluate(
-          `rest(${JSON.stringify(id)}, ${JSON.stringify(what)}, ${
-            String(origin + offset)
-          })`,
-        ),
-      );
-    }
-    await evaluate(
-      `rest(${JSON.stringify(id)}, ${JSON.stringify(what)}, ${String(origin)})`,
-    );
+    const held = await hold(id, what, offsets);
+    offsets.forEach((offset, i) => values.set(key(what, offset), held[i]!));
+    await home(id, what);
   }
   return values;
 }
@@ -216,22 +259,21 @@ interface Lag {
   worst: number;
 }
 
-/** The lag, in frames, of the values of a smooth scroll of `id`. */
-async function lag(id: string, distance: number): Promise<Lag> {
+/** The lag, in frames, of the values of a fling of `id`. */
+async function lag(id: string): Promise<Lag> {
   const name = JSON.stringify(id);
-  const from = await evaluate<number>(`offsetOf(${name})`);
-  const frames = await evaluate<Frame[]>(
-    `record(${name}, ${name}, ${String(from + distance)})`,
-  );
-  const belongs = new Map<number, Value[]>();
-  for (const { offset } of frames) {
-    if (!belongs.has(offset)) {
-      belongs.set(
-        offset,
-        await evaluate(`rest(${name}, ${name}, ${String(offset)})`),
-      );
-    }
-  }
+  const from = await evaluate<Point>(`middle(${name})`);
+  await evaluate(`void record(${name}, ${name})`);
+  await swipe(from.x, from.y, -300, 0, 1500);
+  const frames = await evaluate<Frame[]>(`recorded`);
+  await home(id, id);
+  const offsets = [...new Set(frames.map(({ offset }) => offset))].sort((
+    a,
+    b,
+  ) => a - b);
+  const held = await hold(id, id, offsets);
+  const belongs = new Map(offsets.map((offset, i) => [offset, held[i]!]));
+  await home(id, id);
   let [moving, late, worst] = [0, 0, 0];
   frames.forEach(({ offset, values, seen }, index) => {
     if (index === 0 || offset === frames[index - 1]!.offset) return;
@@ -245,7 +287,6 @@ async function lag(id: string, distance: number): Promise<Lag> {
     ) behind += 1;
     worst = Math.max(worst, behind);
   });
-  await evaluate(`rest(${name}, ${name}, ${String(from)})`);
   return { moving, late, worst };
 }
 
@@ -266,11 +307,15 @@ await runCheckPage({
     'engine/web_core_wasm_bg.wasm',
   ],
   html: page,
-  metrics: { width: 800, height: 800 },
+  metrics: { width: 2600, height: 1400 },
   serve: (
     url,
   ) => (url.pathname === '/card.web.bundle' ? { file: bundle } : undefined),
   async run() {
+    await session.send('Emulation.setTouchEmulationEnabled', {
+      enabled: true,
+      maxTouchPoints: 1,
+    });
     await open(false);
     for (
       const what of ['cover', 'circle', 'turn', 'stick', 'reveal', 'ticking']
@@ -282,8 +327,8 @@ await runCheckPage({
     }
     const expected = await rest();
     const before = {
-      cover: await lag('cover', 900),
-      circle: await lag('circle', 900),
+      cover: await lag('cover'),
+      circle: await lag('circle'),
     };
 
     await open(true);
@@ -300,10 +345,10 @@ await runCheckPage({
     );
     same(
       await evaluate(
-        `(() => { const [turn] = elementsOf('turn'); return [turn.style.transform !== '', turn.style.scrollSnapAlign, turn.parentElement.querySelectorAll('[l-snap]').length] })()`,
+        `(() => { const [turn] = elementsOf('turn'); return [turn.style.transform !== '', getComputedStyle(turn).scrollSnapAlign] })()`,
       ),
-      [true, 'none', 1],
-      'the snapping item states a transform and leaves its snapping to its sibling',
+      [true, 'none'],
+      'the snapping item states a transform, and the browser is told of no snapping',
     );
     check(
       await evaluate(
@@ -320,8 +365,8 @@ await runCheckPage({
       );
     }
     const after = {
-      cover: await lag('cover', 900),
-      circle: await lag('circle', 900),
+      cover: await lag('cover'),
+      circle: await lag('circle'),
     };
     for (const id of ['cover', 'circle'] as const) {
       check(

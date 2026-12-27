@@ -25,15 +25,10 @@
 
 import { readAnimations } from './animation-op.ts';
 import type { ExportedEffect } from './runtime/exported-animations.ts';
-import {
-  FIRST_SCROLL_OPCODE,
-  readScrollOp,
-  SCROLL_OPERANDS,
-  type ScrollOp,
-} from './scroll/ops.ts';
+import { readScrollOp, SCROLL_OPERANDS, type ScrollOp } from './scroll/ops.ts';
 
 export const MAGIC = 0x504f554c;
-export const VERSION = 3;
+export const VERSION = 4;
 export const HEADER_WORDS = 6;
 /**
  * No node; as the parent of an `Insert` or a `Remove` the layer above the
@@ -112,9 +107,7 @@ const OPERANDS: Readonly<Partial<Record<number, number>>> = {
   [Opcode.SetRoot]: 1,
   [Opcode.Finish]: 1,
   [Opcode.SetInline]: 2,
-  ...Object.fromEntries(
-    SCROLL_OPERANDS.map((words, at) => [FIRST_SCROLL_OPCODE + at, words]),
-  ),
+  ...SCROLL_OPERANDS,
   [Opcode.LoadPicture]: 4,
   [Opcode.ForgetPicture]: 1,
   [Opcode.SetPicture]: 2,
@@ -230,7 +223,7 @@ export interface UiOpVisitor {
   setRoot(id: number): void;
   finish(flags: number): void;
   setInline(id: number, parent: number): void;
-  /** An op of what the browser scrolls (`ts/scroll/ops.ts`). */
+  /** An op of the scroll containers (`ts/scroll/ops.ts`). */
   scroll(op: ScrollOp): void;
   setAnimations(id: number, effects: ExportedEffect[]): void;
   loadPicture(source: string, request: PictureRequest): void;
@@ -646,10 +639,9 @@ export class UiOpFlush {
           break;
         }
         default:
-          if (
-            code >= FIRST_SCROLL_OPCODE
-            && code < FIRST_SCROLL_OPCODE + SCROLL_OPERANDS.length
-          ) visitor.scroll(readScrollOp(code, w, f, o));
+          if (code in SCROLL_OPERANDS) {
+            visitor.scroll(readScrollOp(code, w, f, o));
+          }
       }
     }
   }

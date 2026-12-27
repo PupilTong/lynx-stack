@@ -2,40 +2,139 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The scroll modules (`ts/scroll/`) in a real Chrome, over plain `div`s
-// placed the way the applier places a box tree, with the engine's side of
-// the contract played by this script.
+// Scrolling in headless Chrome: first the page's modules (`ts/scroll/`) over
+// plain `div`s with this script as the engine, then cards whose engine
+// scrolls them by the mouse, the wheel, the keys and touch, sent over the
+// DevTools protocol.
 //
 //   pnpm turbo build --filter @lynx-js/web-core-wasm
 //   node scripts/scroll-check.ts [--chrome <path>]
 //
-// A drag and a fling are the DevTools protocol's touch events, which go
-// through Chrome's own gesture recognition and scroll on the compositor. The
-// finger of a drag rests before it lifts; the finger of a fling (`swipe` in
-// `chrome-check.ts`) lifts at speed, which Chrome flings. What they do not
-// show: a real device's touch stream, and any browser but Chrome (momentum on
-// iOS above all).
+// At one device pixel per CSS pixel Chrome keeps whole offsets, so a second
+// Chrome runs at two for the offsets with fractions. What the
+// check cannot show: the touch stream of a device, which of a real finger's
+// pans the browser takes by `touch-action`, and any browser but Chrome.
+
+import { encodeLynxXML } from '@lynx-js/web-core/encode';
 
 import {
   check,
   evaluate,
+  lynxViewTag,
+  mouse,
+  type Point,
   runCheckPage,
   same,
+  type Served,
   session,
   swipe,
+  touch,
   waitFor,
 } from './chrome-check.ts';
+import { ENGINE_TAP, inEngine } from './engine-tap.ts';
+
+const card = (body: string): Uint8Array => {
+  const encoded = encodeLynxXML(
+    `<lynx engine-version="4.2"><script thread="main">
+globalThis.heard = []
+globalThis.runWorklet = (value, [event]) => { heard.push(event.type + ' ' + event.currentTarget.id) }
+globalThis.elements = {}
+const add = (parent, tag, id, style, attributes = {}) => {
+  const element = __CreateElement(tag, 0)
+  __SetID(element, id)
+  __SetInlineStyles(element, style)
+  for (const [name, value] of Object.entries(attributes)) __SetAttribute(element, name, value)
+  for (const name of ['scroll', 'tap', 'longpress']) __AddEvent(element, 'bindEvent', name, { type: 'worklet', value: {} })
+  __AppendElement(parent, element)
+  return elements[id] = element
+}
+const column = (parent, id, style, rows = 40) => {
+  const scroller = add(parent, 'scroll-view', id, style, { 'scroll-orientation': 'vertical' })
+  for (let i = 0; i < rows; i += 1) add(scroller, 'view', id + i, 'width: 100%; height: 50px; background-color: ' + (i % 2 ? 'silver' : 'white'))
+  return scroller
+}
+globalThis.renderPage = () => {
+  const page = __CreatePage('0', 0)
+  ${body}
+  __FlushElementTree()
+}
+</script></lynx>`,
+  );
+  if (!encoded.success) throw new Error(encoded.message);
+  return encoded.buffer;
+};
+
+const PORT = 'width: 300px; height: 300px';
+const FILL = 'width: 100%; height: 100%';
+const cards = new Map([
+  ['/column.web.bundle', card(`column(page, 'column', '${PORT}')`)],
+  [
+    '/pager.web.bundle',
+    card(`const pager = add(page, 'x-viewpager-ng', 'pager', '${PORT}')
+  for (const at of [0, 1, 2]) {
+    const item = add(pager, 'x-viewpager-item-ng', 'page' + at, '${FILL}')
+    if (at !== 2) column(item, 'inner' + at, '${FILL}', at === 0 ? 40 : 2)
+  }`),
+  ],
+  [
+    '/alone.web.bundle',
+    card(`const pager = add(page, 'x-viewpager-ng', 'pager', '${PORT}')
+  for (const at of [0, 1, 2]) add(pager, 'x-viewpager-item-ng', 'page' + at, '${FILL}')`),
+  ],
+  [
+    '/across.web.bundle',
+    card(`column(page, 'outer', '${PORT}')
+  const inner = add(elements.outer0, 'scroll-view', 'inner', 'width: 100%; height: 50px', { 'scroll-orientation': 'horizontal' })
+  for (const at of [0, 1, 2]) add(inner, 'view', 'cell' + at, 'width: 200px; height: 50px')`),
+  ],
+  [
+    '/fold.web.bundle',
+    card(`const fold = add(page, 'x-foldview-ng', 'fold', '${PORT}')
+  add(fold, 'x-foldview-header-ng', 'header', 'width: 100%; height: 200px')
+  add(fold, 'x-foldview-toolbar-ng', 'toolbar', 'width: 100%; height: 50px')
+  column(add(fold, 'x-foldview-slot-ng', 'slot', '${FILL}'), 'inner', '${FILL}')`),
+  ],
+  [
+    '/controls.web.bundle',
+    card(`column(page, 'outer', '${PORT}')
+  add(elements.outer0, 'x-input', 'input', 'width: 100%; height: 50px')
+  add(elements.outer1, 'x-textarea', 'area', 'width: 100%; height: 50px')`),
+  ],
+  [
+    '/frames.web.bundle',
+    card(`column(page, 'outer', '${PORT}')
+  add(elements.outer0, 'frame', 'scrolls', 'width: 100%; height: 50px', { src: '/small.web.bundle' })
+  add(elements.outer1, 'frame', 'still', 'width: 100%; height: 50px', { src: '/still.web.bundle' })`),
+  ],
+  [
+    '/small.web.bundle',
+    card(`column(page, 'column', 'width: 300px; height: 50px', 3)`),
+  ],
+  [
+    '/still.web.bundle',
+    card(`add(page, 'view', 'box', 'width: 300px; height: 50px')`),
+  ],
+  [
+    '/swiper.web.bundle',
+    card(
+      `const swiper = add(page, 'x-swiper', 'swiper', '${PORT}', { circular: true })
+  for (const at of [0, 1, 2]) add(swiper, 'x-swiper-item', 'item' + at, '${FILL}')`,
+    ),
+  ],
+]);
 
 const page = `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>
-body { margin: 0 } * { box-sizing: border-box }
+body { margin: 0; height: 3000px } * { box-sizing: border-box }
 #root div { position: absolute; overflow-anchor: none }
 </style></head><body><div id="root"></div>
 <script type="module">
+${ENGINE_TAP}
+window.errors = []
+document.addEventListener('error', (event) => { if (event.detail !== undefined) errors.push(String(event.detail.error?.message)) }, true)
 import { Scrollers } from '/dist/scroll/scrollers.js'
-import { FoldOrder } from '/dist/scroll/fold-order.js'
 import * as sticky from '/dist/scroll/sticky.js'
-Object.assign(window, { FoldOrder, sticky })
+Object.assign(window, { sticky })
 const box = window.box = (parent, left, top, width, height, css = '', text = '') => {
   const e = document.createElement('div')
   e.style.cssText = 'left:' + left + 'px;top:' + top + 'px;width:' + width + 'px;height:' + height + 'px;' + css
@@ -43,539 +142,148 @@ const box = window.box = (parent, left, top, width, height, css = '', text = '')
   parent.append(e)
   return e
 }
-// Every case starts on an empty page, with a frame log of the case's scroller.
+// Every module case starts on an empty page.
 window.start = (css, count, horizontal, width = 400, height = 500, length = 100) => {
   window.scrollers?.dispose()
-  document.getElementById('root').replaceChildren()
+  const root = document.getElementById('root')
+  root.replaceChildren()
   window.reports = []
-  window.messages = 0
-  window.frames = []
-  window.scrollers = new Scrollers((batch) => { window.messages += 1; window.reports.push(...batch) })
-  window.s = box(document.getElementById('root'), 0, 0, width, height, css)
+  window.scrollers = new Scrollers(document.body, (batch) => { reports.push(...batch) })
+  window.s = box(root, 0, 0, width, height, css)
   window.cells = Array.from({ length: count }, (_, i) => horizontal
-    ? box(s, i * length, 0, length, height, window.cellCss ?? '', String(i))
-    : box(s, 0, i * length, width, length, window.cellCss ?? '', String(i)))
-  scrollers.track(1, s, origin)
+    ? box(s, i * length, 0, length, height, '', String(i))
+    : box(s, 0, i * length, width, length, '', String(i)))
+  scrollers.track(1, s, horizontal ? 'x' : 'y')
   scrollers.afterFlush()
 }
-window.origin = { left: 0, top: 0, shiftLeft: 0, shiftTop: 0 }
-window.last = () => reports.at(-1)
-window.request = (serial, left, top, smooth = false, yieldsToPointer = false, continues = 0) => {
-  scrollers.request(1, { serial, left, top, smooth, yieldsToPointer, continues })
+window.write = (left, top, moving = false) => {
+  scrollers.offset(1, { left, top }, moving)
   scrollers.afterFlush()
 }
-// The flush of an engine whose cell 2 grew by \`by\`, with the correction or
-// without.
-window.grow = (by, corrected = true) => {
-  if (corrected) scrollers.shift(1, 0, window.sum = (window.sum ?? 0) + by)
-  cells[2].style.height = parseFloat(cells[2].style.height) + by + 'px'
-  for (const cell of cells.slice(3)) cell.style.top = parseFloat(cell.style.top) + by + 'px'
-  scrollers.afterFlush()
+
+await import('/dist/client/index.js')
+window.openCard = (url) => {
+  window.scrollers?.dispose()
+  document.getElementById('root').replaceChildren()
+  document.getElementById('view')?.remove()
+  const view = document.createElement('${lynxViewTag}')
+  view.id = 'view'
+  view.style.cssText = 'position: absolute; left: 50px; top: 50px; width: 300px; height: 300px'
+  view.url = url
+  document.body.append(view)
 }
-// Where cell \`i\` is on the screen, every frame.
-window.watch = (i) => {
-  window.frames = []
-  const run = window.frames
-  const frame = () => { if (window.frames !== run) return; run.push([Math.round(cells[i].getBoundingClientRect().top), Math.round(s.scrollTop)]); requestAnimationFrame(frame) }
+window.target = (id, root = document.getElementById('view')?.shadowRoot) => root?.getElementById(id) ?? null
+window.scrollerOf = (id) => { const host = target(id); return host && [host, ...host.querySelectorAll('*')].find((e) => e.matches(':has(> [l-extent])')) }
+window.at = (id) => { const e = scrollerOf(id); return [e.scrollLeft, e.scrollTop] }
+window.wheels = []
+window.addEventListener('wheel', (event) => wheels.push(event.defaultPrevented))
+// What \`read\` gives, every frame until the next watch.
+window.everyFrame = (read) => {
+  const run = window.frames = []
+  const frame = () => { if (window.frames !== run) return; run.push(read()); requestAnimationFrame(frame) }
   requestAnimationFrame(frame)
 }
-window.shown = () => document.elementFromPoint(200, 100)?.textContent
+window.watch = (id) => { const e = scrollerOf(id); everyFrame(() => e.scrollLeft + e.scrollTop) }
 window.ready = true
 </script></body></html>`;
 
 interface Report {
   left: number;
   top: number;
-  reachLeft: number;
-  reachTop: number;
-  serial: number;
-  shiftTop: number;
   atRest: boolean;
-  takenOver: number;
 }
+
+const MIDDLE: Point = { x: 200, y: 200 };
 
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
-const last = (): Promise<Report> => evaluate<Report>(`last()`);
-const settled = (what: string): Promise<boolean> =>
-  waitFor(`last()?.atRest === true`, what);
 const vertical = 'overflow-x:clip;overflow-y:scroll;';
-const near = (a: number, b: number, within = 1): boolean =>
-  Math.abs(a - b) <= within;
 
-async function touch(
-  type: 'touchStart' | 'touchMove' | 'touchEnd',
-  x = 0,
-  y = 0,
-): Promise<void> {
-  await session.send('Input.dispatchTouchEvent', {
-    type,
-    touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
-  });
-}
+/** Three frames: what an event moved has been written. */
+const drawn = (): Promise<unknown> =>
+  evaluate(
+    `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve(0)))))`,
+  );
+const at = (id: string): Promise<[number, number]> =>
+  evaluate<[number, number]>(`at(${JSON.stringify(id)})`);
 
-/** A finger from one point to another in `steps` moves, which rests before it lifts, so that nothing is flung. */
-async function drag(
-  from: [number, number],
-  to: [number, number],
-  steps: number,
-  middle?: () => Promise<void>,
-): Promise<void> {
-  await touch('touchStart', ...from);
-  for (let i = 1; i <= steps; i += 1) {
-    await touch(
-      'touchMove',
-      from[0] + ((to[0] - from[0]) * i) / steps,
-      from[1] + ((to[1] - from[1]) * i) / steps,
-    );
-    await wait(8);
-    if (i === Math.floor(steps / 2)) await middle?.();
+/** The offset of a scroller once it is the same for 400 ms, longer than the end of a fling takes over a pixel. */
+async function rest(id: string): Promise<[number, number]> {
+  let before = await at(id);
+  for (let still = 0; still < 8;) {
+    await wait(50);
+    const now = await at(id);
+    still = String(now) === String(before) ? still + 1 : 0;
+    before = now;
   }
-  await wait(250);
-  await touch('touchEnd');
+  return before;
 }
 
-/** The largest step between two frames of the watched cell against the direction the content moves in. */
-async function backwards(): Promise<number> {
-  const frames = await evaluate<[number, number][]>(`frames`);
-  return Math.max(0, ...frames.slice(1).map(([top], i) => top - frames[i]![0]));
+/** One turn of the wheel; whether something prevented its default. */
+async function wheel(
+  deltaX: number,
+  deltaY: number,
+  { x, y }: Point = MIDDLE,
+): Promise<boolean | undefined> {
+  await evaluate(`void (wheels.length = 0)`);
+  await session.send('Input.dispatchMouseEvent', {
+    type: 'mouseWheel',
+    x,
+    y,
+    deltaX,
+    deltaY,
+  });
+  await drawn();
+  return evaluate<boolean | undefined>(`wheels.at(-1)`);
 }
 
-async function requests(): Promise<void> {
+/** A finger from one point to another, which rests before it lifts. */
+const drag = (from: Point, x: number, y: number): Promise<number> =>
+  swipe(from.x, from.y, x, y, 600, 'rest');
+
+async function open(url: string, id: string): Promise<void> {
+  await evaluate(`openCard('/${url}.web.bundle')`);
+  await waitFor(`!!scrollerOf('${id}')`, `the card ${url}`);
+  await drawn();
+}
+
+const heard = (): Promise<string[]> => inEngine<string[]>('heard');
+const forget = (): Promise<unknown> => inEngine('void (heard.length = 0)');
+const presses = async (): Promise<string[]> =>
+  (await heard()).filter((name) => !name.startsWith('scroll'));
+
+async function offsets(): Promise<void> {
   await evaluate(`start(${JSON.stringify(vertical)}, 60)`);
-  await evaluate(`request(1, 0, 700)`);
-  same(
-    await evaluate(`s.scrollTop`),
-    700,
-    'an instant request is carried out in the flush',
-  );
-  await waitFor(`last()?.serial === 1`, 'the report of an instant request');
-  let report = await last();
-  same(
-    [report.top, report.atRest, report.serial],
-    [700, true, 1],
-    'and reported handled, at rest',
-  );
-
-  await evaluate(`reports.length = 0; request(2, 0, 700)`);
-  await waitFor(
-    `last()?.serial === 2`,
-    'the report of a request that moves nothing',
-  );
-
-  await evaluate(`reports.length = 0; request(3, 0, 1500, true)`);
-  await waitFor(`last()?.serial === 3`, 'the report of a smooth request');
-  report = await evaluate<Report>(`reports[0]`);
-  check(
-    !report.atRest && report.top < 1500,
-    `a smooth request is handled when it starts: ${JSON.stringify(report)}`,
-  );
-  check(
-    near(report.top + report.reachTop, 1500),
-    `its reach is the rest of the way: ${JSON.stringify(report)}`,
-  );
-  await settled('the end of a smooth request');
-  report = await last();
-  same([report.top, report.reachTop], [1500, 0], 'and it ends at the target');
-  const count = await evaluate<{ rest: number; all: number }>(
-    `({ rest: reports.filter((r) => r.atRest).length, all: reports.length })`,
-  );
-  same(count.rest, 1, 'it rests once');
-  check(count.all > 5, `it reported on the way: ${String(count.all)}`);
-
-  await evaluate(`request(4, 0, 1500, true)`);
-  await waitFor(
-    `last()?.serial === 4 && last().atRest`,
-    'a smooth request that goes nowhere rests too',
-  );
-
-  // The kind that gives way to a finger.
-  await touch('touchStart', 200, 200);
-  await evaluate(`request(5, 0, 0, false, true)`);
-  await waitFor(
-    `last()?.serial === 5`,
-    'the report of a request that gave way',
-  );
-  report = await last();
-  same(
-    [report.top, report.atRest],
-    [1500, false],
-    'a yielding request leaves a held scroller where it is',
-  );
-  await evaluate(`request(6, 0, 900)`);
-  same(await evaluate(`s.scrollTop`), 900, 'a script request moves it');
-  await touch('touchEnd');
-  await settled('the release');
-  await evaluate(`request(7, 0, 300, false, true)`);
-  same(
-    await evaluate(`s.scrollTop`),
-    300,
-    'a yielding request moves a scroller no finger is on',
-  );
-
-  // A finger whose target a flush removes.
-  await touch('touchStart', 200, 50);
-  await evaluate(`document.elementFromPoint(200, 50).remove()`);
-  await touch('touchEnd');
-  await evaluate(`request(8, 0, 100, false, true)`);
-  same(
-    await evaluate(`s.scrollTop`),
-    100,
-    'a finger lifted from a removed cell holds no longer',
-  );
-
-  // A new scroller starts where the engine has it.
+  await evaluate(`write(0, 700)`);
+  same(await evaluate(`s.scrollTop`), 700, 'an offset is written in the flush');
+  await drawn();
+  same(await evaluate(`reports`), [], 'and is no move of the browser');
   await evaluate(
-    `scrollers.untrack(1); s.scrollTop = 0; reports.length = 0; scrollers.track(1, s, { ...origin, top: 250, shiftTop: 40 }); scrollers.afterFlush()`,
-  );
-  await waitFor(`last() !== undefined`, 'the report of a new scroller');
-  report = await last();
-  same(
-    [report.top, report.shiftTop, report.serial],
-    [250, 40, 0],
-    'its anchor sum is where it starts',
-  );
-  // An element moved in the DOM loses its offset; the engine names it again.
-  await evaluate(`request(9, 0, 350)`);
-  await waitFor(
-    `last()?.serial === 9`,
-    'the request of a scroller about to move',
-  );
-  await evaluate(
-    `s.parentElement.append(document.createElement('div')); s.parentElement.append(s); window.lost = s.scrollTop
-    scrollers.track(1, s, { ...origin, top: 350, shiftTop: 40 }); scrollers.afterFlush()`,
+    `write(0, 700.3, true); window.up = s.scrollTop; write(0, 700.2, true); window.down = s.scrollTop; write(0, 700.4)`,
   );
   same(
-    await evaluate(`[lost, s.scrollTop]`),
-    [0, 350],
-    'a moved scroller stands where it stood',
+    await evaluate(`[up, down, s.scrollTop]`),
+    [701, 700, 700],
+    'a browser of whole pixels gets the pixel ahead of the motion',
   );
-  await wait(100);
-  same((await last()).serial, 9, 'and keeps what it had handled');
-}
-
-async function reporting(): Promise<void> {
-  await evaluate(
-    `start(${
-      JSON.stringify(vertical)
-    }, 200); window.shot = 0; const count = () => { shot += 1; requestAnimationFrame(count) }; requestAnimationFrame(count)`,
-  );
-  await swipe(200, 450, 0, -300, 2500);
-  await waitFor(`reports.length > 0`, 'a report of a drag');
-  await settled('the end of a fling');
-  const { messages, frames, rest } = await evaluate<
-    { messages: number; frames: number; rest: number }
-  >(
-    `({ messages, frames: shot, rest: reports.filter((r) => r.atRest).length })`,
-  );
-  check(
-    messages <= frames,
-    `at most one message a frame: ${String(messages)} in ${String(frames)}`,
-  );
-  same(rest, 1, 'a drag and its fling rest once');
-  same(
-    (await last()).top,
-    await evaluate(`s.scrollTop`),
-    'the last report is where it rests',
-  );
+  await evaluate(`s.scrollTop = 1234`);
+  await waitFor(`reports.at(-1)?.atRest === true`, 'the report of a move');
   const reports = await evaluate<Report[]>(`reports`);
-  const flung = reports.filter((r) => r.reachTop > 0);
-  check(
-    flung.length > 5,
-    `a fling tells how far it may go: ${String(flung.length)}`,
-  );
-  const end = reports.at(-1)!.top;
-  console.log(
-    `fling reach: estimated ${
-      flung.slice(0, 12).map((r) => Math.round(r.reachTop)).join(' ')
-    }, was ${flung.slice(0, 12).map((r) => Math.round(end - r.top)).join(' ')}`,
-  );
-}
-
-async function autoScroll(): Promise<void> {
-  const run = (
-    serial: number,
-    rate: number,
-    stopAtEdge = true,
-  ): Promise<unknown> =>
-    evaluate(
-      `scrollers.autoScroll(1, { serial: ${String(serial)}, rate: ${
-        String(rate)
-      }, horizontal: false, stopAtEdge: ${String(stopAtEdge)} })`,
-    );
-  await evaluate(`start(${JSON.stringify(vertical)}, 60)`);
-  const began = await evaluate<number>(`performance.now()`);
-  await run(1, 300);
-  await wait(1000);
-  const [now, top] = await evaluate<[number, number]>(
-    `[performance.now(), s.scrollTop]`,
-  );
-  const rate = (top * 1000) / (now - began);
-  check(rate > 260 && rate < 310, `300 px per second: ${rate.toFixed(1)}`);
   same(
-    (await evaluate<Report[]>(`reports`)).some((r) => r.atRest),
-    false,
-    'it does not rest on the way',
+    [reports.at(-1)!.top, reports.filter(({ atRest }) => atRest).length],
+    [1234, 1],
+    'a move of the browser is reported, and once at rest',
   );
-  await touch('touchStart', 200, 200);
-  await wait(80);
-  const held = await evaluate<number>(`s.scrollTop`);
-  await wait(200);
-  same(
-    await evaluate(`s.scrollTop`),
-    held,
-    'it waits while a finger is on the scroller',
-  );
-  await touch('touchEnd');
-  await wait(200);
-  check((await evaluate<number>(`s.scrollTop`)) > held, 'and goes on after');
-  await run(2, 0);
-  await settled('a stopped auto-scroll');
-  same((await last()).serial, 2, 'the stop is reported');
-
-  await evaluate(`request(3, 0, 5400)`);
-  await run(4, 1000);
-  await waitFor(
-    `last()?.top === 5500 && last().atRest`,
-    'the end of the content',
-  );
-  await evaluate(`request(5, 0, 5400)`);
-  await wait(200);
-  same(await evaluate(`s.scrollTop`), 5400, 'it ended at the edge');
-  await run(6, 1000, false);
-  await waitFor(
-    `last()?.top === 5500 && last().atRest`,
-    'the end of the content again',
-  );
-  await evaluate(`request(7, 0, 5400)`);
-  await waitFor(
-    `s.scrollTop === 5500`,
-    'one that does not stop at the edge goes on',
-  );
-
+  await evaluate(`void (reports.length = 0)`);
   await evaluate(
-    `window.cellCss = 'scroll-snap-align:start'; start(${
-      JSON.stringify(`${vertical}scroll-snap-type:y mandatory;`)
-    }, 20); window.cellCss = undefined`,
+    `scrollers.moving(s); s.parentElement.append(document.createElement('div')); s.parentElement.append(s); window.lost = s.scrollTop; scrollers.afterFlush()`,
   );
-  await run(8, 200);
-  await wait(700);
-  check(
-    (await evaluate<number>(`s.scrollTop`)) > 60,
-    'a mandatory snap does not hold it back',
-  );
-  await run(9, 0);
-  same(await evaluate(`[s.style.scrollSnapType, s.scrollTop % 100]`), [
-    'y mandatory',
-    0,
-  ], 'and is in force after it');
-}
-
-async function anchoring(): Promise<void> {
-  const fresh = async (): Promise<void> => {
-    await evaluate(
-      `window.sum = 0; start(${
-        JSON.stringify(vertical)
-      }, 200); request(1, 0, 2000)`,
-    );
-    await settled('the start of an anchoring case');
-  };
-  await fresh();
-  await evaluate(`grow(60)`);
-  same(await evaluate(`[s.scrollTop, cells[20].getBoundingClientRect().top]`), [
-    2060,
-    0,
-  ], 'at rest the shown cell stays');
-  await waitFor(`last()?.shiftTop === 60`, 'the applied shift');
+  await drawn();
   same(
-    (await last()).top,
-    2060,
-    'the report names the offset with the shift in it',
+    await evaluate(`[lost, s.scrollTop, reports]`),
+    [0, 1234, []],
+    'a scroller put elsewhere stands where it stood, and says nothing',
   );
-
-  // Without the browser clamping first and the shift second.
-  await fresh();
-  await evaluate(`request(2, 0, 19500)`);
-  await evaluate(
-    `scrollers.shift(1, 0, -9900); for (const cell of cells.slice(101)) cell.remove(); cells.length = 101; scrollers.afterFlush()`,
-  );
-  same(await evaluate(`[s.scrollTop, s.scrollHeight - s.clientHeight]`), [
-    9600,
-    9600,
-  ], 'a clamp the engine counted is not taken twice');
-
-  // Under a finger.
-  await fresh();
-  await evaluate(`watch(24)`);
-  await drag([200, 450], [200, 150], 30, async () => {
-    await evaluate(`grow(60)`);
-  });
-  await settled('the end of a drag');
-  const slop = 2000 + 60 + 300 - (await evaluate<number>(`s.scrollTop`));
-  check(
-    slop >= 0 && slop <= 20,
-    `a drag goes on after a correction: ${String(slop)} px short of the finger`,
-  );
-  same(await backwards(), 0, 'and no frame shows a jump');
-  same(
-    await evaluate(`cells[24].getBoundingClientRect().top`),
-    400 - 300 + slop,
-    'the cell followed the finger alone',
-  );
-
-  // The control: the same without a correction jumps.
-  await fresh();
-  await evaluate(`watch(24)`);
-  await drag([200, 450], [200, 150], 30, async () => {
-    await evaluate(`grow(60, false)`);
-  });
-  check(
-    (await backwards()) > 30,
-    `without a correction it jumps: ${String(await backwards())}`,
-  );
-
-  // During a fling, one correction and then ten.
-  for (const times of [1, 10]) {
-    await fresh();
-    await evaluate(
-      `watch(24); reports.length = 0; window.left = ${
-        String(times)
-      }; window.at = []; s.addEventListener('touchend', () => {
-      let n = 0
-      s.addEventListener('scroll', () => { n += 1; if (n < 4 || left === 0) return; left -= 1; at.push(s.scrollTop); grow(60) })
-    }, { once: true })`,
-    );
-    await swipe(200, 450, 0, -300, 2500);
-    await settled('the end of a fling');
-    const { at, end, left } = await evaluate<
-      { at: number[]; end: number; left: number }
-    >(`({ at, end: s.scrollTop, left })`);
-    same(left, 0, `${String(times)} corrections came during the fling`);
-    check(
-      end - at.at(-1)! - 60 > 5,
-      `the fling went on after ${String(times)}: ${String(at.at(-1))} to ${
-        String(end)
-      }`,
-    );
-    same(
-      await backwards(),
-      0,
-      `and no frame of it shows a jump, ${String(times)}`,
-    );
-    same(
-      await evaluate(`reports.filter((r) => r.atRest).length`),
-      1,
-      `it rests once, ${String(times)}`,
-    );
-  }
-
-  // During a smooth scroll.
-  await fresh();
-  await evaluate(`request(2, 0, 4000, true)`);
-  await waitFor(`s.scrollTop > 2300`, 'a smooth scroll on its way');
-  await evaluate(`grow(60)`);
-  await wait(50);
-  await settled('the end of a corrected smooth scroll');
-  same(
-    await evaluate(`s.scrollTop`),
-    4060,
-    'a smooth scroll goes on to the shifted target',
-  );
-
-  // Under a wheel, which Chrome scrolls smoothly.
-  await fresh();
-  await session.send('Input.dispatchMouseEvent', {
-    type: 'mouseWheel',
-    x: 200,
-    y: 200,
-    deltaX: 0,
-    deltaY: 400,
-  });
-  await waitFor(`s.scrollTop > 2050`, 'a wheel step on its way');
-  const mid = await evaluate<number>(
-    `(() => { const at = s.scrollTop; grow(60); return at })()`,
-  );
-  await wait(700);
-  const wheel = await evaluate<number>(`s.scrollTop`);
-  console.log(
-    `wheel: corrected at ${String(mid)}, ends at ${
-      String(wheel)
-    } (2460 with nothing lost)`,
-  );
-  check(wheel >= mid + 60, 'a wheel step keeps what it had scrolled');
-}
-
-async function movedTargets(): Promise<void> {
-  await evaluate(`start(${JSON.stringify(vertical)}, 60)`);
-  await evaluate(`request(1, 0, 2000, true)`);
-  await waitFor(
-    `s.scrollTop > 400`,
-    'a smooth scroll on its way to a target that moves',
-  );
-  await evaluate(`request(2, 0, 2600, true, false, 1)`);
-  await waitFor(
-    `last()?.top === 2600 && last().atRest`,
-    'the end at the moved target',
-  );
-  same((await last()).takenOver, 0, 'which no user moved');
-  // A target that moves every frame, with a snap the writes would fall under.
-  await evaluate(
-    `(s.style.scrollSnapType = 'y mandatory', s.scrollTop = 0, 0)`,
-  );
-  await waitFor(`last()?.top === 0 && last().atRest`, 'the start');
-  await evaluate(`reports.length = 0; request(3, 0, 4000, true)`);
-  await waitFor(
-    `s.scrollTop > 0`,
-    'a smooth scroll on its way to a target that moves every frame',
-  );
-  const way = await evaluate<number[]>(`new Promise((resolve) => {
-    const at = []
-    const frame = () => {
-      at.push(s.scrollTop)
-      if (at.length === 40) resolve(at)
-      else { request(3 + at.length, 0, 4000 + at.length * 10, true, false, 3); requestAnimationFrame(frame) }
-    }
-    requestAnimationFrame(frame)
-  })`);
-  check(
-    way.at(-1)! > 3000 && way.every((top, i) => i === 0 || top >= way[i - 1]!),
-    `it goes on at its speed: ${JSON.stringify(way.map(Math.round))}`,
-  );
-  await waitFor(
-    `last()?.top === ${String(4000 + 39 * 10)} && last().atRest`,
-    'the end at the last target',
-  );
-  same(
-    await evaluate(
-      `[s.style.scrollSnapType, reports.filter((r) => r.atRest).length]`,
-    ),
-    ['y mandatory', 1],
-    'at rest once, with its snap in force',
-  );
-  await evaluate(`(s.style.scrollSnapType = '', request(50, 0, 0, true))`);
-  await waitFor(`s.scrollTop < 4200`, 'a smooth scroll on its way back');
-  await evaluate(`request(51, 0, 10, true, false, 50)`);
-  await session.send('Input.dispatchMouseEvent', {
-    type: 'mouseWheel',
-    x: 200,
-    y: 200,
-    deltaX: 0,
-    deltaY: 40,
-  });
-  await waitFor(`last()?.takenOver === 51`, 'the report of a wheel');
-  await wait(400);
-  const wheeled = await evaluate<number>(`s.scrollTop`);
-  check(wheeled > 10, `the wheel ends the smooth scroll: ${String(wheeled)}`);
-  await evaluate(
-    `request(52, 0, 50, true, false, 50); request(53, 0, 60, false, false, 50)`,
-  );
-  await waitFor(
-    `last()?.serial === 53`,
-    'the report of requests that continue it',
-  );
-  same(await evaluate(`s.scrollTop`), wheeled, 'which are dropped');
-  await evaluate(`request(54, 0, 300)`);
-  same(await evaluate(`s.scrollTop`), 300, 'and one of its own is not');
 }
 
 async function stickyBoxes(): Promise<void> {
@@ -656,214 +364,511 @@ async function stickyBoxes(): Promise<void> {
 }
 
 async function circular(): Promise<void> {
-  const swiper = async (
-    snap: string,
-    items: number,
-    length = 400,
-  ): Promise<void> => {
-    await evaluate(
-      `window.cellCss = ${
-        JSON.stringify(`scroll-snap-align:start;${snap}`)
-      }; start('overflow-x:scroll;overflow-y:clip;scrollbar-width:none;scroll-snap-type:x mandatory', ${
-        String(items)
-      }, true, 400, 200, ${String(length)}); window.cellCss = undefined;
-      scrollers.circular(1, { horizontal: true, period: ${
-        String(items * length)
-      } }); scrollers.afterFlush()`,
+  await evaluate(
+    `start('overflow-x:scroll;overflow-y:clip;', 4, true, 400, 200, 400); scrollers.circular(1, { horizontal: true, period: 1600 }); scrollers.afterFlush()`,
+  );
+  const shown = (left: number): Promise<unknown> =>
+    evaluate(
+      `(write(${
+        String(left)
+      }, 0, true), [s.scrollLeft, ...[0, 200, 399].map((x) => document.elementFromPoint(x, 100).textContent)])`,
     );
-    await settled('a circular scroller');
-  };
-  await swiper('scroll-snap-stop:always', 4);
-  same(
-    await evaluate(`[last().left, shown()]`),
-    [0, '0'],
-    'a circular scroller starts at the engine\'s 0',
-  );
-  const seen: unknown[] = [];
-  for (let i = 0; i < 6; i += 1) {
-    await evaluate(`reports.length = 0`);
-    await drag([100, 100], [350, 100], 12);
-    await settled('a swipe back');
-    seen.push(await evaluate(`[last().left, shown()]`));
-  }
-  same(seen, [[1200, '3'], [800, '2'], [400, '1'], [0, '0'], [1200, '3'], [
-    800,
-    '2',
-  ]], 'six swipes back over four items');
-  same(
-    await evaluate(
-      `reports.every((r) => r.left >= 0 && r.left < 1600 && r.reachLeft === 0)`,
-    ),
-    true,
-    'offsets stay in the period',
-  );
-
-  // A request takes the shorter way, over the seam.
-  await evaluate(`request(1, 0, 0)`);
-  await settled('the first item');
-  await evaluate(
-    `window.way = []; s.addEventListener('scroll', () => way.push(shown())); request(2, 1200, 0, true)`,
-  );
-  await wait(100);
-  await settled('a smooth request over the seam');
-  same(await evaluate(`[last().left, shown(), [...new Set(way)].join()]`), [
-    1200,
-    '3',
-    '0,3',
-  ], 'a smooth request goes the shorter way');
-
-  // A fling over more than one period, with nothing to stop it at an item.
-  await swiper('scroll-snap-stop:normal', 3, 200);
-  await evaluate(
-    `window.blank = 0; window.span = [Infinity, -Infinity]; window.first = s.scrollLeft
-    const look = () => { const x = s.scrollLeft; span = [Math.min(span[0], x), Math.max(span[1], x)]
-      for (const at of [2, 200, 397]) if (document.elementFromPoint(at, 100) === s) blank += 1
-      if (looking) requestAnimationFrame(look) }
-    window.looking = true; reports.length = 0; requestAnimationFrame(look)`,
-  );
-  await swipe(390, 100, -380, 0, 12000);
-  await wait(100);
-  await settled('a fling over more than a period');
-  await evaluate(`looking = false`);
-  const fling = await evaluate<
-    {
-      far: number;
-      blank: number;
-      left: number;
-      at: string;
-      raw: number;
-      first: number;
-    }
-  >(
-    `({ far: span[1] - first, blank, left: last().left, at: document.elementFromPoint(100, 100)?.textContent ?? '', raw: s.scrollLeft, first })`,
-  );
-  check(
-    fling.far > 600,
-    `it went over more than one period: ${String(fling.far)} of 600 px`,
-  );
-  same(fling.blank, 0, 'with an item on every sampled frame');
-  same(
-    [fling.left % 200, String(fling.left / 200)],
-    [0, fling.at],
-    'it rests on an item, the one the engine is told of',
-  );
-  console.log(
-    `circular: one fling went ${
-      String(Math.round(fling.far))
-    } px over a period of 600 px`,
-  );
-  check(
-    near(fling.raw, fling.first + fling.left),
-    `and is back in the first copy: ${JSON.stringify(fling)}`,
-  );
-
+  same(await shown(0), [0, '0', '0', '0'], 'the first item');
+  same(await shown(1300), [1300, '3', '3', '0'], 'the first after the last');
+  same(await shown(1599.7), [1600, '0', '0', '0'], 'to the end of the period');
+  same(await shown(0.2), [1, '0', '0', '1'], 'and on at its start');
+  same(await shown(1599.7), [1599, '3', '0', '0'], 'and back over the seam');
   await evaluate(`scrollers.circular(1, undefined); scrollers.afterFlush()`);
   same(
     await evaluate(
-      `[s.scrollLeft, s.scrollWidth, cells.every((c) => c.style.marginLeft === '')]`,
+      `[s.scrollWidth, s.children.length, cells.every((c) => c.style.marginLeft === '')]`,
     ),
-    [Math.min(fling.left, 200), 600, true],
+    [1600, 4, true],
     'circular no longer',
   );
 }
 
-async function foldOrder(): Promise<void> {
-  // A 200 px header over a 50 px toolbar: the range is 150.
-  await evaluate(
-    `start('overflow-y:scroll;overflow-x:clip;overscroll-behavior:contain;', 0);
-    box(s, 0, 0, 400, 200); window.slot = box(s, 0, 150, 400, 500, 'overflow:clip;'); window.inner = box(slot, 0, 0, 400, 500, ${
-      JSON.stringify(vertical)
-    }); box(inner, 0, 0, 400, 3000);
-    window.fold = new FoldOrder(s, slot); scrollers.track(2, inner, origin); scrollers.afterFlush()`,
-  );
-  const at = (): Promise<[number, number]> =>
-    evaluate(`[Math.round(s.scrollTop), Math.round(inner.scrollTop)]`);
-  const rest = (): Promise<void> => wait(700);
+async function wheels(): Promise<void> {
+  await open('column', 'column');
+  await forget();
+  same(await wheel(0, 100), true, 'a wheel over a column is prevented');
+  same(await rest('column'), [0, 100], 'and the engine scrolls by it');
+  same(await evaluate(`scrollY`), 0, 'the page around does not');
+  check((await heard()).includes('scroll column'), 'the card hears of it');
+  same(await wheel(0, 9000), true, 'a wheel to the end');
+  same(await wheel(0, 100), true, 'one at the end is prevented too');
   same(
-    await evaluate(`s.scrollHeight - s.clientHeight`),
-    150,
-    'the fold range',
+    [await rest('column'), await evaluate(`scrollY`)],
+    [[0, 1700], 0],
+    'and moves nothing',
   );
-  await drag([200, 480], [200, 180], 30);
-  await rest();
-  const [folded, content] = await at();
-  // The last step goes on by four times itself, web-core's own release.
+  await evaluate(
+    `void target('column').dispatchEvent(new WheelEvent('wheel', { deltaY: -2, deltaMode: 1, bubbles: true, composed: true, cancelable: true }))`,
+  );
+  await drawn();
+  same(await rest('column'), [0, 1668], 'a wheel in lines');
+  await session.send('Input.dispatchMouseEvent', {
+    type: 'mouseWheel',
+    ...MIDDLE,
+    deltaX: 0,
+    deltaY: -100,
+    modifiers: 2,
+  });
+  await drawn();
+  same(
+    await evaluate(`wheels.at(-1)`),
+    false,
+    'the browser has one with control',
+  );
+
+  await open('alone', 'pager');
+  same(
+    await wheel(0, 60),
+    false,
+    'the page has a vertical wheel over a pager alone',
+  );
+  same(await rest('pager'), [0, 0], 'which moves nothing in the card');
+  await waitFor(`scrollY > 0`, 'the page to scroll by it');
+  await wait(300);
+  await evaluate(`scrollTo({ top: 0, behavior: 'instant' })`);
+  same(await wheel(200, 0), true, 'the pager has a horizontal one');
+  same(await rest('pager'), [300, 0], 'which ends on a page');
+}
+
+async function touches(): Promise<void> {
+  await open('column', 'column');
+  await forget();
+  await drag(MIDDLE, 0, -108);
+  same(await rest('column'), [0, 100], 'a drag scrolls, less the slop');
+  await drawn();
+  same(await presses(), [], 'and makes no tap');
+  await touch('touchStart', [MIDDLE]);
+  await touch('touchEnd', []);
+  await wait(200);
+  same(
+    [...new Set((await presses()).map((name) => name.split(' ')[0]))],
+    ['tap'],
+    'a short press makes one',
+  );
+
+  await evaluate(`watch('column')`);
+  await swipe(200, 300, 0, -120, 1500);
+  const lifted = (await at('column'))[1];
+  await wait(120);
+  await forget();
+  await touch('touchStart', [MIDDLE]);
+  await drawn();
+  const [, held] = await at('column');
+  check(held > lifted, `a fling goes on: ${String([lifted, held])}`);
+  check(held < 1700, 'and is stopped before the end');
+  await wait(600);
+  same(await at('column'), [0, held], 'a finger stops it');
+  await touch('touchEnd', []);
+  await wait(200);
+  same(await presses(), [], 'and makes no tap and no longpress');
+  const frames = await evaluate<number[]>(`frames`);
   check(
-    folded === 150 && content > 120 && content < 260,
-    `one drag folds the header and scrolls the content: ${
-      JSON.stringify([folded, content])
+    frames.every((top, i) => i === 0 || top >= frames[i - 1]! - 1),
+    `no frame of it goes back, but to the nearest pixel at rest: ${
+      JSON.stringify(frames)
     }`,
   );
-  await drag([200, 180], [200, 480], 30);
-  await rest();
-  const back = await at();
+  await touch('touchStart', [MIDDLE]);
+  await wait(700);
+  await touch('touchEnd', []);
+  await wait(200);
   check(
-    back[0] < 150 && back[1] === 0,
-    `and back, the content first: ${JSON.stringify(back)}`,
+    (await presses()).some((name) => name.startsWith('longpress')),
+    'the next press makes a longpress again',
   );
-  await evaluate(`inner.scrollTop = 400; s.scrollTop = 150`);
-  await drag([200, 200], [200, 320], 10);
-  await rest();
-  const kept = await at();
+
+  // The row under the finger goes.
+  await wheel(0, 100 - held);
+  await rest('column');
+  await touch('touchStart', [{ x: 200, y: 340 }]);
+  await touch('touchMove', [{ x: 200, y: 300 }]);
+  await drawn();
+  const [, before] = await at('column');
+  await inEngine(
+    `(__RemoveElement(elements.column, elements.column7), __FlushElementTree(), 0)`,
+  );
+  await drawn();
+  await touch('touchMove', [{ x: 200, y: 260 }]);
+  await wait(250);
+  await touch('touchEnd', []);
+  const [, after] = await rest('column');
   check(
-    kept[0] === 150 && kept[1] < 300,
-    `the header stays folded while the content scrolls back: ${
-      JSON.stringify(kept)
-    }`,
+    Math.abs(after - before - 40) <= 1,
+    `a drag goes on when its row went: ${String(after - before)}`,
   );
-  await evaluate(`inner.scrollTop = 0; s.scrollTop = 0`);
-  const wheel = (deltaY: number): Promise<unknown> =>
-    session.send('Input.dispatchMouseEvent', {
-      type: 'mouseWheel',
-      x: 200,
-      y: 400,
-      deltaX: 0,
-      deltaY,
+}
+
+async function browserMoves(): Promise<void> {
+  await open('column', 'column');
+  await forget();
+  await evaluate(`void (scrollerOf('column').scrollTop = 333)`);
+  await wait(700);
+  check(
+    (await heard()).includes('scroll column'),
+    'the card hears of a scroll by the page',
+  );
+  await wheel(0, 100);
+  same(await rest('column'), [0, 433], 'and the engine goes on from there');
+
+  await mouse('mouseMoved', MIDDLE);
+  await mouse('mousePressed', MIDDLE);
+  await mouse('mouseReleased', MIDDLE);
+  await evaluate(`watch('column')`);
+  for (const type of ['rawKeyDown', 'keyUp']) {
+    await session.send('Input.dispatchKeyEvent', {
+      type,
+      key: 'PageDown',
+      code: 'PageDown',
+      windowsVirtualKeyCode: 34,
     });
+  }
+  await waitFor(`at('column')[1] > 433`, 'a scroll by the keyboard');
+  const [, end] = await rest('column');
+  const frames = await evaluate<number[]>(`frames`);
+  check(
+    end > 600 && frames.every((top, i) => i === 0 || top >= frames[i - 1]!),
+    `a key scrolls on without a write against it: ${JSON.stringify(frames)}`,
+  );
+  await wait(700);
+  await wheel(0, 50);
+  same(await rest('column'), [0, end + 50], 'the engine has where it ended');
+}
+
+async function mouseDrags(): Promise<void> {
+  const pull = async (): Promise<void> => {
+    await mouse('mouseMoved', MIDDLE);
+    await mouse('mousePressed', MIDDLE);
+    for (const y of [180, 140, 100, 20]) {
+      await mouse('mouseMoved', { x: 200, y }, true);
+      await wait(16);
+    }
+    await wait(250);
+    await mouse('mouseReleased', { x: 200, y: 20 });
+  };
+  const view = `document.getElementById('view')`;
+  await open('column', 'column');
+  await pull();
+  same(await rest('column'), [0, 0], 'a mouse does not drag by default');
+  await evaluate(`void (${view}.mouseDragScroll = true)`);
+  same(
+    await evaluate(`${view}.getAttribute('mouse-drag-scroll')`),
+    '',
+    'the property is an attribute too',
+  );
+  await forget();
+  await pull();
+  const [, dragged] = await rest('column');
+  check(
+    dragged > 160 && dragged <= 180,
+    `with the option it does, past the edge of the view too: ${
+      String(dragged)
+    }`,
+  );
+  same(await presses(), [], 'and makes no tap');
+  await mouse('mouseMoved', { x: 200, y: 120 });
+  await drawn();
+  same(
+    await rest('column'),
+    [0, dragged],
+    'a released button drags no longer',
+  );
+  await evaluate(`${view}.removeAttribute('mouse-drag-scroll')`);
+  await pull();
+  same(await rest('column'), [0, dragged], 'nor does one without the option');
+}
+
+async function nested(): Promise<void> {
+  const claims = (ids: string[]): Promise<unknown> =>
+    evaluate(
+      `${
+        JSON.stringify(ids)
+      }.map((id) => [scrollerOf(id).getAttribute('l-scrolls'), getComputedStyle(scrollerOf(id).lastElementChild).touchAction])`,
+    );
+  await open('pager', 'pager');
+  same(
+    await claims(['pager', 'inner0', 'inner1']),
+    [['x', 'pan-y pinch-zoom'], ['xy', 'pinch-zoom'], [
+      'x',
+      'pan-y pinch-zoom',
+    ]],
+    'the axes of a column in a pager, and of one whose content fits',
+  );
+  await drag(MIDDLE, -40, -100);
+  same(await rest('pager'), [0, 0], 'a drag along the column keeps the pager');
+  const [, inner] = await rest('inner0');
+  check(inner > 80, `and scrolls the column: ${String(inner)}`);
+  await drag(MIDDLE, -180, -40);
+  same(
+    [await rest('pager'), await rest('inner0')],
+    [[300, 0], [0, inner]],
+    'a drag along the pager ends on a page and keeps the column',
+  );
+  await swipe(100, 200, 100, 0, 1500);
+  same(await rest('pager'), [0, 0], 'a fling ends on a page too');
+
+  await open('across', 'inner');
+  same(
+    await claims(['outer', 'inner']),
+    [['y', 'pan-x pinch-zoom'], ['xy', 'pinch-zoom']],
+    'the axes of a row in a column',
+  );
+  await wheel(0, 100, { x: 200, y: 75 });
+  same(
+    [await rest('outer'), await rest('inner')],
+    [[0, 100], [0, 0]],
+    'the column has a vertical wheel over the row',
+  );
+
+  await open('fold', 'inner');
   const steps: unknown[] = [];
-  for (const deltaY of [100, 100, 100, -100, -100]) {
-    await wheel(deltaY);
-    await wait(80);
-    steps.push(await at());
+  const both = async (): Promise<number[]> => [
+    (await rest('fold'))[1],
+    (await rest('inner'))[1],
+  ];
+  for (const by of [100, 100, 100, -150, -100]) {
+    await wheel(0, by);
+    steps.push(await both());
   }
   same(
     steps,
-    [[100, 0], [150, 0], [150, 100], [150, 0], [50, 0]],
-    'the wheel folds in the same order',
+    [[100, 0], [200, 0], [200, 100], [150, 0], [50, 0]],
+    'a wheel folds the header first and scrolls the content back first',
+  );
+  await wheel(0, -100);
+  await drag({ x: 200, y: 330 }, 0, -258);
+  same(await both(), [200, 50], 'a drag folds in the same order');
+  await drag(MIDDLE, 0, 108);
+  same(await both(), [150, 0], 'and back');
+}
+
+async function controls(): Promise<void> {
+  await open('controls', 'outer');
+  await drag({ x: 200, y: 75 }, 0, -28);
+  same(await rest('outer'), [0, 20], 'a finger on an input scrolls');
+  await wheel(0, -100);
+  const area =
+    `[...target('area').querySelectorAll('*')].find((e) => e.localName === 'textarea')`;
+  await evaluate(
+    `(() => { const area = ${area}; area.value = 'line\\n'.repeat(40); area.scrollTop = 0 })()`,
   );
   same(
-    await evaluate(`[1, 2].every((id) => reports.some((r) => r.id === id))`),
-    true,
-    'both scrollers are reported',
+    await wheel(0, 40, { x: 200, y: 125 }),
+    false,
+    'a text area with more to show has the wheel over it',
   );
-  await evaluate(`fold.dispose(); s.scrollTop = 0`);
-  await wheel(100);
-  await wait(500);
-  same(await at(), [0, 100], 'without it Chrome scrolls the content first');
+  await wait(300);
+  same(
+    [await evaluate(`${area}.scrollTop`), await rest('outer')],
+    [40, [0, 0]],
+    'which scrolls it, and not the column',
+  );
+}
+
+async function frames(): Promise<void> {
+  await open('frames', 'outer');
+  const inside = (id: string): string =>
+    `[target('${id}'), ...target('${id}').querySelectorAll('*')].find((e) => e.shadowRoot)?.shadowRoot`;
+  const top = `target('column', ${inside('scrolls')}).scrollTop`;
+  await waitFor(
+    `!!target('column', ${inside('scrolls')} ?? document) && !!target('box', ${
+      inside('still')
+    } ?? document)`,
+    'the cards of the frames',
+  );
+  await drawn();
+  const over = { x: 200, y: 75 };
+  same(await wheel(0, 60, over), true, 'a wheel over a frame that scrolls');
+  same(
+    [await evaluate(top), await rest('outer')],
+    [60, [0, 0]],
+    'scrolls the frame alone',
+  );
+  await wheel(0, 100, over);
+  await wheel(0, 100, over);
+  same(
+    [await evaluate(top), await rest('outer')],
+    [100, [0, 0]],
+    'also at its end',
+  );
+  await forget();
+  await drag(over, 0, 48);
+  same(
+    [await evaluate(top), await rest('outer'), await presses()],
+    [60, [0, 0], []],
+    'and so does a drag, which taps in no view',
+  );
+  same(
+    await wheel(0, 40, { x: 200, y: 125 }),
+    true,
+    'a wheel over a frame with nothing to scroll',
+  );
+  same(await rest('outer'), [0, 40], 'scrolls the outer card');
+  await drag({ x: 200, y: 85 }, 0, 28);
+  same(await rest('outer'), [0, 20], 'and so does a drag');
+  await evaluate(
+    `void (document.getElementById('view').mouseDragScroll = true)`,
+  );
+  same(
+    await evaluate(`(${inside('scrolls')}).host.mouseDragScroll`),
+    true,
+    'a frame has the option of the view around it',
+  );
+}
+
+/** The three items of a circular swiper, each 300 px: a period of 900. */
+const PERIOD = 900;
+interface SwiperFrame {
+  offset: number;
+  /** The left edge of each item, from that of the view. */
+  items: number[];
+}
+
+/** The steps of the watched frames, each the shorter way over the seam. */
+function stepsOf(watched: SwiperFrame[]): number[] {
+  return watched.slice(1).map(({ offset }, i) => {
+    const step = offset - watched[i]!.offset;
+    return step - Math.round(step / PERIOD) * PERIOD;
+  });
+}
+
+/** The seam of a circular container; `whole` where the browser keeps whole offsets. */
+async function seam(whole: boolean): Promise<void> {
+  const how = whole ? 'in whole pixels' : 'with fractions';
+  await open('swiper', 'swiper');
+  const shown = (): Promise<unknown> =>
+    evaluate(
+      `['item0', 'item1', 'item2'].filter((id) => Math.abs(target(id).getBoundingClientRect().left - 50) < 1)`,
+    );
+  const watched = async (
+    move: () => Promise<unknown>,
+  ): Promise<SwiperFrame[]> => {
+    await evaluate(
+      `void everyFrame(() => ({ offset: at('swiper')[0], items: ['item0', 'item1', 'item2'].map((id) => target(id).getBoundingClientRect().left - 50) }))`,
+    );
+    await move();
+    await rest('swiper');
+    return evaluate<SwiperFrame[]>(`frames`);
+  };
+  same(await shown(), ['item0'], `a circular swiper starts, ${how}`);
+  const runs: [string, () => Promise<unknown>, 1 | -1, flung: boolean][] = [
+    ['a drag back', () => drag({ x: 100, y: 200 }, 160, 0), -1, false],
+    ['a drag on', () => drag({ x: 300, y: 200 }, -160, 0), 1, false],
+    ['a fling back', () => swipe(150, 200, 120, 0, 1500), -1, true],
+    ['a fling on', () => swipe(270, 200, -120, 0, 1500), 1, true],
+  ];
+  let first = 0;
+  for (const [name, move, way, flung] of runs) {
+    const run = await watched(move);
+    const steps = stepsOf(run);
+    const label = `${name}, ${how}`;
+    check(
+      run.some(({ offset }, i) =>
+        i > 0 && Math.abs(offset - run[i - 1]!.offset) > PERIOD / 2
+      ),
+      `${label}, passes the seam`,
+    );
+    const total = steps.reduce((sum, step) => sum + step, 0) * way;
+    const items = Math.round(total / 300);
+    check(
+      Math.abs(total - items * 300) < 1 && (flung ? items >= 1 : items === 1),
+      `${label}, goes on by whole items, one after a drag: ${String(total)}`,
+    );
+    first = (first + way * items + 3 * PERIOD) % 3;
+    same(await shown(), [`item${String(first)}`], `${label}, ends on its item`);
+    check(
+      steps.every((step) => step * way >= 0),
+      `${label}, no frame goes against it: ${JSON.stringify(steps)}`,
+    );
+    const off = Math.max(
+      ...run.slice(1).flatMap(({ items }, i) =>
+        items.map((left, item) => {
+          const before = run[i]!.items[item]!;
+          const seen = Math.abs(left) < 300 && Math.abs(before) < 300;
+          return seen ? Math.abs(left - before + steps[i]!) : 0;
+        })
+      ),
+    );
+    check(
+      off < 0.01,
+      `${label}, a shown item moves by the step of its frame: ${String(off)}`,
+    );
+    check(
+      run.every(({ items }) => {
+        const [first, second] = items.filter((left) => Math.abs(left) < 300)
+          .sort((a, b) => a - b);
+        return first !== undefined && first <= 0
+          && (first === 0 || (second !== undefined && second <= first + 300));
+      }),
+      `${label}, no frame has a gap`,
+    );
+    if (whole) {
+      check(
+        run.every(({ offset }) => Number.isInteger(offset)),
+        `${label}, every offset is whole`,
+      );
+    }
+  }
+  await drag({ x: 100, y: 200 }, 100, 0);
+  await rest('swiper');
+  same(
+    await shown(),
+    [`item${String(first)}`],
+    `a short drag back returns, ${how}`,
+  );
+}
+
+async function fractions(): Promise<void> {
+  await evaluate(`start(${JSON.stringify(vertical)}, 60)`);
+  same(
+    await evaluate(`(write(0, 10.5, true), s.scrollTop)`),
+    10.5,
+    'a browser with fractions gets them',
+  );
+  await drawn();
+  same(await evaluate(`reports`), [], 'and reports no move');
+  await seam(false);
+  same(await evaluate(`errors`), [], 'no card reports an error');
 }
 
 async function run(): Promise<void> {
-  await requests();
-  await movedTargets();
-  await reporting();
-  await autoScroll();
-  await anchoring();
+  await offsets();
   await stickyBoxes();
   await circular();
-  await foldOrder();
-  await evaluate(`scrollers.dispose()`);
+  await wheels();
+  await touches();
+  await browserMoves();
+  await mouseDrags();
+  await nested();
+  await controls();
+  await frames();
+  await seam(true);
+  same(await evaluate(`errors`), [], 'no card reports an error');
 }
 
-await runCheckPage({
-  name: 'scroll check',
-  needs: ['scroll/scrollers.js'],
+const shared = {
+  needs: ['scroll/scrollers.js', 'client/index.js'],
   html: page,
+  serve: ({ pathname }: URL): Served | undefined => {
+    const bundle = cards.get(pathname);
+    return bundle && { text: bundle, type: 'application/octet-stream' };
+  },
   metrics: { width: 400, height: 600 },
-  prepare: async () => {
+  prepare: async (): Promise<void> => {
     await session.send('Emulation.setTouchEmulationEnabled', {
       enabled: true,
       maxTouchPoints: 1,
     });
   },
-  run,
+};
+await runCheckPage({ ...shared, name: 'scroll check, whole offsets', run });
+await runCheckPage({
+  ...shared,
+  name: 'scroll check',
+  flags: ['--force-device-scale-factor=2'],
+  run: fractions,
 });

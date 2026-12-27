@@ -193,6 +193,7 @@ function beginRouted(message: EventMessage, timestamp: number): boolean {
         facts.pageX,
         facts.pageY,
         message.afterLongPress === true,
+        message.afterScroll === true,
         timestamp,
       );
     case 'pointer':

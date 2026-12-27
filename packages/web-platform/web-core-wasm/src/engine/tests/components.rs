@@ -195,7 +195,8 @@ fn a_fixed_box_below_an_entry_is_placed_against_the_view() {
   }
 }
 
-fn scrolls(page: &Page) -> Vec<(NodeId, &'static str, Vector2D<f32>)> {
+fn scrolls(page: &mut Page) -> Vec<(NodeId, &'static str, Vector2D<f32>)> {
+  page.flush();
   let events = page.engine.components().events.take();
   events
     .into_iter()
@@ -217,28 +218,32 @@ fn an_adopted_offset_queues_what_the_card_hears() {
   page.el(view, "view", "height: 500px; flex-shrink: 0");
   page.flush();
   let id = wire(&page, view);
-  assert!(page.engine.adopt_scroll_offset(id, 0.0, 10.0, false));
-  assert_eq!(scrolls(&page), [], "nobody listens");
+  assert!(page.adopt_scroll_offset(id, 0.0, 10.0, false));
+  assert_eq!(scrolls(&mut page), [], "nobody listens");
   listen(&mut page, view, SCROLL_EVENT);
   listen(&mut page, view, SCROLL_END_EVENT);
-  page.engine.adopt_scroll_offset(id, 0.0, 30.0, false);
+  page.adopt_scroll_offset(id, 0.0, 30.0, false);
   assert_eq!(
-    scrolls(&page),
+    scrolls(&mut page),
     [(view, SCROLL_EVENT, Vector2D::new(0.0, 20.0))]
   );
-  page.engine.adopt_scroll_offset(id, 0.0, 30.0, true);
-  assert_eq!(scrolls(&page), [(view, SCROLL_END_EVENT, Vector2D::zero())]);
-  page.engine.adopt_scroll_offset(id, 0.0, 30.0, true);
-  assert_eq!(scrolls(&page), []);
-  page.engine.adopt_scroll_offset(id, 0.0, 9000.0, false);
+  page.adopt_scroll_offset(id, 0.0, 30.0, true);
+  assert_eq!(
+    scrolls(&mut page),
+    [(view, SCROLL_END_EVENT, Vector2D::zero())]
+  );
+  page.adopt_scroll_offset(id, 0.0, 30.0, true);
+  assert_eq!(scrolls(&mut page), []);
+  page.adopt_scroll_offset(id, 0.0, 9000.0, false);
+  page.flush();
   assert_eq!(
     page.engine.document().scroll_offset(view),
     Vector2D::new(0.0, 440.0)
   );
-  page.engine.adopt_scroll_offset(id, 0.0, -50.0, false);
+  page.adopt_scroll_offset(id, 0.0, -50.0, false);
   assert_eq!(page.engine.document().scroll_offset(view), Vector2D::zero());
   let root = page.model.root.expect("a root");
-  assert!(!page.engine.adopt_scroll_offset(root, 0.0, 10.0, false));
+  assert!(!page.adopt_scroll_offset(root, 0.0, 10.0, false));
 }
 
 #[test]

@@ -522,7 +522,7 @@ fn an_adopted_scroll_offset_is_stored_and_sends_nothing() {
     .engine
     .wire_id(scroller)
     .expect("the scroller has a number");
-  assert!(page.engine.adopt_scroll_offset(wire, 0.0, 25.0, false));
+  assert!(page.adopt_scroll_offset(wire, 0.0, 25.0, false));
   assert_eq!(
     page.engine.document().scroll_offset(scroller),
     web_core_engine::link::Vector2D::new(0.0, 25.0)
@@ -530,7 +530,7 @@ fn an_adopted_scroll_offset_is_stored_and_sends_nothing() {
   page.expect("none");
   let row = page.engine.wire_id(rows[0]).expect("a row has a number");
   assert!(
-    !page.engine.adopt_scroll_offset(row, 0.0, 5.0, false),
+    !page.adopt_scroll_offset(row, 0.0, 5.0, false),
     "a box that is not a scroll container adopts no offset"
   );
   page

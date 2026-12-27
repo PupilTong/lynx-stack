@@ -57,6 +57,7 @@ export interface LynxViewInstanceInit {
   transformVH: boolean;
   transformREM: boolean;
   transformSP: boolean;
+  mouseDragScroll: boolean;
   browserConfig: BrowserConfig | undefined;
   isProfiling: boolean;
   /** The sheet of `injectStyleRules` the element adopted on the shadow root for this render. */
@@ -73,6 +74,8 @@ export interface LynxViewInstance {
   sendGlobalEvent(eventName: string, params: Cloneable[]): void;
   sendDevtoolEvent(type: string, data: string): void;
   sendNativeModuleEvent(moduleName: string, data: unknown): void;
+  /** Whether a drag of the mouse scrolls as a finger's does. */
+  setMouseDragScroll(scrolls: boolean): void;
   updateI18nResources(
     data: InitI18nResources,
     options: I18nResourceTranslationOptions,

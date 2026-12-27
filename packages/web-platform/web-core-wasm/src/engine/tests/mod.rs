@@ -157,9 +157,13 @@ impl Page {
 
   pub(super) fn flush(&mut self) -> Option<String> {
     let buffer = self.engine.flush()?;
-    self.model.apply(&buffer);
+    Some(self.read(&buffer))
+  }
+
+  pub(super) fn read(&mut self, buffer: &[u8]) -> String {
+    self.model.apply(buffer);
     self.model.assert_matches(&self.engine);
-    Some(dump(&buffer))
+    dump(buffer)
   }
 
   pub(super) fn expect(&mut self, expected: &str) {

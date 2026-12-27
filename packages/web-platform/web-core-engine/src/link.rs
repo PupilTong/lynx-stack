@@ -84,8 +84,8 @@ pub mod layout {
 
 pub mod scroll {
   pub use crate::scroll::{
-    PointerAnswer, ScrollBehavior, ScrollBox, ScrollIntoViewContainer, ScrollIntoViewOptions,
-    ScrollLogicalPosition, SnapAxis, SnapPoint, WheelAnswer, WheelUnit,
+    PointerAnswer, ScrollAxes, ScrollBehavior, ScrollBox, ScrollIntoViewContainer,
+    ScrollIntoViewOptions, ScrollLogicalPosition, SnapAxis, SnapPoint, WheelAnswer, WheelUnit,
   };
 }
 

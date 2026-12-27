@@ -130,7 +130,7 @@ fn a_nested_scroller_keeps_its_offset() {
   tree.page.el(scroller, "view", "height: 90px; flex: none");
   tree.page.flush();
   let wire = tree.page.engine.wire_id(scroller).expect("numbered");
-  assert!(tree.page.engine.adopt_scroll_offset(wire, 0.0, 30.0, false));
+  assert!(tree.page.adopt_scroll_offset(wire, 0.0, 30.0, false));
   tree.page.flush();
   tree.skip(true);
   tree.skip(false);
