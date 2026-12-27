@@ -54,6 +54,8 @@ const RULINGS = {
     'an x-viewpager-ng turns to the page its select-index names whenever the attribute changes, as native Lynx on Android does, where web-elements reads it once, when the element is connected; this runtime\'s is kept ("x-viewpager-ng"; owner, 2026-12-23)',
   pixels:
     'pixel-level alignment with web-core is not required, behaviour alignment is enough ("不需要像素级对齐，做到行为对齐就行了", owner, 2026-12-22)',
+  scrolling:
+    'the engine takes over the gestures, the inertia and the snapping of every scroll, and behaviour is to match, not pixels ("Scrolling"; owner, 2026-12-28)',
   looseLine:
     'a text the browser sets by itself (`docs/ui-ops.md`, "The loose form") may have its lines one pixel from web-core\'s, because Chrome puts the baseline of a line on a whole pixel where the engine keeps the fraction ("偏移接受", owner, 2026-12-25)',
   looseSelection:
@@ -384,7 +386,19 @@ export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
     image: 'x-swiper/mode-carry-inter-state/index.png',
     ruling: 'carry',
     judged:
-      'A held drag, 235px along the 393px swiper. The first item ends at x=114 and the second starts at x=184, the scales 0.78 and 0.87 that linear timing gives there; in web-core they are at 91 and 164, the 0.66 and 0.97 of ease. The colours and the order are equal. The engine\'s own rendering is of a drag held 7px further, and its items are at the places linear timing gives for that.',
+      'A held drag of 250px along the 393px swiper, of which the engine takes its 8px of slop off, so 242px. The items have the scales that linear timing gives there, where web-core has those of ease at 235px. The colours and the order are equal.',
+  },
+  {
+    image: 'x-refresh-view/demo/pull-down/index.png',
+    ruling: 'scrolling',
+    judged:
+      'A held drag of 100px. The engine takes 8px of slop off the drag, Chrome 15px, so the header and everything below it are 7px lower. Nothing else differs.',
+  },
+  {
+    image: 'x-refresh-view/demo/pull-up/index.png',
+    ruling: 'scrolling',
+    judged:
+      'A held drag of 200px. By the slop of pull-down everything is 7px higher, and by the ruling looseLine each of the two "item-" lines is 1px higher still. Nothing else differs.',
   },
   {
     image: 'x-swiper/circular/coverflow/index.png',
@@ -437,13 +451,13 @@ export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
     judged:
       'The highlight of the selection ends at the last character of each of the three wrapped lines, where web-core\'s is 4px wider: three strips of 4px by 21px, 252 pixels. The rest is the same, and so are the selection and the selected text.',
   },
-  ...['pull-down-loaded', 'pull-up', 'pull-up-loaded'].map((
+  ...['pull-down-loaded', 'pull-up-loaded'].map((
     state,
   ): AcceptedDifference => ({
     image: `x-refresh-view/demo/${state}/index.png`,
     ruling: 'looseLine',
     judged:
-      'Each "item-" line, two of them in pull-down-loaded and in pull-up and four in pull-up-loaded, is exactly 1px higher than web-core\'s. The rest is the same.',
+      'Each "item-" line, two of them in pull-down-loaded and four in pull-up-loaded, is exactly 1px higher than web-core\'s. The rest is the same.',
   })),
   ...['false', 'default'].flatMap((setting) =>
     ['initial', 'updated'].map((state): AcceptedDifference => ({

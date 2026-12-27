@@ -5061,7 +5061,9 @@ test.describe('reactlynx3 tests', () => {
               xDistance: -200,
               yDistance: 0,
             });
-            await wait(1000);
+            // web-core-wasm-e2e: the engine's own inertia takes this swipe two
+            // items on, and is at rest after more than 3 s.
+            await wait(isWebCoreWasm(test.info()) ? 5000 : 1000);
           }
           // we may miss the first one
           expect(autoplay[2]).toBe(true);

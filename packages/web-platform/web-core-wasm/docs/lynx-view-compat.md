@@ -844,7 +844,10 @@ page has only what the engine draws, so the card is read from the engine
   and writes its offsets to real scroll containers of the browser
   (`docs/ui-ops.md`, "Scrolling"). In web-core the browser scrolls. So:
   - the way of a fling, of a snap and of a smooth scroll is the engine's, the
-    same in every browser, and not the platform's;
+    same in every browser, and not the platform's. A fling can go further, and
+    longer, than that browser's, so a swiper can pass an item it would stop at;
+  - a drag begins after 8 CSS px, which are taken off it. The Chrome of
+    the e2e suite takes 15 off, so what a held finger drags is 7px further here;
   - nothing is stretched or bounces past the end of a range, on a platform whose
     browser does that too;
   - a drag of a finger in nested containers of different axes stays on the axis
