@@ -7,6 +7,7 @@
 
 #![allow(dead_code)]
 
+use crate::layout_engine::text::paragraph::{LineItem, ParagraphLines};
 use euclid::{Scale, Size2D};
 use stylo::color::AbsoluteColor;
 use stylo::context::QuirksMode;
@@ -24,7 +25,6 @@ use stylo::values::computed::font::GenericFontFamily;
 use stylo::values::computed::{CSSPixelLength, Length};
 use stylo::values::specified::font::{FONT_MEDIUM_PX, QueryFontMetricsFlags};
 use stylo_traits::{CSSPixel, DevicePixel};
-use web_core_layout::text::paragraph::{LineItem, ParagraphLines};
 
 use crate::style::device::{Device, standards_device};
 use crate::style::engine::StylesheetOrigin;

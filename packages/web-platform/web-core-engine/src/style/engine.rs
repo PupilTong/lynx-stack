@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc as StdArc, LazyLock};
 
+use crate::layout_engine::text::FontFaceDescriptor;
 use cssparser::Parser;
 use rustc_hash::FxHashSet;
 use stylo::author_styles::AuthorStyles;
@@ -37,7 +38,6 @@ use stylo::values::specified::easing::TimingFunction;
 use stylo::values::{KeyframesName, SourceLocation};
 use stylo_atoms::Atom;
 use stylo_traits::ParsingMode;
-use web_core_layout::text::FontFaceDescriptor;
 
 use crate::layout_output::EngineOutput;
 use crate::style::font_face::{FontFaceSource, FontFaces, declaration};

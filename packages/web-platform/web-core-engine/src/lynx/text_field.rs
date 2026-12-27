@@ -997,7 +997,7 @@ mod tests {
   use super::super::{ComponentDetail, ComponentEvent, ComponentEvents, LynxDocument, PageConfig};
   use super::{INPUT_TAGS, SELECTION_CHANGE, TEXTAREA_TAGS, editor, placeholder_block};
 
-  const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
   fn make(tag: &str, attributes: &[(&str, &str)]) -> (LynxDocument, ComponentEvents, NodeId) {
     let (mut document, events) = with_component_events(PageConfig::default());

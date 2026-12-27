@@ -10,7 +10,7 @@
 //! css-position-3 lays such a box out with its containing block, after that
 //! block's in-flow content and in tree order with its other out-of-flow
 //! boxes; css-anchor-position-1 §2.3's acceptable anchors are exactly what
-//! that order has placed before a box. So `web-core-layout` lays them out in the
+//! that order has placed before a box. So `layout_engine` lays them out in the
 //! containing block's own absolute pass, from the boxes this module lists.
 //!
 //! Reads re-derive each listed box's containing block and skip any box that
@@ -24,11 +24,11 @@
 //! container, a grid line under a grid container) fall back to the
 //! whole-tree pass instead.
 
+use crate::layout_engine::geometry::Point;
+use crate::layout_engine::style::{CoreStyle, PositionProperty};
+use crate::layout_engine::tree::{HoistedChild, Layout, LayoutTree};
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
-use web_core_layout::geometry::Point;
-use web_core_layout::style::{CoreStyle, PositionProperty};
-use web_core_layout::tree::{HoistedChild, Layout, LayoutTree};
 
 use super::anchors::{connected_chain, containing_block_generator, precedes};
 use super::style::{DisplayMode, StyleView, box_parent, display_mode, resolve_position};

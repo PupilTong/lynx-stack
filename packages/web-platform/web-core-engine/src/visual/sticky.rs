@@ -11,10 +11,10 @@
 
 pub(crate) mod sticky_box;
 
+use crate::layout_engine::geometry::Edges;
+use crate::layout_engine::style::PositionProperty;
 use euclid::default::{Transform3D, Vector2D};
 use stylo::values::computed::Margin;
-use web_core_layout::geometry::Edges;
-use web_core_layout::style::PositionProperty;
 
 use crate::layout::box_parent;
 use crate::tree::document::{Document, NodeId};
@@ -275,8 +275,8 @@ pub(crate) fn axes(
       size,
       min_offset: cb_start + start_margin - normal,
       max_offset: cb_end - end_margin - normal - size,
-      inset_start: web_core_layout::compute::used_inset(low, Some(scrollport_size)),
-      inset_end: web_core_layout::compute::used_inset(high, Some(scrollport_size)),
+      inset_start: crate::layout_engine::compute::used_inset(low, Some(scrollport_size)),
+      inset_end: crate::layout_engine::compute::used_inset(high, Some(scrollport_size)),
       scrollport_size,
       end_is_start: reversed[axis],
     }

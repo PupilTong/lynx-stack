@@ -356,6 +356,6 @@ writeFileSync(importer, direct);
 // The font in the sample's program, whose licence asks for its text beside a
 // copy.
 copyFileSync(
-  path.resolve(crate, '../web-core-layout/tests/fixtures/Ahem.LICENSE.md'),
+  path.resolve(crate, '../web-core-engine/tests/fixtures/Ahem.LICENSE.md'),
   path.join(crate, 'dist/warm-up/Ahem.LICENSE.md'),
 );

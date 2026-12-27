@@ -6459,8 +6459,11 @@ dependencies = [
  "codspeed-divan-compat",
  "cssparser",
  "euclid",
+ "icu_properties",
+ "icu_segmenter",
  "kurbo",
  "parley",
+ "parley_emoji",
  "regex-lite",
  "rustc-hash",
  "selectors",
@@ -6473,22 +6476,7 @@ dependencies = [
  "stylo_dom",
  "stylo_traits",
  "url",
- "web-core-layout",
  "web-time",
-]
-
-[[package]]
-name = "web-core-layout"
-version = "0.0.0"
-dependencies = [
- "codspeed-divan-compat",
- "icu_properties",
- "icu_segmenter",
- "parley",
- "parley_emoji",
- "smallvec",
- "stylo",
- "stylo_traits",
 ]
 
 [[package]]

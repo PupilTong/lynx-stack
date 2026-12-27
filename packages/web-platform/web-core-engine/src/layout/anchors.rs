@@ -6,9 +6,9 @@
 //! where that element is, and the per-box state the module keeps between
 //! passes.
 //!
-//! `web-core-layout` resolves every anchor function, `position-area`,
+//! `layout_engine` resolves every anchor function, `position-area`,
 //! `anchor-center` and the fallback loop; this module only answers its
-//! queries through [`LayoutTree`](web_core_layout::tree::LayoutTree) and keeps the
+//! queries through [`LayoutTree`](crate::layout_engine::tree::LayoutTree) and keeps the
 //! outcomes.
 //!
 //! [`AnchorRegistry`] is style-derived and lives in [`TreeArenas`] rather
@@ -45,6 +45,9 @@
 
 use std::cell::RefCell;
 
+use crate::layout_engine::geometry::{Point, Rect, Size};
+use crate::layout_engine::style::{DashedIdent, PhysicalAxis, PositionProperty, TreeScoped};
+use crate::layout_engine::tree::AnchorOutcome;
 use euclid::default::Vector2D;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -52,9 +55,6 @@ use stylo::properties::ComputedValues;
 use stylo::servo_arc::Arc;
 use stylo::values::specified::position::{PositionAnchorKeyword, PositionTryFallbacks};
 use stylo_atoms::Atom;
-use web_core_layout::geometry::{Point, Rect, Size};
-use web_core_layout::style::{DashedIdent, PhysicalAxis, PositionProperty, TreeScoped};
-use web_core_layout::tree::AnchorOutcome;
 
 use super::style::{
   box_parent, establishes_absolute_containing_block, establishes_fixed_containing_block,
@@ -672,11 +672,10 @@ fn layout_rect(
   let origin = unrounded_origin(tree, state, anchor);
   let frame = containing_block.map_or(Point::ZERO, |block| {
     let block_origin = unrounded_origin(tree, state, block);
-    let border = state
-      .get(block)
-      .map_or(web_core_layout::geometry::Edges::uniform(0.0), |entry| {
-        entry.slot.unrounded.border
-      });
+    let border = state.get(block).map_or(
+      crate::layout_engine::geometry::Edges::uniform(0.0),
+      |entry| entry.slot.unrounded.border,
+    );
     Point::new(block_origin.x + border.left, block_origin.y + border.top)
   });
   let size = state
@@ -1140,7 +1139,9 @@ impl crate::tree::document::Document {
           };
           !is_absolutely_positioned(style)
             || (!tree.anchors().has_fallbacks(id)
-              && !web_core_layout::compute::uses_anchor_positioning(&super::StyleView::of(node)))
+              && !crate::layout_engine::compute::uses_anchor_positioning(&super::StyleView::of(
+                node,
+              )))
         })
         .collect()
     };
@@ -1525,7 +1526,7 @@ mod tests {
       assert_eq!(runs, 1 + stale, "{stale}: one run per stale hop");
       assert_tops(&doc, &hops, 70.0);
       let viewport = doc.dom.device().viewport_size();
-      let viewport = web_core_layout::geometry::Size::new(viewport.width, viewport.height);
+      let viewport = crate::layout_engine::geometry::Size::new(viewport.width, viewport.height);
       let scale = doc.dom.device().device_pixel_ratio().get();
       assert!(
         !doc.dom.layout_needs_pass(viewport, scale),
@@ -1566,7 +1567,7 @@ mod tests {
     assert_eq!(layout_runs_during(|| doc.dom.layout()), 1);
     assert_eq!(at(&doc), (40.0, 50.0));
     let viewport = doc.dom.device().viewport_size();
-    let viewport = web_core_layout::geometry::Size::new(viewport.width, viewport.height);
+    let viewport = crate::layout_engine::geometry::Size::new(viewport.width, viewport.height);
     let scale = doc.dom.device().device_pixel_ratio().get();
 
     doc.set_inline(a0, "height: 70px");

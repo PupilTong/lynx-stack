@@ -21,9 +21,9 @@ use stylo::values::computed::font::GenericFontFamily;
 use stylo::values::computed::{CSSPixelLength, Display, Length};
 use stylo::values::specified::font::{FONT_MEDIUM_PX, QueryFontMetricsFlags};
 use stylo_traits::{CSSPixel, DevicePixel};
+use web_core_engine::layout_engine::geometry::Size;
 use web_core_engine::link::layout::{Layout, NaturalSize};
 use web_core_engine::link::{Document, Node, NodeId};
-use web_core_layout::geometry::Size;
 
 const TEXT_SAMPLES: &[&str] = &[
   "Settings",
@@ -32,7 +32,7 @@ const TEXT_SAMPLES: &[&str] = &[
   "Responsive interfaces mix short labels with longer paragraphs.",
 ];
 
-pub(super) const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+pub(super) const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum LeafContent {

@@ -18,9 +18,9 @@
 
 use std::borrow::Cow;
 
-use web_core_layout::geometry::{Edges, Size};
-use web_core_layout::style::{CoreStyle, PositionProperty};
-use web_core_layout::text::block::{
+use crate::layout_engine::geometry::{Edges, Size};
+use crate::layout_engine::style::{CoreStyle, PositionProperty};
+use crate::layout_engine::text::block::{
   BlockStyle, InlineBoxSpec, InlineItem, PlacedBox, RunStyle, TextBlock, TextRunItem, VerticalAlign,
 };
 
@@ -79,7 +79,7 @@ fn is_truncation_marker(node: &Node) -> bool {
   }
   let view = StyleView::of(node);
   !out_of_flow(view.position()) && view.display_mode() == DisplayMode::Text && {
-    use web_core_layout::style::LynxTextStyle;
+    use crate::layout_engine::style::LynxTextStyle;
     view.is_inline_truncation()
   }
 }
@@ -328,8 +328,8 @@ fn atoms_of(collected: &[Collected<'_>], id_offset: usize) -> Vec<(NodeSlot, u64
     .collect()
 }
 
-pub(crate) const ATOM_SPACE: web_core_layout::tree::AvailableSpace =
-  web_core_layout::tree::AvailableSpace::MaxContent;
+pub(crate) const ATOM_SPACE: crate::layout_engine::tree::AvailableSpace =
+  crate::layout_engine::tree::AvailableSpace::MaxContent;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Atom {
@@ -349,17 +349,17 @@ pub(crate) fn compute_text_block_layout(
   tree: &TreeArenas,
   state: &mut DocumentLayoutState,
   element: NodeSlot,
-  input: web_core_layout::tree::LayoutInput,
-) -> web_core_layout::tree::LayoutOutput {
-  use web_core_layout::compute::compute_text_block_layout as compute_block_box;
-  use web_core_layout::tree::LayoutTree;
+  input: crate::layout_engine::tree::LayoutInput,
+) -> crate::layout_engine::tree::LayoutOutput {
+  use crate::layout_engine::compute::compute_text_block_layout as compute_block_box;
+  use crate::layout_engine::tree::LayoutTree;
 
   let atoms = refresh(tree, state, element);
 
   let mut placed_atoms: Vec<Atom> = Vec::with_capacity(atoms.len());
   for &(atom, id) in &atoms {
     let output = if input.goal.commits() {
-      web_core_layout::compute::compute_inline_box_layout(
+      crate::layout_engine::compute::compute_inline_box_layout(
         tree,
         state,
         atom,
@@ -371,16 +371,17 @@ pub(crate) fn compute_text_block_layout(
       tree.compute_layout(
         state,
         atom,
-        web_core_layout::tree::LayoutInput::measure(
+        crate::layout_engine::tree::LayoutInput::measure(
           Size::new(None, None),
           input.parent_size,
           Size::new(ATOM_SPACE, ATOM_SPACE),
-          web_core_layout::tree::RequestedAxis::Both,
+          crate::layout_engine::tree::RequestedAxis::Both,
         )
         .reading_first_baseline(true),
       )
     };
-    let margin = web_core_layout::compute::used_margins(&tree.style(atom), input.parent_size.width);
+    let margin =
+      crate::layout_engine::compute::used_margins(&tree.style(atom), input.parent_size.width);
     if let Some((_, store)) = context_and_store(state, element)
       && let Some(store) = store.as_block_mut()
     {
@@ -446,7 +447,7 @@ pub(crate) fn compute_text_block_layout(
 
 #[cfg(test)]
 mod generated_content_tests {
-  use web_core_layout::text::FontBlob;
+  use crate::layout_engine::text::FontBlob;
 
   use super::*;
   use crate::style::engine::StylesheetOrigin;
@@ -456,7 +457,7 @@ mod generated_content_tests {
     let mut doc = Document::new(crate::tree::document::tests::device(), "page");
     crate::test_common::define_lynx_text(&mut doc, "text");
     doc.register_fonts(FontBlob::from_static(include_bytes!(
-      "../../../web-core-layout/tests/fixtures/Ahem.ttf"
+      "../../tests/fixtures/Ahem.ttf"
     )));
     doc.add_stylesheet("page { display: flex; } text { font-family: Ahem; font-size: 20px; } scope { display: contents; }", StylesheetOrigin::Author);
     doc.add_stylesheet(css, StylesheetOrigin::Author);
@@ -740,8 +741,8 @@ mod generated_content_tests {
 
 #[cfg(test)]
 mod range_box_tests {
+  use crate::layout_engine::text::FontBlob;
   use euclid::default::{Point2D, Rect, Size2D};
-  use web_core_layout::text::FontBlob;
 
   use crate::style::engine::StylesheetOrigin;
   use crate::tree::document::Document;
@@ -751,7 +752,7 @@ mod range_box_tests {
     let mut doc = Document::new(crate::tree::document::tests::device(), "page");
     crate::test_common::define_lynx_text(&mut doc, "text");
     doc.register_fonts(FontBlob::from_static(include_bytes!(
-      "../../../web-core-layout/tests/fixtures/Ahem.ttf"
+      "../../tests/fixtures/Ahem.ttf"
     )));
     doc.add_stylesheet(
       "page { display: flex; align-items: flex-start; } \
@@ -799,7 +800,7 @@ mod range_box_tests {
 
 #[cfg(test)]
 mod source_range_tests {
-  use web_core_layout::text::FontBlob;
+  use crate::layout_engine::text::FontBlob;
 
   use crate::style::engine::StylesheetOrigin;
   use crate::tree::document::{Document, NodeId};
@@ -810,7 +811,7 @@ mod source_range_tests {
       crate::test_common::define_lynx_text(&mut doc, tag);
     }
     doc.register_fonts(FontBlob::from_static(include_bytes!(
-      "../../../web-core-layout/tests/fixtures/Ahem.ttf"
+      "../../tests/fixtures/Ahem.ttf"
     )));
     doc.add_stylesheet(
       "page { display: flex; align-items: flex-start; } \
@@ -921,8 +922,8 @@ mod source_range_tests {
 mod empty_host_tests {
   #![allow(clippy::float_cmp)]
 
-  use web_core_layout::geometry::Size;
-  use web_core_layout::text::FontBlob;
+  use crate::layout_engine::geometry::Size;
+  use crate::layout_engine::text::FontBlob;
 
   use crate::style::engine::StylesheetOrigin;
   use crate::tree::document::{Document, NodeId};
@@ -931,7 +932,7 @@ mod empty_host_tests {
     let mut doc = Document::new(crate::tree::document::tests::device(), "page");
     crate::test_common::define_lynx_text(&mut doc, "text");
     doc.register_fonts(FontBlob::from_static(include_bytes!(
-      "../../../web-core-layout/tests/fixtures/Ahem.ttf"
+      "../../tests/fixtures/Ahem.ttf"
     )));
     doc.add_stylesheet(".flow { display: block; }", StylesheetOrigin::UserAgent);
     doc.add_stylesheet(
@@ -1012,7 +1013,7 @@ mod empty_host_tests {
 
 #[cfg(test)]
 mod layout_report_tests {
-  use web_core_layout::text::FontBlob;
+  use crate::layout_engine::text::FontBlob;
 
   use crate::layout::TextLineReport;
   use crate::style::engine::StylesheetOrigin;
@@ -1022,7 +1023,7 @@ mod layout_report_tests {
     let mut doc = Document::new(crate::tree::document::tests::device(), "page");
     crate::test_common::define_lynx_text(&mut doc, "text");
     doc.register_fonts(FontBlob::from_static(include_bytes!(
-      "../../../web-core-layout/tests/fixtures/Ahem.ttf"
+      "../../tests/fixtures/Ahem.ttf"
     )));
     doc.add_stylesheet(
       "page { display: flex; flex-direction: column; align-items: flex-start; \
@@ -1069,7 +1070,7 @@ mod layout_report_tests {
     doc.layout();
     assert_eq!(
       doc.rounded_layout(sibling).expect("laid out").size,
-      web_core_layout::geometry::Size::new(30.0, 10.0),
+      crate::layout_engine::geometry::Size::new(30.0, 10.0),
       "the pass ran"
     );
     assert_eq!(doc.take_text_layout_reports(), []);
@@ -1140,7 +1141,7 @@ mod layout_report_tests {
     doc.layout();
     assert_eq!(
       doc.rounded_layout(container).expect("laid out").size,
-      web_core_layout::geometry::Size::new(100.0, 50.0)
+      crate::layout_engine::geometry::Size::new(100.0, 50.0)
     );
     assert_eq!(
       doc.layout_state().text_layout_reports,
@@ -1198,7 +1199,7 @@ mod layout_report_tests {
     let mut doc = Document::new(crate::tree::document::tests::device(), "page");
     crate::test_common::define_lynx_text(&mut doc, "text");
     doc.register_fonts(FontBlob::from_static(include_bytes!(
-      "../../../web-core-layout/tests/fixtures/Ahem.ttf"
+      "../../tests/fixtures/Ahem.ttf"
     )));
     doc.add_stylesheet(
       "page { display: flex; flex-direction: column; width: 400px; height: 400px; }
@@ -1266,7 +1267,7 @@ mod layout_report_tests {
     let mut doc = Document::new(crate::tree::document::tests::device(), "page");
     crate::test_common::define_lynx_text(&mut doc, "text");
     doc.register_fonts(FontBlob::from_static(include_bytes!(
-      "../../../web-core-layout/tests/fixtures/Ahem.ttf"
+      "../../tests/fixtures/Ahem.ttf"
     )));
     doc.add_stylesheet(
             r#"@property --lynx-text-maxline { syntax: "<integer>"; inherits: false; initial-value: 0; }
@@ -1352,9 +1353,7 @@ mod layout_report_tests {
     doc.layout();
     assert_eq!(doc.text_block_rebuilds(text), Some(1));
 
-    let ahem = FontBlob::from_static(include_bytes!(
-      "../../../web-core-layout/tests/fixtures/Ahem.ttf"
-    ));
+    let ahem = FontBlob::from_static(include_bytes!("../../tests/fixtures/Ahem.ttf"));
     assert_eq!(doc.register_font_face(requests[0].id, ahem), 1);
     assert_eq!(doc.layout_cache_is_empty(text), Some(false));
     assert_eq!(doc.layout_cache_is_empty(custom), Some(true));

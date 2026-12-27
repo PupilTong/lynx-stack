@@ -482,7 +482,7 @@ mod tests {
   }
 
   fn paragraph(content: &str) -> (LynxDocument, crate::link::NodeId) {
-    const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
     let mut document = document();
     assert_eq!(
       document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),
@@ -746,7 +746,7 @@ mod tests {
   }
 
   fn verbatim_paragraph(content: &str) -> (LynxDocument, crate::link::NodeId) {
-    const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
     let mut document = document();
     assert_eq!(
       document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),
@@ -1227,7 +1227,7 @@ mod tests {
 
   #[test]
   fn get_text_bounding_rect_answers_one_box_per_line_in_viewport_coordinates() {
-    const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
     let mut document = document();
     assert_eq!(
       document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),
@@ -1508,7 +1508,7 @@ mod tests {
   fn selectable_paragraph(
     mut document: LynxDocument,
   ) -> (LynxDocument, crate::link::NodeId, crate::link::NodeId) {
-    const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
     assert_eq!(
       document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),
       1
@@ -1694,7 +1694,7 @@ mod tests {
     reason = "one scenario over the selection, its boxes and both handles"
   )]
   fn set_text_selection_selects_between_two_points_and_answers_boxes_and_handles() {
-    const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
     let mut document = document();
     assert_eq!(
       document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),

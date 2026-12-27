@@ -145,7 +145,7 @@ mod tests {
   use crate::ops::dump;
 
   const ROBOTO: &[u8] =
-    include_bytes!("../../../../web-core-layout/tests/fixtures/Roboto-Regular.ttf");
+    include_bytes!("../../../../web-core-engine/tests/fixtures/Roboto-Regular.ttf");
 
   #[test]
   fn the_sample_page_draws_and_a_tap_changes_only_its_text_and_button() {

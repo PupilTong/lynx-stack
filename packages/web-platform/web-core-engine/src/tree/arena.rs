@@ -27,12 +27,12 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::{Deref, DerefMut};
 use std::ptr::NonNull;
 
+use crate::layout_engine::geometry::Edges;
+use crate::layout_engine::text::{FontRequest, TextContext};
+use crate::layout_engine::tree::{LayoutInput, LayoutSlot};
 use rustc_hash::{FxHashMap, FxHashSet};
 use slab::Slab;
 use smallvec::SmallVec;
-use web_core_layout::geometry::Edges;
-use web_core_layout::text::{FontRequest, TextContext};
-use web_core_layout::tree::{LayoutInput, LayoutSlot};
 
 use crate::layout::anchors::{AnchorBuckets, AnchorRegistry, AnchoredBox, PendingReads};
 use crate::layout::committed_box::{CommittedBox, CommittedBoxTable};
@@ -1180,11 +1180,11 @@ mod tests {
     assert!(!layout.has_entry(element) && layout.entries.is_empty());
     assert!(!layout.has_entry(run), "a text node is never written");
 
-    layout.slot_mut(element).static_position = web_core_layout::geometry::Point::new(3.0, 4.0);
+    layout.slot_mut(element).static_position = crate::layout_engine::geometry::Point::new(3.0, 4.0);
     assert!(layout.has_entry(element));
     assert_eq!(
       layout.slot_at(element).static_position,
-      web_core_layout::geometry::Point::new(3.0, 4.0)
+      crate::layout_engine::geometry::Point::new(3.0, 4.0)
     );
     assert!(!layout.has_entry(run));
     assert_eq!(layout.entries.len(), 1);

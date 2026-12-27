@@ -2,19 +2,19 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! Behavior tests for the `layout` integration: the web-core-layout
+//! Behavior tests for the `layout` integration: the `layout_engine`
 //! host protocol implemented over `Document` + stylo computed styles.
 
 #![allow(clippy::float_cmp)]
 
+use crate::layout_engine::text::FontBlob;
 use stylo::queries::values::PrefersColorScheme;
-use web_core_layout::text::FontBlob;
 
 use crate::layout::Layout;
 use crate::test_common::{Doc, device_with};
 use crate::tree::document::NodeId;
 
-const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
 struct Harness {
   doc: Doc,

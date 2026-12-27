@@ -4,7 +4,7 @@
 
 //! css-anchor-position-1 through a real document: the `web-core-engine` host's half
 //! (anchor lookup, default anchors, relevance, position options, the
-//! scrollable containing block and the settle loop). `web-core-layout`'s own rules are
+//! scrollable containing block and the settle loop). `layout_engine`'s own rules are
 //! pinned against a mock host in its own tests.
 //!
 //! Most cases are web-platform-tests ports; each names its file and what

@@ -12,8 +12,8 @@
 
 #![allow(clippy::float_cmp)] // Ahem's em squares have exact metrics.
 
+use crate::layout_engine::text::FontBlob;
 use euclid::default::Point2D;
-use web_core_layout::text::FontBlob;
 
 use super::input_state::TextInputState;
 use super::*;
@@ -54,7 +54,7 @@ fn document() -> Document {
   let mut doc = Document::new(crate::tree::document::tests::device(), "page");
   crate::test_common::define_lynx_text(&mut doc, "text");
   doc.register_fonts(FontBlob::from_static(include_bytes!(
-    "../../../web-core-layout/tests/fixtures/Ahem.ttf"
+    "../../tests/fixtures/Ahem.ttf"
   )));
   doc.add_stylesheet(HOST_RULE, StylesheetOrigin::UserAgent);
   doc.add_stylesheet(FLOW_RULE, StylesheetOrigin::UserAgent);

@@ -40,7 +40,7 @@ const fixtures = path.resolve(
 );
 const roboto = path.resolve(
   fixtures,
-  '../../web-core-layout/tests/fixtures/Roboto-Regular.ttf',
+  '../../web-core-engine/tests/fixtures/Roboto-Regular.ttf',
 );
 const bundleOf = (card: string): string =>
   path.join(fixtures, card, `${card}.web-${card}.bundle`);

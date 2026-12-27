@@ -25,6 +25,7 @@
 
 mod host;
 
+use crate::layout_engine::style::PositionProperty;
 use euclid::default::{Size2D, Vector2D};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -43,7 +44,6 @@ use stylo::values::generics::animation::AnimationRangeValue;
 use stylo::values::generics::length::LengthPercentageOrAuto;
 use stylo::values::specified::animation::{Scroller, TimelineRangeName};
 use stylo_atoms::Atom;
-use web_core_layout::style::PositionProperty;
 
 use crate::layout::{DisplayMode, display_mode};
 use crate::layout_output::{Noted, ViewReading};

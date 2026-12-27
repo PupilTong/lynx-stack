@@ -18,15 +18,15 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::layout_engine::text::FontBlob;
 use euclid::default::Vector2D;
-use web_core_layout::text::FontBlob;
 
 use crate::event::{ElementEvent, EventDetail, EventPhase};
 use crate::test_common::{Doc, device};
 use crate::tree::custom::CustomElement;
 use crate::tree::document::{Document, NodeId};
 
-const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
 const ROWS: usize = 20;
 const ROW_HEIGHT: f32 = 20.0;

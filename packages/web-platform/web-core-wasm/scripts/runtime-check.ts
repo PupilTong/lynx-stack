@@ -26,7 +26,7 @@
 // summed up the engine tree), the element of each kind; for every text run,
 // its start, its measured width against the engine's advance and its
 // alphabetic baseline, within 0.5 px, in Roboto (registered with
-// `addEngineFont` and served from `web-core-layout/tests/fixtures`); the wrap;
+// `addEngineFont` and served from `web-core-engine/tests/fixtures`); the wrap;
 // the scroll-view's scrollable height against the engine's extent and native
 // scrolling; the fixed box staying put when the scroll-view or the document
 // scrolls; a tap's flush carrying only the expected op kinds and its position
@@ -58,7 +58,7 @@ import { LOOSE_CASES, UNCOVERED, looseTextCard } from './loose-text-card.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const crate = path.resolve(here, '..');
-const fontDirectory = path.resolve(crate, '../web-core-layout/tests/fixtures');
+const fontDirectory = path.resolve(crate, '../web-core-engine/tests/fixtures');
 const fonts: Record<string, string> = {
   'Roboto-Regular.ttf': 'font/ttf',
   'Ahem.ttf': 'font/ttf',

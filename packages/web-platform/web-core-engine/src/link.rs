@@ -14,11 +14,11 @@
 //! `Document::box_model`, with the types they answer, have no caller yet: they
 //! are here for the devtools entry of the runtime.
 
+pub use crate::layout_engine::text::{FontBlob, FontFaceId};
 pub use euclid::default::{Point2D, Rect, Size2D, Vector2D};
 pub use stylo;
 pub use stylo_dom::ElementState;
 pub use stylo_traits::ToCss;
-pub use web_core_layout::text::{FontBlob, FontFaceId};
 
 pub use crate::layout::TextLineReport;
 pub use crate::layout::box_model::{BoxModel, BoxModelError};
@@ -70,8 +70,8 @@ pub mod input {
 
 pub mod layout {
   #[cfg(feature = "layout-test-utils")]
-  pub use web_core_layout::compute::NaturalSize;
-  pub use web_core_layout::text::paragraph::Direction;
+  pub use crate::layout_engine::compute::NaturalSize;
+  pub use crate::layout_engine::text::paragraph::Direction;
 
   pub use crate::layout::{
     FixedContainingBlock, LaidOutItem, LaidOutRun, LaidOutText, Layout, RunRole,

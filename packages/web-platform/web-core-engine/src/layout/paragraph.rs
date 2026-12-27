@@ -13,20 +13,20 @@
 use std::borrow::Cow;
 use std::hash::{Hash, Hasher};
 
-use stylo::properties::ComputedValues;
-use stylo::values::computed::{Content, ContentItem};
-use web_core_layout::compute::{LeafMeasureInput, LeafMetrics};
-use web_core_layout::geometry::{Edges, Point, Rect, Size};
-use web_core_layout::style::{CoreStyle, PositionProperty};
-use web_core_layout::text::TextContext;
-use web_core_layout::text::block::{
+use crate::layout_engine::compute::{LeafMeasureInput, LeafMetrics};
+use crate::layout_engine::geometry::{Edges, Point, Rect, Size};
+use crate::layout_engine::style::{CoreStyle, PositionProperty};
+use crate::layout_engine::text::TextContext;
+use crate::layout_engine::text::block::{
   BlockConstraint, BlockMetrics, PlacedBox, SourceItem, TextBlock,
 };
-use web_core_layout::text::inline::{FlowSource, InlineEdges, InlineFlow, InlineFragment};
-use web_core_layout::text::paragraph::{
+use crate::layout_engine::text::inline::{FlowSource, InlineEdges, InlineFlow, InlineFragment};
+use crate::layout_engine::text::paragraph::{
   BreakStyle, Direction, OffsetMap, RunStyle, TextSecurity, WhiteSpaceCollapse,
 };
-use web_core_layout::tree::AvailableSpace;
+use crate::layout_engine::tree::AvailableSpace;
+use stylo::properties::ComputedValues;
+use stylo::values::computed::{Content, ContentItem};
 
 use crate::layout::TextBrush;
 use crate::layout::inline_flow::{InlineFlowStore, is_inline_box};
@@ -176,7 +176,7 @@ impl TextStore {
     &self,
     start: u32,
     end: u32,
-  ) -> Option<Vec<web_core_layout::geometry::Rect<f32>>> {
+  ) -> Option<Vec<crate::layout_engine::geometry::Rect<f32>>> {
     match self {
       Self::Block(store) => store.committed()?.range_boxes(start, end),
       Self::Flow(store) => store.committed()?.range_boxes(start, end),
@@ -225,7 +225,7 @@ enum PaintedKind<'a> {
 }
 
 impl<'a> PaintedParagraph<'a> {
-  pub(crate) fn lines(&self) -> web_core_layout::text::paragraph::ParagraphLines<'a> {
+  pub(crate) fn lines(&self) -> crate::layout_engine::text::paragraph::ParagraphLines<'a> {
     match self.kind {
       PaintedKind::Block(block) => block.laid_out(),
       PaintedKind::Flow(flow) => flow.laid_out(),
@@ -325,7 +325,7 @@ pub(crate) enum OwnedItem<'tree> {
     text_security: TextSecurity,
   },
   Atom {
-    vertical_align: web_core_layout::text::paragraph::VerticalAlign,
+    vertical_align: crate::layout_engine::text::paragraph::VerticalAlign,
   },
   Open {
     style: RunStyle,
@@ -480,8 +480,8 @@ pub(crate) fn style_text_security(style: &ComputedValues) -> TextSecurity {
 }
 
 pub(crate) fn resolve_indent(tree: &TreeArenas, element: NodeSlot, basis: Option<f32>) -> f32 {
+  use crate::layout_engine::style::TextContainerStyle;
   use stylo::values::generics::text::GenericTextIndent;
-  use web_core_layout::style::TextContainerStyle;
 
   let view = StyleView::of(tree.at(element));
   let indent: GenericTextIndent<_> = view.text_indent();
@@ -546,7 +546,7 @@ pub(crate) fn paragraph_of(
         return (current == node || generated_content(here).is_none()).then_some(current);
       }
       let view = StyleView::try_of(here)?;
-      if out_of_flow(web_core_layout::style::CoreStyle::position(&view)) {
+      if out_of_flow(crate::layout_engine::style::CoreStyle::position(&view)) {
         return None;
       }
       match view.display_mode() {
@@ -616,8 +616,8 @@ impl BlockBox {
   pub(crate) fn of(view: &StyleView<'_>, size: Size<f32>, inline_basis: Option<f32>) -> Self {
     Self {
       size,
-      border: web_core_layout::compute::used_border(view),
-      padding: web_core_layout::compute::used_padding(view, inline_basis),
+      border: crate::layout_engine::compute::used_border(view),
+      padding: crate::layout_engine::compute::used_padding(view, inline_basis),
     }
   }
 
@@ -664,7 +664,7 @@ pub(crate) fn place_and_hide(
   placement: &Placement<'_>,
   block: &BlockBox,
 ) {
-  use web_core_layout::tree::LayoutTree;
+  use crate::layout_engine::tree::LayoutTree;
 
   let &Placement {
     atoms,
@@ -675,7 +675,7 @@ pub(crate) fn place_and_hide(
   if generated_content(tree.at(element)).is_some() {
     let children: Vec<NodeSlot> = tree.children(element).collect();
     for child in children {
-      web_core_layout::compute::hide_subtree(tree, state, child);
+      crate::layout_engine::compute::hide_subtree(tree, state, child);
     }
     return;
   }
@@ -707,14 +707,14 @@ pub(crate) fn place_and_hide(
       continue;
     };
     let Some(origin) = origin else {
-      web_core_layout::compute::hide_subtree(tree, state, atom.slot);
+      crate::layout_engine::compute::hide_subtree(tree, state, atom.slot);
       continue;
     };
     let shift = match offset {
       AtomOffset::Relative(containing) => {
         let view = tree.style(atom.slot);
         if CoreStyle::position(&view) == PositionProperty::Relative {
-          web_core_layout::compute::used_relative_offset(&view, containing)
+          crate::layout_engine::compute::used_relative_offset(&view, containing)
         } else {
           Point::ZERO
         }
@@ -738,14 +738,14 @@ pub(crate) fn place_and_hide(
       continue;
     }
     if !carriers.contains(&child) {
-      web_core_layout::compute::hide_subtree(tree, state, child);
+      crate::layout_engine::compute::hide_subtree(tree, state, child);
       continue;
     }
     let order = tree.layout_mut(state, child).unrounded.order;
     tree.set_unrounded_layout(
       state,
       child,
-      web_core_layout::tree::Layout::with_order(order),
+      crate::layout_engine::tree::Layout::with_order(order),
     );
     tree.layout_mut(state, child).mark_subtree_dirty();
     stack.extend(tree.children(child));
@@ -761,7 +761,7 @@ fn lay_out_out_of_flow(
   block: &BlockBox,
   out_of_flow: &[OutOfFlowBox],
 ) {
-  use web_core_layout::tree::LayoutTree;
+  use crate::layout_engine::tree::LayoutTree;
 
   let padding_box = block.padding_box();
   let padding_origin = Point::new(block.border.left, block.border.top);
@@ -774,7 +774,7 @@ fn lay_out_out_of_flow(
     let containing = entry
       .containing
       .unwrap_or_else(|| Rect::new(padding_origin, padding_box));
-    let mut layout = web_core_layout::compute::compute_absolute_layout(
+    let mut layout = crate::layout_engine::compute::compute_absolute_layout(
       tree,
       state,
       entry.slot,
@@ -792,13 +792,13 @@ fn lay_out_out_of_flow(
     layout.location.y += containing.origin.y;
     tree.set_unrounded_layout(state, entry.slot, layout);
   }
-  web_core_layout::compute::compute_hoisted_children(
+  crate::layout_engine::compute::compute_hoisted_children(
     tree,
     state,
     element,
     padding_box,
     block.border,
-    StyleView::of(tree.at(element)).direction() == web_core_layout::style::direction::T::Rtl,
+    StyleView::of(tree.at(element)).direction() == crate::layout_engine::style::direction::T::Rtl,
   );
 }
 
@@ -854,8 +854,8 @@ mod tests {
     doc.define_lynx_text("text");
     doc
       .dom
-      .register_fonts(web_core_layout::text::FontBlob::from_static(
-        include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf"),
+      .register_fonts(crate::layout_engine::text::FontBlob::from_static(
+        include_bytes!("../../tests/fixtures/Ahem.ttf"),
       ));
     let host = doc.el(doc.root, host);
     let run = doc.dom.create_text_node("aa");

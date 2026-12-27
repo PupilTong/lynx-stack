@@ -37,9 +37,9 @@
 //! rather than need a rule of its own: an undetermined box skips. The host
 //! dispatches the queued changes ("by posting a task").
 
+use crate::layout_engine::style::containment::effective_containment;
+use crate::layout_engine::style::{Contain, MaxSize, Overflow, StyleSize};
 use smallvec::SmallVec;
-use web_core_layout::style::containment::effective_containment;
-use web_core_layout::style::{Contain, MaxSize, Overflow, StyleSize};
 
 use crate::layout::relevance::{Freshness, Relevance};
 use crate::layout::{DisplayMode, StyleView, lays_out_as_empty_leaf};

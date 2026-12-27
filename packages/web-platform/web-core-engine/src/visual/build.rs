@@ -35,15 +35,17 @@
 //! have no group effect, no `opacity` animation, and no sticky or anchored
 //! node of its own.
 
+use crate::layout_engine::style::containment::effective_containment;
+use crate::layout_engine::style::{
+  Contain, ContentVisibility, Overflow, PositionProperty, visibility,
+};
+use crate::layout_engine::tree::{Layout, LayoutTree};
 use euclid::default::{Point2D, Rect, Size2D, Transform3D, Vector2D};
 use rustc_hash::FxHashSet;
 use stylo::computed_values::backface_visibility::T as BackfaceVisibility;
 use stylo::computed_values::transform_style::T as TransformStyle;
 use stylo::properties::ComputedValues;
 use stylo::values::computed::transform::Transform as ComputedTransform;
-use web_core_layout::style::containment::effective_containment;
-use web_core_layout::style::{Contain, ContentVisibility, Overflow, PositionProperty, visibility};
-use web_core_layout::tree::{Layout, LayoutTree};
 
 use super::anchored::AnchoredSlot;
 use super::curves::{CompositeCurve, TransformTrack};

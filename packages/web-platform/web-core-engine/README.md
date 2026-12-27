@@ -3,7 +3,7 @@
 The document crate of the experimental web runtime: a tree of a subset of the
 W3C DOM (shadow trees, custom elements, the top layer), the style cascade over
 the patched stylo of `web-core-style-engine`, box and text layout through
-`web-core-layout`, animations, scrolling, editing state, events, and the visual
+its module `layout_engine`, animations, scrolling, editing state, events, and the visual
 order that `content-visibility: auto` reads.
 
 The crate draws nothing. A host creates and places its own elements from what
@@ -12,6 +12,21 @@ the document answers. It names the engine through the public module `link`.
 `lynx` is the Lynx layer over this generic document engine: the built-in
 elements with their UA style sheet, and in `lynx::page` the page configuration
 and the contract with the runtime's script. It uses the engine through `link`.
+
+## The layout module
+
+`layout_engine` holds the layout algorithms: CSS flexbox, CSS grid, grid lanes
+(`display: grid-lanes`), Lynx's `display: linear` and `display: relative`, and
+text layout on parley.
+
+The module holds no document. A host implements `layout_engine::tree::LayoutTree`
+over its own tree, answers style queries through the traits in
+`layout_engine::style`, and stores the results. The style values are stylo's
+computed values. The document tree of this crate is one host, in `src/layout`.
+
+The module imports nothing from the rest of the crate. A search of
+`src/layout_engine` for `crate::` finds only paths that start with
+`crate::layout_engine::`.
 
 ## Tests
 
@@ -22,7 +37,9 @@ packages/web-platform/web-core-style-engine/scripts/prepare-stylo.sh
 cargo test -p web-core-engine --all-features
 ```
 
-The tests read the fonts of `packages/web-platform/web-core-layout/tests/fixtures`.
+The tests read the fonts in `tests/fixtures`, whose sources and licences are
+listed there. The unit tests of `layout_engine` use the mock tree in
+`tests/support`.
 `tests/fixtures/composite_animations.json` is written by a test when
 `WEB_CORE_ENGINE_UPDATE_FIXTURES` is set. The `layout-test-utils` feature adds
 functions for tests and benchmarks only.
@@ -30,3 +47,6 @@ functions for tests and benchmarks only.
 ```sh
 cargo bench -p web-core-engine --all-features
 ```
+
+`layout_benches` measures `layout_engine` without a document, and
+`document_layout_benches` lays a document out.

@@ -74,7 +74,7 @@ const bundle = path.join(
 );
 const roboto = path.join(
   packages,
-  'web-core-layout/tests/fixtures/Roboto-Regular.ttf',
+  'web-core-engine/tests/fixtures/Roboto-Regular.ttf',
 );
 if (!existsSync(bundle)) {
   throw new Error(

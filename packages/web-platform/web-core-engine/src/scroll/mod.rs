@@ -32,11 +32,11 @@
 //! - There is no `scroll-behavior` property, so a script-facing scroll names its behavior outright.
 //!   Every offset this crate writes is instant; a smooth scroll is a request the host carries out.
 
+use crate::layout_engine::style::PositionProperty;
 use euclid::default::{Size2D, Vector2D};
 use smallvec::SmallVec;
 use stylo::properties::ComputedValues;
 use stylo::values::computed::OverscrollBehavior;
-use web_core_layout::style::PositionProperty;
 
 use crate::layout::{
   box_parent, establishes_absolute_containing_block, establishes_fixed_containing_block,
@@ -195,7 +195,7 @@ fn clamp_axis(value: f32, max: f32) -> f32 {
 
 pub(crate) fn resolve(
   style: &ComputedValues,
-  layout: &web_core_layout::tree::Layout,
+  layout: &crate::layout_engine::tree::Layout,
   stored: Vector2D<f32>,
 ) -> Option<ScrollBox> {
   if !is_scroll_container(style) {

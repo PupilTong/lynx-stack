@@ -14,10 +14,10 @@
 use std::sync::Arc;
 
 #[cfg(feature = "layout-test-utils")]
-use web_core_layout::compute::LeafMetrics;
-use web_core_layout::compute::NaturalSize;
-use web_core_layout::geometry::Size;
-use web_core_layout::text::{FontBlob, TextContext};
+use crate::layout_engine::compute::LeafMetrics;
+use crate::layout_engine::compute::NaturalSize;
+use crate::layout_engine::geometry::Size;
+use crate::layout_engine::text::{FontBlob, TextContext};
 
 use crate::layout::paragraph::TextStore;
 use crate::render::picture::PictureKey;

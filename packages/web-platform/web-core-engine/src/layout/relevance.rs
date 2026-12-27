@@ -11,7 +11,7 @@
 //! the cascade produces, so it must not be able to invalidate a selector match.
 //! It lives on [`TreeArenas`](crate::tree::TreeArenas) rather than in
 //! `DocumentLayoutState` because the
-//! [`StyleView`](crate::layout::StyleView) web-core-layout reads is built from the tree
+//! [`StyleView`](crate::layout::StyleView) `layout_engine` reads is built from the tree
 //! arenas alone, so the bit has to be readable from `&Node`.
 //!
 //! Three states, because "not yet asked" is not the same answer as "asked and

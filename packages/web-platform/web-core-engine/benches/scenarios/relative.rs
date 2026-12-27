@@ -7,7 +7,7 @@
 #![allow(clippy::cast_precision_loss)]
 
 use divan::counter::ItemsCount;
-use web_core_layout::geometry::Size;
+use web_core_engine::layout_engine::geometry::Size;
 
 use crate::support::{LayoutFixture, LeafContent};
 

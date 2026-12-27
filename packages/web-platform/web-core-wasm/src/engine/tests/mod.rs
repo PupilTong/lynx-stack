@@ -36,7 +36,7 @@ pub(super) use self::model::Model;
 pub(super) const ROOT: NodeId = NodeId::DOCUMENT_ELEMENT;
 
 pub(super) const AHEM: &[u8] =
-  include_bytes!("../../../../web-core-layout/tests/fixtures/Ahem.ttf");
+  include_bytes!("../../../../web-core-engine/tests/fixtures/Ahem.ttf");
 use super::{Engine, Viewport};
 use crate::ops::dump;
 

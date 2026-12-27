@@ -653,7 +653,7 @@ mod tests {
     super::scroll_to_position(document, list, params, &ListTargets::default())
   }
 
-  const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
   fn list_page(style: &str) -> (LynxDocument, NodeId) {
     let mut document = document();

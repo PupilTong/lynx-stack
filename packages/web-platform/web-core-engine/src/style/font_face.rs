@@ -46,12 +46,14 @@
 //! answers through the same request type, which is why `take` and `answer`
 //! take the context rather than the document.
 
+use crate::layout_engine::text::{
+  FontBlob, FontFaceDescriptor, FontFaceId, FontRequest, TextContext,
+};
 use parley::fontique::Script;
 use rustc_hash::FxHashMap;
 use stylo::font_face::{FontFaceRule, FontStyleRange, FontWeightRange, FontWidthRange, Source};
 use stylo::servo_arc::Arc;
 use stylo::shared_lock::Locked;
-use web_core_layout::text::{FontBlob, FontFaceDescriptor, FontFaceId, FontRequest, TextContext};
 
 use crate::tree::document::Document;
 

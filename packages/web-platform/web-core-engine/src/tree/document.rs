@@ -10,14 +10,14 @@ mod host_settings;
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::layout_engine::geometry::Size;
+use crate::layout_engine::tree::{LayoutInput, LayoutOutput};
 use rustc_hash::FxHashSet;
 use stylo::LocalName;
 use stylo::data::ElementData;
 use stylo::dom::OpaqueNode;
 use stylo::selector_parser::SnapshotMap;
 use stylo::stylesheets::UrlExtraData;
-use web_core_layout::geometry::Size;
-use web_core_layout::tree::{LayoutInput, LayoutOutput};
 
 use crate::style::damage::StyleDamage;
 use crate::style::engine::StyleEngine;
@@ -1130,9 +1130,9 @@ pub(crate) mod tests {
       document.append_child(root, child);
     }
     document.layout();
-    document.mark_layout_complete(web_core_layout::geometry::Size::new(800.0, 600.0), 1.0);
+    document.mark_layout_complete(crate::layout_engine::geometry::Size::new(800.0, 600.0), 1.0);
     document.remove_element(root);
-    document.mark_layout_complete(web_core_layout::geometry::Size::new(800.0, 600.0), 1.0);
+    document.mark_layout_complete(crate::layout_engine::geometry::Size::new(800.0, 600.0), 1.0);
     document.layout_with_relevance();
     document.drop_element(root);
     assert!(

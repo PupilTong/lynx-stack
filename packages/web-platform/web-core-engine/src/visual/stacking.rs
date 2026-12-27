@@ -21,12 +21,12 @@
 //! `opacity`, so the builder can rely on one invariant: an element with a used
 //! `preserve-3d` opens no group layer, scroll slot or descendant clip.
 
+use crate::layout_engine::style::containment::effective_containment;
+use crate::layout_engine::style::{Contain, PositionProperty};
 use stylo::properties::ComputedValues;
 use stylo::values::computed::Image;
 use stylo::values::computed::motion::OffsetPath;
 use stylo::values::specified::box_::WillChangeBits;
-use web_core_layout::style::containment::effective_containment;
-use web_core_layout::style::{Contain, PositionProperty};
 
 use crate::layout::inline_flow::is_inline_box;
 use crate::layout::skips_contents;
@@ -98,8 +98,8 @@ pub(crate) fn establishes_stacking_context(
 }
 
 pub(crate) fn used_preserve_3d(node: &Node, style: &ComputedValues) -> bool {
+  use crate::layout_engine::style::Overflow;
   use stylo::computed_values::transform_style::T as TransformStyle;
-  use web_core_layout::style::Overflow;
 
   style.get_box().transform_style == TransformStyle::Preserve3d
     && matches!(*style.get_overflow_x(), Overflow::Visible)

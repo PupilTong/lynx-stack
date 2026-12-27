@@ -31,11 +31,11 @@
 //! host lists each element rounding writes (`rounded_layout_committed`) and
 //! the take compares only those.
 
+use crate::layout_engine::geometry::Edges;
+use crate::layout_engine::style::{CoreStyle, PositionProperty};
+use crate::layout_engine::tree::Layout;
 use euclid::default::{Point2D, Rect, Size2D, Vector2D};
 use rustc_hash::{FxHashMap, FxHashSet};
-use web_core_layout::geometry::Edges;
-use web_core_layout::style::{CoreStyle, PositionProperty};
-use web_core_layout::tree::Layout;
 
 use super::anchors::containing_block_generator;
 use super::inline_flow::is_inline_content;
@@ -232,8 +232,8 @@ impl Document {
 #[cfg(test)]
 #[allow(clippy::float_cmp)]
 mod tests {
+  use crate::layout_engine::text::FontBlob;
   use euclid::default::{Point2D, Rect, Size2D, Vector2D};
-  use web_core_layout::text::FontBlob;
 
   use super::FixedContainingBlock;
   use crate::test_common::Doc;
@@ -343,7 +343,7 @@ mod tests {
     );
     doc.define_lynx_text("text");
     doc.dom.register_fonts(FontBlob::from_static(include_bytes!(
-      "../../../web-core-layout/tests/fixtures/Ahem.ttf"
+      "../../tests/fixtures/Ahem.ttf"
     )));
     let text = doc.el(doc.root, "text");
     let run = doc.dom.create_text_node("aa");

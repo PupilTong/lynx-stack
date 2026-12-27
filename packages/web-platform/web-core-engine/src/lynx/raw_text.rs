@@ -99,7 +99,7 @@ mod tests {
 
   const RAW_TEXT_TAG: &str = "raw-text";
   const TEXT_ATTRIBUTE: &str = "text";
-  const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
   fn text_element(document: &mut LynxDocument) -> NodeId {
     child(document, "text", "font-family: Ahem; font-size: 20px")

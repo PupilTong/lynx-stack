@@ -3,19 +3,19 @@
 // LICENSE file in the root directory of this source tree.
 
 //! Post-flush computed-style views lending Stylo [`ComputedValues`] directly
-//! to web-core-layout without cloning its `Arc` or re-entering Stylo's runtime
+//! to `layout_engine` without cloning its `Arc` or re-entering Stylo's runtime
 //! borrow checker.
 
-use stylo::properties::ComputedValues;
-use stylo::values::computed::motion::OffsetPath;
-use stylo::values::specified::box_::WillChangeBits;
-use web_core_layout::geometry::Size;
-use web_core_layout::style::containment::effective_containment;
-use web_core_layout::style::{
+use crate::layout_engine::geometry::Size;
+use crate::layout_engine::style::containment::effective_containment;
+use crate::layout_engine::style::{
   Contain, ContainIntrinsicSize, ContentVisibility, CoreStyle, Display, FlexboxStyle,
   GridLanesStyle, GridStyle, LinearStyle, LynxTextStyle, PositionProperty, RelativeStyle,
   TextContainerStyle, TextRunStyle,
 };
+use stylo::properties::ComputedValues;
+use stylo::values::computed::motion::OffsetPath;
+use stylo::values::specified::box_::WillChangeBits;
 
 use super::committed_box;
 use crate::tree::node::Node;
@@ -291,7 +291,7 @@ impl CoreStyle for StyleView<'_> {
 
 pub(crate) fn reads_percentage_basis(node: &Node, style: &ComputedValues) -> bool {
   super::paragraph::establishes_paragraph(display_mode(node, *style.get_display()))
-    || web_core_layout::style::box_model_reads_percentage_basis(&StyleView::with_values(
+    || crate::layout_engine::style::box_model_reads_percentage_basis(&StyleView::with_values(
       node, style,
     ))
 }
@@ -384,7 +384,7 @@ pub(crate) fn inline_style_of(node: &Node) -> &ComputedValues {
 mod tests {
   use core::mem::size_of;
 
-  use web_core_layout::style::Display;
+  use crate::layout_engine::style::Display;
 
   use super::{DisplayMode, StyleView, TextRunView, mode_of};
   use crate::tree::custom::UsedDisplay;

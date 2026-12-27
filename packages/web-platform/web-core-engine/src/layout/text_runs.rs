@@ -36,10 +36,12 @@
 //! line's end has no part in its alignment, and a preserved tab is a space in
 //! a run's text whose width only its advance has.
 
+use crate::layout_engine::text::block::{PlacedBox, SourceItem};
+use crate::layout_engine::text::paragraph::{
+  Direction, LineItem, ParagraphLines, RunFont, TextLine,
+};
 use euclid::default::{Point2D, Rect, Size2D};
 use smallvec::SmallVec;
-use web_core_layout::text::block::{PlacedBox, SourceItem};
-use web_core_layout::text::paragraph::{Direction, LineItem, ParagraphLines, RunFont, TextLine};
 
 use crate::editing::offsets::byte_of_unit_floor;
 use crate::layout::generates_no_box;
@@ -196,7 +198,7 @@ impl LaidOutText<'_> {
 
   fn run<'t>(
     &'t self,
-    run: &web_core_layout::text::paragraph::LineRun<'t>,
+    run: &crate::layout_engine::text::paragraph::LineRun<'t>,
   ) -> Option<LaidOutRun<'t>> {
     let style_index = run.style_index();
     if !self.paragraph.draws(style_index) || run.glyph_run().glyphs().next().is_none() {
@@ -315,14 +317,13 @@ impl core::fmt::Debug for LaidOutLine<'_> {
 
 #[cfg(test)]
 mod tests {
-  use web_core_layout::text::FontBlob;
+  use crate::layout_engine::text::FontBlob;
 
   use super::*;
   use crate::style::engine::StylesheetOrigin;
 
-  const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
-  const ROBOTO: &[u8] =
-    include_bytes!("../../../web-core-layout/tests/fixtures/Roboto-Regular.ttf");
+  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
+  const ROBOTO: &[u8] = include_bytes!("../../tests/fixtures/Roboto-Regular.ttf");
 
   #[derive(Debug, PartialEq)]
   enum Seen {

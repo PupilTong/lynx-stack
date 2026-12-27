@@ -959,7 +959,7 @@ mod tests {
   fn needs_layout(doc: &Doc) -> bool {
     let viewport = doc.dom.viewport_size();
     doc.dom.layout_needs_pass(
-      web_core_layout::geometry::Size::new(viewport.width, viewport.height),
+      crate::layout_engine::geometry::Size::new(viewport.width, viewport.height),
       doc.dom.device().device_pixel_ratio().get(),
     )
   }

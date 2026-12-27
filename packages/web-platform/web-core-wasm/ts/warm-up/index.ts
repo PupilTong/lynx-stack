@@ -20,7 +20,7 @@
 // shares the module's compiled code with the views' and nothing else.
 
 import { Engine, FontFile, initSync } from '../engine/web_core_wasm.js';
-import font from '../../../web-core-layout/tests/fixtures/Ahem.ttf';
+import font from '../../../web-core-engine/tests/fixtures/Ahem.ttf';
 import bundle from './card.xml';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;

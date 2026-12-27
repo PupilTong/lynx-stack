@@ -20,9 +20,9 @@
 //! selectable element's selection text is its paragraph's source text, so
 //! the same conversions serve it.
 
+use crate::layout_engine::text::paragraph::OffsetMap;
 use euclid::default::{Point2D, Vector2D};
 use parley::{Cursor, Layout, Selection};
-use web_core_layout::text::paragraph::OffsetMap;
 
 use super::ByteSelection;
 use super::offsets::{byte_of_unit_floor, unit_of_byte};

@@ -26,8 +26,8 @@ fn box_of(
   doc: &Doc,
   id: crate::tree::document::NodeId,
 ) -> (
-  web_core_layout::geometry::Point<f32>,
-  web_core_layout::geometry::Size<f32>,
+  crate::layout_engine::geometry::Point<f32>,
+  crate::layout_engine::geometry::Size<f32>,
 ) {
   let layout = doc.dom.rounded_layout(id).expect("the element is laid out");
   (layout.location, layout.size)
@@ -43,7 +43,7 @@ const SLIDE: &str = "
 
 #[test]
 fn an_animated_font_size_remeasures_the_text_it_scales() {
-  const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
   let mut doc = Doc::with_css(
     "@keyframes grow { from { font-size: 16px; } to { font-size: 32px; } }
@@ -55,7 +55,7 @@ fn an_animated_font_size_remeasures_the_text_it_scales() {
   assert_eq!(
     doc
       .dom
-      .register_fonts(web_core_layout::text::FontBlob::from_static(AHEM)),
+      .register_fonts(crate::layout_engine::text::FontBlob::from_static(AHEM)),
     1,
     "Ahem gives every glyph an exact one-em advance"
   );
@@ -717,7 +717,7 @@ fn an_animation_moved_under_a_hidden_parent_starts_again_when_the_parent_is_show
   doc.flush();
   assert_eq!(
     box_of(&doc, mover).1,
-    web_core_layout::geometry::Size::new(20.0, 20.0)
+    crate::layout_engine::geometry::Size::new(20.0, 20.0)
   );
   assert_slides_from_its_start(&mut doc, mover, 6.0);
 }
@@ -747,11 +747,11 @@ fn a_tick_between_a_move_and_the_flush_lays_out_what_changed() {
   doc.flush();
   assert_eq!(
     box_of(&doc, child).1,
-    web_core_layout::geometry::Size::new(90.0, 20.0)
+    crate::layout_engine::geometry::Size::new(90.0, 20.0)
   );
   assert_eq!(
     box_of(&doc, wrap).1,
-    web_core_layout::geometry::Size::new(90.0, 20.0)
+    crate::layout_engine::geometry::Size::new(90.0, 20.0)
   );
 }
 

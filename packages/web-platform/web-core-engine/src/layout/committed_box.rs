@@ -50,16 +50,16 @@
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::layout_engine::compute::{compute_skipped_contents_size, used_border, used_padding};
+use crate::layout_engine::geometry::Size;
+use crate::layout_engine::style::{
+  Contain, ContainIntrinsicSize, ContainerType, ContentVisibility, CoreStyle,
+};
+use crate::layout_engine::tree::{LayoutInput, LayoutOutput};
 use rustc_hash::FxHashMap;
 use stylo::properties::ComputedValues;
 use stylo::values::computed::Length;
 use stylo::values::generics::NonNegative;
-use web_core_layout::compute::{compute_skipped_contents_size, used_border, used_padding};
-use web_core_layout::geometry::Size;
-use web_core_layout::style::{
-  Contain, ContainIntrinsicSize, ContainerType, ContentVisibility, CoreStyle,
-};
-use web_core_layout::tree::{LayoutInput, LayoutOutput};
 
 use super::style::{StyleView, skips_contents};
 use crate::tree::document::{NodeId, NodeSlot, TreeArenas};

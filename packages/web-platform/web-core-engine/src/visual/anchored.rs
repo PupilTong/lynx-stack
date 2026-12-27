@@ -24,10 +24,10 @@
 
 use std::ops::Range;
 
+use crate::layout_engine::tree::AnchorOutcome;
 use euclid::default::{Transform3D, Vector2D};
 use rustc_hash::FxHashMap;
 use stylo::values::specified::position::PositionVisibility;
-use web_core_layout::tree::AnchorOutcome;
 
 use super::{VisualOrder, space};
 use crate::layout::anchors::{ScrollAdjust, mask, scroll_adjustment_ancestors};

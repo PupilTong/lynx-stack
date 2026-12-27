@@ -29,18 +29,18 @@
 use std::borrow::Cow;
 use std::hash::Hasher;
 
-use stylo::properties::ComputedValues;
-use web_core_layout::compute::LeafMeasureInput;
-use web_core_layout::geometry::{Edges, Point, Rect, Size};
-use web_core_layout::style::{CoreStyle, PositionProperty};
-use web_core_layout::text::block::PlacedBox;
-use web_core_layout::text::inline::{
+use crate::layout_engine::compute::LeafMeasureInput;
+use crate::layout_engine::geometry::{Edges, Point, Rect, Size};
+use crate::layout_engine::style::{CoreStyle, PositionProperty};
+use crate::layout_engine::text::block::PlacedBox;
+use crate::layout_engine::text::inline::{
   InlineAtom, InlineBoxOpen, InlineEdges, InlineFlow, InlineFlowItem, InlineFlowStyle, InlineRun,
 };
-use web_core_layout::text::paragraph::{
+use crate::layout_engine::text::paragraph::{
   BreakStyle, Direction, OverflowWrap, RunStyle, VerticalAlign,
 };
-use web_core_layout::tree::{AvailableSpace, LayoutTree};
+use crate::layout_engine::tree::{AvailableSpace, LayoutTree};
+use stylo::properties::ComputedValues;
 
 use crate::layout::paragraph::{
   AtomOffset, BlockBox, Collected, OutOfFlowBox, OwnedItem, Placement, TextStore,
@@ -95,7 +95,7 @@ pub(crate) fn is_inline_content(node: &Node) -> bool {
 }
 
 pub(crate) fn is_inline_box(node: &Node) -> bool {
-  use web_core_layout::style::Display;
+  use crate::layout_engine::style::Display;
   if !node.is_element() || node.is_replaced() || node.is_lynx_text() {
     return false;
   }
@@ -131,7 +131,7 @@ fn role_of(node: &Node, view: &StyleView<'_>) -> Role {
     DisplayMode::Contents => Role::Contents,
     DisplayMode::BlockFlow
       if node.used_display(*view.values().get_display())
-        == web_core_layout::style::Display::Inline
+        == crate::layout_engine::style::Display::Inline
         && !node.is_replaced() =>
     {
       Role::InlineBox
@@ -270,9 +270,9 @@ fn open_of(view: &StyleView<'_>, basis: Option<f32>) -> OwnedItem<'static> {
 
 fn used_insets(view: &StyleView<'_>, basis: Option<f32>) -> (Edges<f32>, Edges<f32>, Edges<f32>) {
   (
-    web_core_layout::compute::used_margins(view, basis),
-    web_core_layout::compute::used_border(view),
-    web_core_layout::compute::used_padding(view, basis),
+    crate::layout_engine::compute::used_margins(view, basis),
+    crate::layout_engine::compute::used_border(view),
+    crate::layout_engine::compute::used_padding(view, basis),
   )
 }
 
@@ -304,7 +304,7 @@ fn vertical_align(style: &ComputedValues) -> VerticalAlign {
   }
 }
 
-fn atom_baseline(node: &Node, output: &web_core_layout::tree::LayoutOutput) -> Option<f32> {
+fn atom_baseline(node: &Node, output: &crate::layout_engine::tree::LayoutOutput) -> Option<f32> {
   use stylo::values::computed::BaselineSource;
   let view = StyleView::of(node);
   let line_boxes = matches!(
@@ -427,7 +427,7 @@ fn refresh(
   let items = items_of(tree, &collected);
   let basis_sensitive_insets = collected.iter().any(|entry| {
     matches!(entry.item, OwnedItem::Open { .. })
-      && web_core_layout::style::style_edges_depend_on_inline_basis(&StyleView::of(
+      && crate::layout_engine::style::style_edges_depend_on_inline_basis(&StyleView::of(
         tree.at(entry.source),
       ))
   });
@@ -503,7 +503,7 @@ fn resolve_percent_alignments(
         StyleView::of(tree.at(entry.source)).values(),
       ));
       let (context, _) = state.text_store_parts(element);
-      let line_height = web_core_layout::text::paragraph::used_line_height(context, &style);
+      let line_height = crate::layout_engine::text::paragraph::used_line_height(context, &style);
       entry.item = OwnedItem::Atom {
         vertical_align: VerticalAlign::Length(fraction * line_height),
       };
@@ -551,11 +551,11 @@ fn items_of<'a>(tree: &TreeArenas, collected: &'a [Collected<'_>]) -> Vec<Inline
 
 fn percentage_basis(
   view: &StyleView<'_>,
-  input: &web_core_layout::tree::LayoutInput,
+  input: &crate::layout_engine::tree::LayoutInput,
 ) -> Option<f32> {
   let width = input.known_dimensions.width.or(input.parent_size.width)?;
-  let border = web_core_layout::compute::used_border(view);
-  let padding = web_core_layout::compute::used_padding(view, input.parent_size.width);
+  let border = crate::layout_engine::compute::used_border(view);
+  let padding = crate::layout_engine::compute::used_padding(view, input.parent_size.width);
   Some((width - border.horizontal_sum() - padding.horizontal_sum()).max(0.0))
 }
 
@@ -613,11 +613,11 @@ fn shrink_to_fit(
       .compute_layout(
         state,
         atom,
-        web_core_layout::tree::LayoutInput::measure(
+        crate::layout_engine::tree::LayoutInput::measure(
           Size::new(None, None),
           containing,
           Size::new(space, AvailableSpace::MaxContent),
-          web_core_layout::tree::RequestedAxis::Horizontal,
+          crate::layout_engine::tree::RequestedAxis::Horizontal,
         ),
       )
       .size
@@ -644,7 +644,7 @@ fn size_atoms(
   let mut placed = Vec::with_capacity(atoms.len());
   for &(atom, item) in atoms {
     let view = tree.style(atom);
-    let margin = web_core_layout::compute::used_margins(&view, containing.width);
+    let margin = crate::layout_engine::compute::used_margins(&view, containing.width);
     let available = line.map(|line| (line - margin.horizontal_sum()).max(0.0));
     let width = match (atom_width(tree.at(atom), &view), available) {
       (AtomWidth::ShrinkToFit, Some(available)) => {
@@ -659,18 +659,18 @@ fn size_atoms(
       ATOM_SPACE,
     );
     let output = if measure_input.goal.commits() {
-      web_core_layout::compute::compute_inline_box_layout(
+      crate::layout_engine::compute::compute_inline_box_layout(
         tree, state, atom, known, containing, space,
       )
     } else {
       tree.compute_layout(
         state,
         atom,
-        web_core_layout::tree::LayoutInput::measure(
+        crate::layout_engine::tree::LayoutInput::measure(
           known,
           containing,
           space,
-          web_core_layout::tree::RequestedAxis::Both,
+          crate::layout_engine::tree::RequestedAxis::Both,
         )
         .reading_first_baseline(true),
       )
@@ -697,9 +697,9 @@ pub(crate) fn compute_inline_flow_layout(
   tree: &TreeArenas,
   state: &mut DocumentLayoutState,
   element: NodeSlot,
-  input: web_core_layout::tree::LayoutInput,
-) -> web_core_layout::tree::LayoutOutput {
-  use web_core_layout::compute::compute_text_block_layout as compute_block_box;
+  input: crate::layout_engine::tree::LayoutInput,
+) -> crate::layout_engine::tree::LayoutOutput {
+  use crate::layout_engine::compute::compute_text_block_layout as compute_block_box;
 
   let view = StyleView::of(tree.at(element));
   let percentages = percentage_basis(&view, &input);
@@ -754,7 +754,7 @@ fn out_of_flow_boxes(
   let flow = &store.flow;
   let origin = block.content_origin();
   let rtl =
-    |node: &Node| StyleView::of(node).direction() == web_core_layout::style::direction::T::Rtl;
+    |node: &Node| StyleView::of(node).direction() == crate::layout_engine::style::direction::T::Rtl;
   let block_rtl = rtl(tree.at(element));
   found
     .iter()
@@ -800,7 +800,7 @@ fn inline_box_padding_box(store: &InlineFlowStore, id: NodeId, rtl: bool) -> Opt
   };
   let first = of_box().find(|fragment| fragment.first)?;
   let last = of_box().rev().find(|fragment| fragment.last)?;
-  let padding_box = |fragment: &web_core_layout::text::inline::InlineFragment| {
+  let padding_box = |fragment: &crate::layout_engine::text::inline::InlineFragment| {
     let border = insets.border;
     let (start, end) = (fragment.first, fragment.last);
     let (left, right) = if rtl { (end, start) } else { (start, end) };
@@ -827,16 +827,16 @@ fn inline_box_padding_box(store: &InlineFlowStore, id: NodeId, rtl: bool) -> Opt
 mod tests {
   #![allow(clippy::float_cmp)]
 
+  use crate::layout_engine::geometry::Size;
+  use crate::layout_engine::text::FontBlob;
+  use crate::layout_engine::text::paragraph::LineGeometry;
   use euclid::default::Point2D;
-  use web_core_layout::geometry::Size;
-  use web_core_layout::text::FontBlob;
-  use web_core_layout::text::paragraph::LineGeometry;
 
   use crate::style::engine::StylesheetOrigin;
   use crate::test_common::shown_text;
   use crate::tree::document::{Document, NodeId};
 
-  const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
   impl Document {
     pub(crate) fn make_anonymous_block(&mut self, id: NodeId) {
@@ -858,7 +858,7 @@ mod tests {
     }
   }
 
-  fn line_geometry(flow: &web_core_layout::text::inline::InlineFlow) -> Vec<LineGeometry> {
+  fn line_geometry(flow: &crate::layout_engine::text::inline::InlineFlow) -> Vec<LineGeometry> {
     flow
       .laid_out()
       .lines()
@@ -1196,7 +1196,7 @@ mod tests {
         .layout_computed_style()
         .expect("styled")
         .get_display(),
-      web_core_layout::style::Display::Inline
+      crate::layout_engine::style::Display::Inline
     );
     assert!(!super::is_inline_box(doc.get(span).expect("live")));
     assert!(super::is_inline_box(doc.get(link).expect("live")));
@@ -1561,7 +1561,7 @@ mod tests {
 
   #[test]
   fn a_probe_at_another_width_hands_the_atoms_back_their_committed_sizes() {
-    use web_core_layout::tree::{AvailableSpace, LayoutInput, LayoutTree, RequestedAxis};
+    use crate::layout_engine::tree::{AvailableSpace, LayoutInput, LayoutTree, RequestedAxis};
 
     let (mut doc, p) = flow_page(100.0, "");
     doc.add_stylesheet(CARD, StylesheetOrigin::UserAgent);
@@ -1876,7 +1876,7 @@ mod tests {
 
   fn requesting_page(locale: &str) -> (Document, NodeId) {
     let (mut doc, p) = flow_page(400.0, "");
-    let mut context = web_core_layout::text::TextContext::without_system_fonts();
+    let mut context = crate::layout_engine::text::TextContext::without_system_fonts();
     assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
     assert!(context.set_locale(locale));
     context.request_fallbacks();
@@ -1901,8 +1901,7 @@ mod tests {
 
   #[test]
   fn a_fallback_answer_relayouts_only_the_paragraphs_that_missed_its_scripts() {
-    const ROBOTO: &[u8] =
-      include_bytes!("../../../web-core-layout/tests/fixtures/Roboto-Regular.ttf");
+    const ROBOTO: &[u8] = include_bytes!("../../tests/fixtures/Roboto-Regular.ttf");
     let (mut doc, latin) = requesting_page("uk");
     text(&mut doc, latin, "aaaa");
     let page = doc.document_element().id();
@@ -2004,8 +2003,7 @@ mod tests {
     );
   }
 
-  const EMOJI: &[u8] =
-    include_bytes!("../../../web-core-layout/tests/fixtures/NotoColorEmoji-Subset.ttf");
+  const EMOJI: &[u8] = include_bytes!("../../tests/fixtures/NotoColorEmoji-Subset.ttf");
 
   #[test]
   fn an_emoji_request_names_its_characters_and_its_answer_relayouts_the_waiters() {

@@ -40,13 +40,13 @@
 //! layout's clamp when the scrolling area shrinks is one more adjustment in
 //! the same sum.
 
+use crate::layout_engine::style::PositionProperty;
 use euclid::default::{Rect, Vector2D};
 use smallvec::SmallVec;
 use stylo::computed_values::overflow_anchor::T as OverflowAnchor;
 use stylo::properties::ComputedValues;
 use stylo::servo_arc::Arc;
 use stylo::values::computed::{ContentVisibility, ScrollSnapAxis, ScrollSnapStrictness};
-use web_core_layout::style::PositionProperty;
 
 use super::snap::scroll_padding;
 use super::{ScrollBox, is_scroll_container};

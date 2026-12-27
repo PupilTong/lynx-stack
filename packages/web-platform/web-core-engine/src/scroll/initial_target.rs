@@ -25,10 +25,10 @@
 //! re-scrolls, so a user who scrolls away is not dragged back by the next
 //! layout.
 
+use crate::layout_engine::style::CoreStyle;
 use euclid::default::Vector2D;
 use smallvec::SmallVec;
 use stylo::computed_values::scroll_initial_target::T as ScrollInitialTarget;
-use web_core_layout::style::CoreStyle;
 
 use super::ScrollBehavior;
 use super::into_view::ScrollLogicalPosition;

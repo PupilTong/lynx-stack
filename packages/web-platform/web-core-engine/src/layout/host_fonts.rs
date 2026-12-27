@@ -3,10 +3,10 @@
 // LICENSE file in the root directory of this source tree.
 
 //! The fonts of a host that has no platform fonts and registers its own.
-//! What each means is `web-core-layout`'s (`src/text/context/host_fonts.rs`); a change here
+//! What each means is `layout_engine`'s (`text/context/host_fonts.rs`); a change here
 //! lays every paragraph out again.
 
-use web_core_layout::text::{FontBlob, TextContext};
+use crate::layout_engine::text::{FontBlob, TextContext};
 
 use crate::tree::document::Document;
 

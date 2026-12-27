@@ -14,25 +14,27 @@
 
 use std::collections::hash_map::Entry;
 
-use rustc_hash::FxHashSet;
-use smallvec::SmallVec;
-use stylo::values::generics::position::PreferredRatio;
 #[cfg(feature = "layout-test-utils")]
-use web_core_layout::compute::compute_leaf_layout_with_measurement_for_testing;
-use web_core_layout::compute::{
+use crate::layout_engine::compute::compute_leaf_layout_with_measurement_for_testing;
+use crate::layout_engine::compute::{
   NaturalSize, compute_absolute_layout, compute_boundary_relayout, compute_cached_layout,
   compute_flexbox_layout, compute_grid_lanes_layout, compute_grid_layout, compute_hoisted_layout,
   compute_leaf_layout, compute_linear_layout, compute_relative_layout, compute_root_layout,
   compute_skipped_contents_size, hide_skipped_contents, hide_subtree,
   round_layout_subtree_with as round_with,
 };
-use web_core_layout::geometry::{Edges, Point, Rect, Size};
-use web_core_layout::invalidate::is_relayout_boundary;
-use web_core_layout::style::{CoreStyle, DashedIdent, PhysicalAxis, PositionProperty, TreeScoped};
-use web_core_layout::tree::{
+use crate::layout_engine::geometry::{Edges, Point, Rect, Size};
+use crate::layout_engine::invalidate::is_relayout_boundary;
+use crate::layout_engine::style::{
+  CoreStyle, DashedIdent, PhysicalAxis, PositionProperty, TreeScoped,
+};
+use crate::layout_engine::tree::{
   AnchorOutcome, AnchorSpec, AvailableSpace, HoistedChild, Layout, LayoutInput, LayoutOutput,
   LayoutSlot, LayoutTree,
 };
+use rustc_hash::FxHashSet;
+use smallvec::SmallVec;
+use stylo::values::generics::position::PreferredRatio;
 
 use super::inline_flow::compute_inline_flow_layout;
 use super::paragraph::{establishes_paragraph, replaces_children};

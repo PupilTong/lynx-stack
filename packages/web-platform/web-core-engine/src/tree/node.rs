@@ -10,6 +10,9 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc as StdArc, LazyLock};
 
+#[cfg(feature = "layout-test-utils")]
+use crate::layout_engine::compute::LeafMetrics;
+use crate::layout_engine::compute::NaturalSize;
 use selectors::matching::ElementSelectorFlags;
 use smallvec::SmallVec;
 use stylo::LocalName;
@@ -23,9 +26,6 @@ use stylo::stylesheets::UrlExtraData;
 use stylo::values::computed::Display;
 use stylo_atoms::Atom;
 use stylo_dom::ElementState;
-#[cfg(feature = "layout-test-utils")]
-use web_core_layout::compute::LeafMetrics;
-use web_core_layout::compute::NaturalSize;
 
 use crate::render::picture::PictureKey;
 use crate::tree::arena::{ArenaPtr, ChildList};
@@ -1257,8 +1257,8 @@ impl ExactSizeIterator for ChildrenIter<'_> {}
 mod tests {
   use std::sync::atomic::AtomicIsize;
 
+  use crate::layout_engine::text::FontBlob;
   use stylo::dom::TElement;
-  use web_core_layout::text::FontBlob;
 
   use super::*;
   use crate::tree::document::Document;

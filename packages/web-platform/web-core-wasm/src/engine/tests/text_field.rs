@@ -306,7 +306,7 @@ fn the_hints_follow_the_field_as_web_core_has_them() {
 #[test]
 fn an_unsized_field_is_twenty_characters_wide() {
   const ROBOTO: &[u8] =
-    include_bytes!("../../../../web-core-layout/tests/fixtures/Roboto-Regular.ttf");
+    include_bytes!("../../../../web-core-engine/tests/fixtures/Roboto-Regular.ttf");
   for (tag, height) in [("x-input", 18.47), ("x-textarea", 36.92)] {
     let mut page = Page::new("");
     page

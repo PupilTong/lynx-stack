@@ -664,13 +664,13 @@ fn overrides(
 mod tests {
   #![allow(clippy::float_cmp)]
 
-  use web_core_layout::text::FontBlob;
+  use crate::layout_engine::text::FontBlob;
 
   use crate::test_common::Doc;
   use crate::tree::document::NodeId;
   use crate::tree::node::Node;
 
-  const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
   fn doc(css: &str) -> Doc {
     let mut doc = Doc::with_css(&format!(
@@ -936,11 +936,11 @@ mod tests {
     );
   }
 
-  fn committed_output(doc: &mut Doc, id: NodeId) -> web_core_layout::tree::LayoutOutput {
+  fn committed_output(doc: &mut Doc, id: NodeId) -> crate::layout_engine::tree::LayoutOutput {
     let slot = doc.dom.live_slot(id);
     let (tree, state) = doc.dom.layout_parts();
     let committed = state.get(slot).expect("laid out").slot.committed_input();
-    web_core_layout::tree::LayoutTree::compute_layout(
+    crate::layout_engine::tree::LayoutTree::compute_layout(
       tree,
       state,
       slot,

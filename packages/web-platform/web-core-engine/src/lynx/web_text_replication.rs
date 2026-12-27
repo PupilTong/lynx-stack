@@ -45,7 +45,7 @@ use super::test_support::{
 };
 use super::{LynxDocument, PageConfig};
 
-const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
 const TEXT_ATTRIBUTE: &str = "text";
 

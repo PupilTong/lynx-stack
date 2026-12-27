@@ -98,9 +98,9 @@ const OWN = new Set([
 ]);
 const roboto = path.resolve(
   crate,
-  '../web-core-layout/tests/fixtures/Roboto-Regular.ttf',
+  '../web-core-engine/tests/fixtures/Roboto-Regular.ttf',
 );
-const ahem = path.resolve(crate, '../web-core-layout/tests/fixtures/Ahem.ttf');
+const ahem = path.resolve(crate, '../web-core-engine/tests/fixtures/Ahem.ttf');
 // macOS only: the repository has no font with Chinese punctuation.
 const han = '/System/Library/Fonts/Hiragino Sans GB.ttc';
 

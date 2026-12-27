@@ -16,7 +16,7 @@ use crate::engine::{FontError, FontLoad, RunOffset, Viewport};
 use crate::ops::Kind;
 
 const ROBOTO: &[u8] =
-  include_bytes!("../../../../web-core-layout/tests/fixtures/Roboto-Regular.ttf");
+  include_bytes!("../../../../web-core-engine/tests/fixtures/Roboto-Regular.ttf");
 
 const CSS: &str = "page { display: flex; flex-direction: column; align-items: flex-start; }
 text { font-family: Ahem; font-size: 10px; color: rgb(0, 0, 0); }

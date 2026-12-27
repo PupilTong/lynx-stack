@@ -21,7 +21,7 @@ const font = (name: string): Uint8Array<ArrayBuffer> =>
     readFileSync(
       path.join(
         import.meta.dirname,
-        '../../web-core-layout/tests/fixtures',
+        '../../web-core-engine/tests/fixtures',
         name,
       ),
     ),

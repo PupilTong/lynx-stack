@@ -213,8 +213,8 @@ sources are passed over: `local()`, since the engine sees no installed font, and
 a WOFF or WOFF2 file, with a `console.warn` that names the file and the reason
 above.
 
-The engine always reports the characters no face covers. `web-core-layout` and
-`web-core-engine` decide what is asked and when: each script once per weight and load, emoji apart, no frame
+The engine always reports the characters no face covers. `web-core-engine`
+decides what is asked and when: each script once per weight and load, emoji apart, no frame
 waiting for an answer. A face of `addEngineFont` counts for every text, also
 one whose `font-family` does not name it
 (`Document::register_covering_fallback_fonts`). After a flush the program posts

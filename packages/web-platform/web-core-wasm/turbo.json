@@ -13,8 +13,6 @@
         "../web-core/scripts/wasm-bindgen",
         "../web-core-engine/Cargo.toml",
         "../web-core-engine/src/**",
-        "../web-core-layout/Cargo.toml",
-        "../web-core-layout/src/**",
         "../web-core-style-engine/Cargo.toml",
         "../web-core-style-engine/patches/**",
         "../web-core-style-engine/scripts/**",
@@ -36,7 +34,7 @@
         "scripts/bundle-sections.ts",
         "tsconfig*.json",
         "package.json",
-        "../web-core-layout/tests/fixtures/Ahem*"
+        "../web-core-engine/tests/fixtures/Ahem*"
       ],
       "outputs": ["dist/**"]
     }

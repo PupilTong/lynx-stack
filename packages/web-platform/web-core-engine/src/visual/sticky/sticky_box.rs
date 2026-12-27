@@ -7,9 +7,9 @@
 //! nearest boxed ancestor (`layout::boxes`), the used insets, and the scroll
 //! container each axis sticks to.
 
+use crate::layout_engine::geometry::Edges;
+use crate::layout_engine::style::PositionProperty;
 use euclid::default::{Point2D, Rect};
-use web_core_layout::geometry::Edges;
-use web_core_layout::style::PositionProperty;
 
 use super::{axes, containing_block, scrollers};
 use crate::layout::box_parent;

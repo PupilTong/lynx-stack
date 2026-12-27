@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! Box layout over the document tree — the concrete [`web-core-layout`] host.
+//! Box layout over the document tree — the concrete [`layout_engine`](crate::layout_engine) host.
 //!
 //! The root box is laid out in the initial containing block, which is the
 //! viewport. An embedder whose view takes its height from the page
@@ -37,18 +37,18 @@ mod text_runs;
 
 use std::sync::LazyLock;
 
+pub(crate) use crate::layout_engine::compute::NaturalSize;
+pub(crate) use crate::layout_engine::geometry::{Edges, Size};
+use crate::layout_engine::invalidate::is_relayout_boundary;
+pub(crate) use crate::layout_engine::style::TextBrush;
+use crate::layout_engine::style::{CoreStyle, PositionProperty};
+use crate::layout_engine::text::TextContext;
+pub use crate::layout_engine::tree::Layout;
+use crate::layout_engine::tree::LayoutSlot;
 use euclid::default::{Point2D, Rect, Size2D, Vector2D};
 use rustc_hash::FxHashSet;
 use stylo::properties::ComputedValues;
 use stylo::servo_arc::Arc;
-pub(crate) use web_core_layout::compute::NaturalSize;
-pub(crate) use web_core_layout::geometry::{Edges, Size};
-use web_core_layout::invalidate::is_relayout_boundary;
-pub(crate) use web_core_layout::style::TextBrush;
-use web_core_layout::style::{CoreStyle, PositionProperty};
-use web_core_layout::text::TextContext;
-pub use web_core_layout::tree::Layout;
-use web_core_layout::tree::LayoutSlot;
 
 pub use self::boxes::FixedContainingBlock;
 pub(crate) use self::host::lays_out_as_empty_leaf;
@@ -169,7 +169,7 @@ pub(crate) fn natural_size(width: u32, height: u32) -> NaturalSize {
                   layout can present, and rounds harmlessly. It is deliberately not bounded: \
                   the texture limit applies to the decoded bitmap, not to this."
   )]
-  NaturalSize::from_size(web_core_layout::geometry::Size::new(
+  NaturalSize::from_size(crate::layout_engine::geometry::Size::new(
     width as f32,
     height as f32,
   ))
@@ -511,7 +511,10 @@ impl Document {
   }
 
   #[cfg(test)]
-  pub(crate) fn text_block(&self, id: NodeId) -> Option<&web_core_layout::text::block::TextBlock> {
+  pub(crate) fn text_block(
+    &self,
+    id: NodeId,
+  ) -> Option<&crate::layout_engine::text::block::TextBlock> {
     let slot = self.slot(id)?;
     self
       .layout_state()
@@ -544,7 +547,7 @@ impl Document {
   pub(crate) fn inline_flow(
     &self,
     id: NodeId,
-  ) -> Option<&web_core_layout::text::inline::InlineFlow> {
+  ) -> Option<&crate::layout_engine::text::inline::InlineFlow> {
     let slot = self.slot(id)?;
     self
       .layout_state()
@@ -877,8 +880,8 @@ impl<'a> Iterator for ContainingBlockChain<'a> {
 mod tests {
   use std::mem::size_of;
 
+  use crate::layout_engine::text::FontBlob;
   use stylo::invalidation::element::restyle_hints::RestyleHint;
-  use web_core_layout::text::FontBlob;
 
   use super::*;
   use crate::style::engine::StylesheetOrigin;
@@ -1139,7 +1142,7 @@ mod tests {
     assert!(!document.document_element().needs_style_flush());
   }
 
-  const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
   #[test]
   fn a_lynx_text_element_is_a_paragraph_whatever_its_display_computes_to() {
@@ -1448,7 +1451,7 @@ mod tests {
   }
 
   fn label_document_parts(text: &str, width: f32) -> (Document, NodeId, NodeId) {
-    const AHEM: &[u8] = include_bytes!("../../../web-core-layout/tests/fixtures/Ahem.ttf");
+    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
     let mut document: Document = Document::new(crate::tree::document::tests::device(), "page");
     crate::test_common::define_lynx_text(&mut document, "text");
@@ -1534,7 +1537,7 @@ mod tests {
 
   #[test]
   fn a_probe_that_never_commits_is_handed_back_to_its_committed_break() {
-    use web_core_layout::tree::{AvailableSpace, LayoutInput, LayoutTree, RequestedAxis};
+    use crate::layout_engine::tree::{AvailableSpace, LayoutInput, LayoutTree, RequestedAxis};
 
     let (mut document, label, _run) = label_document_parts("hello world", 200.0);
     document.layout();
@@ -1692,7 +1695,7 @@ mod tests {
   #[test]
   #[expect(clippy::float_cmp, reason = "the expected values are exact")]
   fn interpolated_integer_paragraph_limits_relayout_without_reshaping() {
-    use web_core_layout::style::LynxTextStyle;
+    use crate::layout_engine::style::LynxTextStyle;
 
     for (property, initial, limit, samples) in [
       (
@@ -2657,7 +2660,7 @@ mod tests {
     crate::test_common::define_lynx_text(&mut doc, "text");
     assert_eq!(
       doc.register_fonts(FontBlob::from_static(include_bytes!(
-        "../../../web-core-layout/tests/fixtures/Ahem.ttf"
+        "../../tests/fixtures/Ahem.ttf"
       ))),
       1
     );
@@ -2708,7 +2711,7 @@ mod tests {
     crate::test_common::define_lynx_text(&mut doc, "text");
     assert_eq!(
       doc.register_fonts(FontBlob::from_static(include_bytes!(
-        "../../../web-core-layout/tests/fixtures/Ahem.ttf"
+        "../../tests/fixtures/Ahem.ttf"
       ))),
       1
     );
@@ -2772,7 +2775,7 @@ mod tests {
     crate::test_common::define_lynx_text(&mut doc, "text");
     assert_eq!(
       doc.register_fonts(FontBlob::from_static(include_bytes!(
-        "../../../web-core-layout/tests/fixtures/Ahem.ttf"
+        "../../tests/fixtures/Ahem.ttf"
       ))),
       1
     );
@@ -2843,7 +2846,7 @@ mod tests {
     crate::test_common::define_lynx_text(&mut doc, "text");
     assert_eq!(
       doc.register_fonts(FontBlob::from_static(include_bytes!(
-        "../../../web-core-layout/tests/fixtures/Ahem.ttf"
+        "../../tests/fixtures/Ahem.ttf"
       ))),
       1
     );
