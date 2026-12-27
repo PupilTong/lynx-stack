@@ -6,14 +6,14 @@
 // `web-core-wasm:system-info` ESM in both realms, so the MTS and the BTS cannot
 // report different runtime constants.
 //
-// `platform`, `runtimeType` and `lynxSdkVersion` name the runtime this engine
+// `platform` and `lynxSdkVersion` name the runtime this engine
 // is: the selected runtime target, independent of the minimum SDK a card was
 // compiled for. The screen members come from the page: the MTS realm
 // passes the numbers its boot text was written with, and the BTS passes the
 // MTS realm's whole `SystemInfo`, which the `initialize` message carries.
 
 /**
- * A frozen `SystemInfo`: the three runtime constants, then the members of
+ * A frozen `SystemInfo`: the two runtime constants, then the members of
  * `screen` — `pixelRatio`, `pixelWidth` and `pixelHeight` as a view's realm
  * passes them, or another realm's whole `SystemInfo`, whose constants are
  * these — over them. Without a screen it is the constants alone.
@@ -23,7 +23,6 @@ export function createSystemInfo(
 ): Readonly<Record<string, unknown>> {
   return Object.freeze({
     platform: 'headless',
-    runtimeType: 'browser',
     lynxSdkVersion: '4.1.0',
     ...screen,
   });

@@ -10,10 +10,9 @@ import { describe, expect, it } from '@rstest/core';
 import { createSystemInfo } from '../../ts/builtins/system-info.ts';
 
 describe('createSystemInfo', () => {
-  it('answers the three runtime constants without a screen', () => {
+  it('answers the two runtime constants without a screen', () => {
     expect(createSystemInfo()).toEqual({
       platform: 'headless',
-      runtimeType: 'browser',
       lynxSdkVersion: '4.1.0',
     });
   });
@@ -29,7 +28,6 @@ describe('createSystemInfo', () => {
     const info = createSystemInfo(screen);
     expect(info).toEqual({
       platform: 'headless',
-      runtimeType: 'browser',
       lynxSdkVersion: '4.1.0',
       pixelRatio: 2,
       pixelWidth: 750,
