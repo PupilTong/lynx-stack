@@ -7,7 +7,11 @@ the patched stylo of `web-core-style-engine`, box and text layout through
 order that `content-visibility: auto` reads.
 
 The crate draws nothing. A host creates and places its own elements from what
-the document answers. `link` is the one public module.
+the document answers. It names the engine through the public module `link`.
+
+`lynx` is the Lynx layer over this generic document engine: the built-in
+elements with their UA style sheet, and in `lynx::page` the page configuration
+and the contract with the runtime's script. It uses the engine through `link`.
 
 ## Tests
 

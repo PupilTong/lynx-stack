@@ -6,10 +6,10 @@
 //!
 //! The patched stylo's `overflow` keywords have no `auto`, and the three
 //! non-`visible` values differ: `scroll` is user-scrollable; `hidden` is a
-//! scroll container that moves only programmatically, since conflating it
-//! with `scroll` would make every author-hidden box drag-scrollable; `clip`
-//! is no scroll container at all. The Lynx UA default is `clip`, and that
-//! sheet belongs to `web-core-elements`, not to this crate.
+//! scroll container that moves only programmatically, since conflating it with
+//! `scroll` would make every author-hidden box drag-scrollable; `clip` is no
+//! scroll container at all. The Lynx UA default is `clip`, and that sheet is
+//! [`crate::lynx`]'s.
 //!
 //! Offsets are admitted against live geometry on every read, so a relayout
 //! that shrinks the scrolling area, or a restyle that stops the box being a

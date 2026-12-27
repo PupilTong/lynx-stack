@@ -9,12 +9,12 @@
 //! runs can share a line.
 //!
 //! Children are classified by kind and computed display, never by tag name:
-//! this crate must not contain Lynx element vocabulary, and does not
-//! need to, because the host marks Lynx text elements
+//! outside [`crate::lynx`] the crate contains no Lynx element vocabulary, and
+//! this module does not need it, because the host marks Lynx text elements
 //! ([`crate::tree::custom::CustomElement::is_lynx_text`]) and the Lynx UA
-//! sheet encodes the rest as display values. Any other box child is one
-//! atomic inline box, never recursed into, which is what keeps an inline
-//! `<view>`'s inner text out of this paragraph.
+//! sheet encodes the rest as display values. Any other box child is one atomic
+//! inline box, never recursed into, which is what keeps an inline `<view>`'s
+//! inner text out of this paragraph.
 
 use std::borrow::Cow;
 

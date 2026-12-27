@@ -4,11 +4,11 @@
 
 //! The link: the only paths an embedder names.
 //!
-//! Every other module of this crate is private and the crate root re-exports
-//! nothing, so an item is named from outside through here or not at all.
-//! An item is re-exported because the runtime (`web-core-wasm`,
-//! `web-core-elements`) names it; a type the runtime only holds
-//! a value of is not here. The `layout-test-utils` feature adds what the
+//! Every other module of the document engine is private and the crate root
+//! re-exports nothing, so an item of it is named from outside through here or
+//! not at all. [`crate::lynx`] names it through here too. An item is
+//! re-exported because the runtime or `lynx` names it; a type they only hold a
+//! value of is not here. The `layout-test-utils` feature adds what the
 //! benchmarks name. The crate denies `unreachable_pub`, so a `pub` item that
 //! nothing here reaches fails the build. `Document::matched_styles` and
 //! `Document::box_model`, with the types they answer, have no caller yet: they
