@@ -466,21 +466,6 @@ export class EventTarget {
 }
 
 /**
- * Makes an object that cannot extend the class one anyway, such as a
- * realm's global, which exists before any of this does.
- *
- * The prototype chain it builds is the standard's own
- * (`globalThis` → `EventTarget.prototype` → `Object.prototype`), so the
- * global answers `instanceof EventTarget` and carries the real methods rather
- * than three copies bolted onto it.
- */
-export function installEventTarget(target: object): undefined {
-  Object.setPrototypeOf(target, EventTarget.prototype);
-  Reflect.set(target, eventTargetListeners, new Map());
-  return undefined;
-}
-
-/**
  * Installs one `on<name>` accessor whose value participates in dispatch as a
  * plain listener, the way an HTML event handler IDL attribute does.
  *
