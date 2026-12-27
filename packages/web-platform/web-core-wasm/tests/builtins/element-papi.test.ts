@@ -2101,6 +2101,7 @@ const DETAIL_FOCUS = 7;
 const DETAIL_CLONED = 8;
 const DETAIL_DISPATCHED = 9;
 const DETAIL_ANIMATION = 11;
+const DETAIL_PRESS = 12;
 const DETAIL_CONTENT_VISIBILITY = 10;
 
 /**
@@ -2155,6 +2156,8 @@ interface DispatchPayload {
   skipped?: boolean;
   /** An `animation*` or `transition*` event: the `DETAIL_ANIMATION` kind — the animation's or the property's name. */
   animation?: string;
+  /** A `tap` or a `longpress` at (`x`, `y`): the `DETAIL_PRESS` kind — the point from the viewport and from the document. */
+  press?: { client: [number, number]; page: [number, number] };
 }
 
 /**
@@ -2202,6 +2205,10 @@ function detailArguments(payload: DispatchPayload): [number, ...unknown[]] {
   }
   if (payload.animation !== undefined) {
     return [DETAIL_ANIMATION, payload.animation];
+  }
+  if (payload.press !== undefined) {
+    const { client, page } = payload.press;
+    return [DETAIL_PRESS, payload.x, payload.y, ...client, ...page];
   }
   return [
     DETAIL_POSITION,
@@ -4189,7 +4196,7 @@ describe('pointer, mouse and click events', () => {
     const { inner } = tree();
     let seen: MouseEventValues | undefined;
     __AddEventListener(inner, name, (event: MouseEventValues) => {
-      seen = event;
+      seen = { ...event };
     }, {});
     dispatch([inner], name, payload);
     expect(seen, 'the listener ran').toBeDefined();
@@ -4235,6 +4242,40 @@ describe('pointer, mouse and click events', () => {
       expect(event['clientX'], name).toBe(4);
       expect(event['pageY'], name).toBe(5);
       expect('pointerId' in event, `${name} is no PointerEvent`).toBe(false);
+    }
+  });
+
+  it('gives a tap and a longpress native\'s touches and web-core\'s coordinates', () => {
+    for (const name of ['tap', 'longpress']) {
+      const { target, currentTarget, eventPhase: _, ...event } = delivered(
+        name,
+        { x: 4, y: 5, press: { client: [14, 25], page: [14, 525] } },
+      );
+      const touch = {
+        identifier: 0,
+        x: 4,
+        y: 5,
+        pageX: 4,
+        pageY: 5,
+        clientX: 4,
+        clientY: 5,
+      };
+
+      expect(currentTarget, name).toEqual(target);
+      expect(event, name).toEqual({
+        type: name,
+        timestamp: 0,
+        detail: { x: 4, y: 5 },
+        params: {},
+        touches: [touch],
+        changedTouches: [touch],
+        clientX: 14,
+        clientY: 25,
+        pageX: 14,
+        pageY: 525,
+        stopPropagation: expect.any(Function) as unknown,
+        stopImmediatePropagation: expect.any(Function) as unknown,
+      });
     }
   });
 

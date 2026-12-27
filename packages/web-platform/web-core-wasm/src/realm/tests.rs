@@ -5,13 +5,12 @@
 //! The realm's state over real bundles and real documents: the sources and
 //! boot text of a compiled fixture, the document claim, and dispatches
 //! driven the way the engine's program drives them, with a stand-in realm that
-//! answers each call.
+//! answers each call, and which `tap` a `longpress` takes the place of.
 
 use std::sync::Arc;
 
 use crate::bundle::section_url::named_style_url;
 use crate::bundle::web::{self, BundleSections};
-use smallvec::SmallVec;
 use url::Url;
 use web_core_engine::link::event::{EventDetail, ListenerKinds};
 use web_core_engine::link::input::Modifiers;
@@ -20,7 +19,7 @@ use web_core_engine::lynx::page::PageConfig;
 use web_core_engine::lynx::page::dispatch::{DISPATCH_BEGIN, OUTCOME_STOPPED};
 use web_core_engine::lynx::page::value::HostArgument;
 
-use super::{CardSources, Event, Payload, Realm, Screen, StyleSheetAt};
+use super::{CardSources, Event, LONG_PRESS, Payload, Realm, Screen, StyleSheetAt};
 use crate::engine::{Engine, Viewport};
 use crate::fixtures;
 
@@ -226,9 +225,10 @@ fn tap(target: NodeId) -> Event {
     bubbles: true,
     composed: true,
     timestamp: 5.0,
-    detail: Payload::Routed(EventDetail::Touch {
+    detail: Payload::Routed(EventDetail::Press {
       position: Point2D::new(10.0, 20.0),
-      points: SmallVec::new(),
+      client: Point2D::new(40.0, 60.0),
+      page: Point2D::new(40.0, 560.0),
     }),
   }
 }
@@ -291,7 +291,7 @@ fn an_unheard_event_opens_nothing() {
 }
 
 #[test]
-fn a_tap_calls_the_realm_once_with_its_position() {
+fn a_tap_calls_the_realm_once_with_its_point() {
   let mut tree = tree();
   let (_, document) = tree.engine.components_and_document();
   document.add_listener(tree.outer, "tap", ListenerKinds::from_bits(1));
@@ -302,11 +302,93 @@ fn a_tap_calls_the_realm_once_with_its_position() {
   let call = &calls[0];
   assert_eq!(mode(call), DISPATCH_BEGIN | DISPATCH_END);
   assert_eq!(call[1], Value::Text("tap".to_owned()));
-  let position = call
-    .windows(3)
-    .any(|window| window == [Value::Number(0.0), Value::Number(10.0), Value::Number(20.0)]);
-  assert!(position, "the detail carries the position: {call:?}");
+  assert_eq!(
+    call[call.len() - 7..],
+    [12.0, 10.0, 20.0, 40.0, 60.0, 40.0, 560.0].map(Value::Number),
+    "the point from the view, the viewport and the document: {call:?}"
+  );
   assert_eq!(realm.dispatches().depth(), 0);
+}
+
+fn long_press(target: NodeId) -> Event {
+  Event {
+    name: Box::from(LONG_PRESS),
+    ..tap(target)
+  }
+}
+
+fn run_long_press(document: &mut Document, realm: &mut Realm, target: NodeId) {
+  assert!(realm.dispatches().admits_press(LONG_PRESS, false));
+  if realm.dispatches().begin(document, long_press(target)) {
+    drain(document, realm, 0);
+  }
+}
+
+#[test]
+fn a_long_press_heard_on_its_path_takes_the_place_of_the_tap() {
+  for (listener, kind, heard) in [
+    ("inner", 1, true),
+    ("outer", 1, true),
+    ("outer", 2, true),
+    ("outer", 4, false),
+    ("beside", 1, false),
+  ] {
+    let mut tree = tree();
+    let (_, document) = tree.engine.components_and_document();
+    let beside = document.create_element("view");
+    document.append_child(tree.outer, beside);
+    let node = match listener {
+      "inner" => tree.inner,
+      "outer" => tree.outer,
+      _ => beside,
+    };
+    document.add_listener(node, LONG_PRESS, ListenerKinds::from_bits(kind));
+    let mut realm = Realm::default();
+    run_long_press(document, &mut realm, tree.inner);
+    assert_eq!(
+      realm.dispatches().admits_press("tap", true),
+      !heard,
+      "a listener of the kind {kind} on {listener}"
+    );
+    assert!(
+      realm.dispatches().admits_press("tap", false),
+      "the tap of another press"
+    );
+  }
+}
+
+#[test]
+fn a_long_press_nobody_hears_leaves_the_tap() {
+  let mut tree = tree();
+  let (_, document) = tree.engine.components_and_document();
+  let mut realm = Realm::default();
+  assert!(realm.dispatches().admits_press("tap", true));
+  run_long_press(document, &mut realm, tree.inner);
+  assert!(realm.dispatches().admits_press("tap", true));
+
+  document.add_listener(tree.inner, LONG_PRESS, ListenerKinds::from_bits(1));
+  run_long_press(document, &mut realm, tree.inner);
+  assert!(!realm.dispatches().admits_press("tap", true));
+  run_long_press(document, &mut realm, tree.outer);
+  assert!(
+    realm.dispatches().admits_press("tap", true),
+    "the last one counts, and no listener is on its path"
+  );
+}
+
+#[test]
+fn a_long_press_the_card_dispatches_leaves_the_tap() {
+  let mut tree = tree();
+  let (_, document) = tree.engine.components_and_document();
+  document.add_listener(tree.inner, LONG_PRESS, ListenerKinds::from_bits(1));
+  let mut realm = Realm::default();
+  let event = Event {
+    detail: Payload::Dispatched,
+    ..long_press(tree.inner)
+  };
+  assert!(realm.dispatches().begin(document, event));
+  drain(document, &mut realm, 0);
+  assert!(realm.dispatches().admits_press("tap", true));
 }
 
 #[test]

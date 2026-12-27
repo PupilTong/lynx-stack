@@ -55,6 +55,7 @@
     "shared/inspected-card.ts",
     "runtime/page-worker-group.ts",
     "runtime/events.ts",
+    "runtime/long-press.ts",
     "runtime/exposure-services.ts",
     "runtime/intersection-observers.ts",
     "runtime/cross-thread-event.ts",

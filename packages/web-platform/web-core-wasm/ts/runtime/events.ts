@@ -25,7 +25,8 @@
 // the pointer events the state follows (`STATE_EVENTS`). A press that began in
 // the view can end anywhere, so its release is heard on `document` too.
 //
-// A name is the same in both, but for `click`, which a card hears as `tap`.
+// A name is the same in both, but for `click`, which a card hears as `tap`. No
+// DOM event is a `longpress`: `long-press.ts` makes it.
 
 const INPUT_EVENTS: ReadonlySet<string> = new Set([
   'click',
@@ -74,6 +75,9 @@ export function domEventName(lynxName: string): string | undefined {
 export function lynxEventName(domName: string): string {
   return domName === 'click' ? 'tap' : domName;
 }
+
+/** The Lynx event `long-press.ts` makes. */
+export const LONG_PRESS_EVENT = 'longpress';
 
 /** The name the engine asks for the card's `:active` under. */
 export const ACTIVE_STATE = ':active';

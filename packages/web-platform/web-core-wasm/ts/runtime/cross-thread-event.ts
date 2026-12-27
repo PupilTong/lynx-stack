@@ -17,7 +17,7 @@
 // viewport position the caller reads (`lynxViewClientLeft`/`Top` in
 // web-core).
 
-import type { EventFacts } from './protocol.ts';
+import type { EventFacts, PressFacts } from './protocol.ts';
 
 /** The `<lynx-view>`'s border-box origin in viewport CSS pixels. */
 export interface ViewOrigin {
@@ -50,6 +50,20 @@ function touchPoints(event: TouchEvent, origin: ViewOrigin): number[] {
     );
   }
   return points;
+}
+
+/** The facts of a `click`, and of the `pointerdown` a long press began with. */
+export function pressFacts(event: MouseEvent, origin: ViewOrigin): PressFacts {
+  const { clientX, clientY, pageX, pageY } = event;
+  return {
+    kind: 'press',
+    x: clientX - origin.left,
+    y: clientY - origin.top,
+    clientX,
+    clientY,
+    pageX,
+    pageY,
+  };
 }
 
 /** What the engine is told of `event`, by its kind; `null` for an event that is neither input nor a frame's. */
@@ -88,9 +102,9 @@ export function eventFacts(
     };
   }
   if (event instanceof MouseEvent) {
+    if (event.type === 'click') return pressFacts(event, origin);
     const x = event.clientX - origin.left;
     const y = event.clientY - origin.top;
-    if (event.type === 'click') return { kind: 'position', x, y };
     const pointer = event instanceof PointerEvent ? event : undefined;
     return {
       kind: 'pointer',

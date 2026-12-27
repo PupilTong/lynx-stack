@@ -183,13 +183,18 @@ function beginRouted(message: EventMessage, timestamp: number): boolean {
   }
   if (target === null) return false;
   switch (facts.kind) {
-    case 'position':
-      return wasm.beginPositionEvent(
+    case 'press':
+      return wasm.beginPressEvent(
         name,
         target,
         bubbles,
         facts.x,
         facts.y,
+        facts.clientX,
+        facts.clientY,
+        facts.pageX,
+        facts.pageY,
+        message.afterLongPress === true,
         timestamp,
       );
     case 'pointer':

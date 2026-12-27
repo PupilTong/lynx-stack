@@ -4490,14 +4490,16 @@ interface DispatchedEvent {
   params: Record<string, unknown>;
   stopPropagation: () => void;
   stopImmediatePropagation: () => void;
-  // The three lists only a touch event carries. Absent — not
+  // The three lists a touch event carries; a `tap` or a `longpress` has the
+  // first and the last ([`pressMembers`]). Absent — not
   // `undefined`-valued — on every other event, because the transport carries
   // an `undefined`-valued key as one.
   touches?: TouchPointValues[];
   targetTouches?: TouchPointValues[];
   changedTouches?: TouchPointValues[];
   // The W3C `MouseEvent`, `PointerEvent` and `WheelEvent` members a pointer
-  // or wheel event carries on itself ([`positionMembers`]). Absent on every
+  // or wheel event carries on itself ([`positionMembers`]); a `tap` or a
+  // `longpress` has the four of its point ([`pressMembers`]). Absent on every
   // other event.
   button?: number;
   buttons?: number;
@@ -4638,6 +4640,7 @@ const DETAIL_CLONED = 8;
 const DETAIL_DISPATCHED = 9;
 const DETAIL_CONTENT_VISIBILITY = 10;
 const DETAIL_ANIMATION = 11;
+const DETAIL_PRESS = 12;
 
 /** The modifier bits a key event's last argument carries. */
 const MODIFIER_ALT = 1;
@@ -4779,9 +4782,9 @@ function pageOrigin(): PageOrigin {
  *
  * - A pointer shape (`button` sent): `x`, `y`, `clientX`, `clientY`, `pageX`,
  *   `pageY`, `button` and `buttons` — `MouseEvent`'s, which every event a
- *   pointer produces carries here (`pointer*`, `mouse*`, `click`, `dblclick`,
- *   `tap`, `longpress`), and a `pointer*` event `PointerEvent`'s `pointerId`
- *   and `pointerType` besides.
+ *   pointer produces carries here (`pointer*`, `mouse*`, `click`, `dblclick`),
+ *   and a `pointer*` event `PointerEvent`'s `pointerId` and `pointerType`
+ *   besides.
  * - A wheel shape (a delta sent): `WheelEvent`'s `deltaX` and `deltaY` with
  *   the same six coordinates — where native Lynx puts them too.
  * - A touch shape: nothing; its three lists carry the points.
@@ -4911,6 +4914,7 @@ function editingMembers(
  * read off `target` itself — the event's own target, which the host resolved
  * before it called, so its attributes answer — and is the only kind that
  * reads the target at all.
+ * `DETAIL_PRESS` is `{x, y}` too; its other numbers are [`pressMembers`]'s.
  * `DETAIL_POSITION` is `{x, y}` for a pointer or touch shape, relative to
  * the realm's page (`origin`), and `{}` for a wheel (native's); its other
  * values are the event's own members ([`positionMembers`]) and the touch
@@ -4940,7 +4944,7 @@ function detailOf(
   }
   // A wheel's `detail` is native's `{}`: its delta and position are the
   // event's own members (`positionMembers`).
-  if (numbers[2] !== undefined) {
+  if (kind !== DETAIL_PRESS && numbers[2] !== undefined) {
     return {};
   }
   return {
@@ -5020,6 +5024,36 @@ function touchLists(numbers: unknown[], origin: PageOrigin): {
     }
   }
   return { touches, targetTouches, changedTouches };
+}
+
+/** The `identifier` of the one touch of a press, which no other touch is told from. */
+const PRESS_IDENTIFIER = 0;
+
+/**
+ * What a `tap` or a `longpress` carries on itself, the union of the two
+ * references: native's `touches` and `changedTouches` of one touch, in the form
+ * [`touchLists`] gives a touch event's, and web-core's `clientX`, `clientY`,
+ * `pageX` and `pageY`, which are the browser's own, from its viewport and its
+ * document.
+ */
+function pressMembers(
+  numbers: unknown[],
+  origin: PageOrigin,
+): Partial<DispatchedEvent> {
+  const { touches, changedTouches } = touchLists([
+    PRESS_IDENTIFIER,
+    numbers[0],
+    numbers[1],
+    TOUCH_ACTIVE | TOUCH_CHANGED,
+  ], origin)!;
+  return {
+    touches,
+    changedTouches,
+    clientX: Number(numbers[2]),
+    clientY: Number(numbers[3]),
+    pageX: Number(numbers[4]),
+    pageY: Number(numbers[5]),
+  };
 }
 
 /**
@@ -5931,7 +5965,9 @@ function dispatchHostEvent(
     event = dispatched;
   } else {
     const stamp = Number(timestamp ?? 0);
-    const origin = kind === DETAIL_POSITION ? pageOrigin() : VIEW_ORIGIN;
+    const origin = kind === DETAIL_POSITION || kind === DETAIL_PRESS
+      ? pageOrigin()
+      : VIEW_ORIGIN;
     const detail = extras !== undefined
       ? layoutDetailOf(name, extras, targetNodeId)
       : kind === DETAIL_CLONED
@@ -5957,6 +5993,9 @@ function dispatchHostEvent(
       if (members !== undefined) {
         Object.assign(event, members);
       }
+    }
+    if (kind === DETAIL_PRESS) {
+      Object.assign(event, pressMembers(detailNumbers, origin));
     }
     if (kind === DETAIL_KEY) {
       Object.assign(event, keyMembers(detailNumbers));

@@ -9,7 +9,7 @@
 //! A routed event is one the main thread reported on a drawn node, with the
 //! facts of the DOM event it saw: its target is the node's wire number, and
 //! its payload one `EventDetail` shape per kind of input (a
-//! position for `tap`, a pointer, a wheel, a touch, a key), built here from
+//! press for `tap` and `longpress`, a pointer, a wheel, a touch, a key), built here from
 //! primitives in the order `element-papi.ts` reads them to shape the Lynx
 //! event. A key event whose target is outside the view is aimed at
 //! the page element, so only `global-bindEvent` listeners and the page's
@@ -25,6 +25,9 @@
 //! card has taken out of the document hears none, as an element out of
 //! web-core's shadow root hears none: the main thread knows only that the
 //! node lost its box, so the document decides here.
+//!
+//! A `longpress` is reported some time after its pointer went down. Nobody hears
+//! one whose target has left the page since, as in native Lynx.
 //!
 //! The events the engine itself raises wait in `document_events` until the
 //! program begins them one by one in an entry of their own, since what raises
@@ -50,7 +53,6 @@
 
 use std::sync::Arc;
 
-use smallvec::SmallVec;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 use web_core_engine::link::event::{EventDetail, TouchPoint};
@@ -66,7 +68,7 @@ use web_core_engine::lynx::{ComponentEvent, Components, LAYOUT_CHANGE_EVENT};
 
 use super::{Engine, host};
 use crate::engine::RunOffset;
-use crate::realm::{Event, Payload};
+use crate::realm::{Event, LONG_PRESS, Payload};
 
 fn value(argument: &HostArgument<'_>) -> JsValue {
   match *argument {
@@ -95,6 +97,13 @@ pub(super) enum DocumentEvent {
 }
 
 impl Engine {
+  fn in_page(&self, wire: u32) -> bool {
+    self
+      .inner
+      .node_of(wire)
+      .is_some_and(|node| self.inner.document().is_connected(node))
+  }
+
   fn begin_routed(
     &mut self,
     name: &str,
@@ -152,19 +161,34 @@ impl Engine {
 
 #[wasm_bindgen]
 impl Engine {
-  #[wasm_bindgen(js_name = beginPositionEvent)]
-  pub fn begin_position_event(
+  #[wasm_bindgen(js_name = beginPressEvent)]
+  #[expect(
+    clippy::too_many_arguments,
+    reason = "one primitive per member of the DOM event, as the boundary takes primitives"
+  )]
+  pub fn begin_press_event(
     &mut self,
     name: &str,
     target: u32,
     bubbles: bool,
     x: f32,
     y: f32,
+    client_x: f32,
+    client_y: f32,
+    page_x: f32,
+    page_y: f32,
+    after_long_press: bool,
     timestamp: f64,
   ) -> bool {
-    let detail = EventDetail::Touch {
+    if !self.realm.dispatches().admits_press(name, after_long_press)
+      || (name == LONG_PRESS && !self.in_page(target))
+    {
+      return false;
+    }
+    let detail = EventDetail::Press {
       position: Point2D::new(x, y),
-      points: SmallVec::new(),
+      client: Point2D::new(client_x, client_y),
+      page: Point2D::new(page_x, page_y),
     };
     self.begin_routed(
       name,
@@ -345,11 +369,7 @@ impl Engine {
 
   #[wasm_bindgen(js_name = beginExposureEvent)]
   pub fn begin_exposure_event(&mut self, name: &str, target: u32, timestamp: f64) -> bool {
-    let connected = self
-      .inner
-      .node_of(target)
-      .is_some_and(|node| self.inner.document().is_connected(node));
-    connected
+    self.in_page(target)
       && self.begin_routed(
         name,
         Some(target),

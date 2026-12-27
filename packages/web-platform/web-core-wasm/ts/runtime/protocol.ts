@@ -199,7 +199,9 @@ export type PictureEventMessage = { type: 'pictureEvent' } & PictureEvent;
  * the `<lynx-view>`'s border box, as web-core's `createCrossThreadEvent`
  * makes `x` and `y`.
  *
- * - `position`: a `click`, reported as `tap`; the detail is `{x, y}`.
+ * - `press`: a `click`, reported as `tap`, or a `longpress` at the point its
+ *   pointer went down at. `clientX` to `pageY` are the DOM event's, from the
+ *   browser's viewport and document.
  * - `pointer`: a mouse or pointer event; `button`, `buttons`, `pointerId`
  *   and `pointerType` are the DOM event's.
  * - `wheel`: a wheel event's position and its delta in pixels.
@@ -214,7 +216,7 @@ export type PictureEventMessage = { type: 'pictureEvent' } & PictureEvent;
  *   the built-ins make the detail from the target's own exposure attributes.
  */
 export type EventFacts =
-  | { kind: 'position'; x: number; y: number }
+  | PressFacts
   | {
     kind: 'pointer';
     x: number;
@@ -239,10 +241,20 @@ export type EventFacts =
   | { kind: 'cloned'; detail: unknown }
   | { kind: 'exposure' };
 
+export interface PressFacts {
+  kind: 'press';
+  x: number;
+  y: number;
+  clientX: number;
+  clientY: number;
+  pageX: number;
+  pageY: number;
+}
+
 /** A DOM event the card listens for, reported with the node the main thread found it at. */
 export interface EventMessage {
   type: 'event';
-  /** The Lynx event name (`tap`, `touchstart`), from `ts/runtime/events.ts`. */
+  /** The Lynx event name (`tap`, `touchstart`), from `ts/runtime/events.ts`, or `longpress` (`long-press.ts`). */
   name: string;
   /**
    * The engine node id of the event target, or `null` for a `keydown` or
@@ -262,6 +274,8 @@ export interface EventMessage {
    * engine follows `:hover`.
    */
   over?: number | null;
+  /** The `click` of the press a `longpress` was posted for: no `tap` when a listener heard that `longpress`. */
+  afterLongPress?: true;
 }
 
 /** One scroll container in the engine's coordinates, CSS px: the arguments of `Components::adopt_scroll`. */

@@ -9,6 +9,9 @@
 //! engine: the runtime fills it in from what the browser reports, an engine
 //! component reads it, and the script boundary encodes it. No layer has a second model of it.
 //!
+//! A `Press` is one point three times: from the view, from the browser's
+//! viewport and from its document. The other positions are from the view.
+//!
 //! One variant per *shape*, never per event name: a consumer that needs to
 //! know which event it is reads the event's type. The enum is
 //! `#[non_exhaustive]` so a consumer outside this crate keeps compiling when
@@ -50,6 +53,11 @@ pub enum EventDetail {
   Touch {
     position: Point2D<f32>,
     points: TouchPoints,
+  },
+  Press {
+    position: Point2D<f32>,
+    client: Point2D<f32>,
+    page: Point2D<f32>,
   },
   Key {
     key: Arc<str>,

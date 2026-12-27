@@ -57,6 +57,7 @@ const DETAIL_CLONED: f64 = 8.0;
 const DETAIL_DISPATCHED: f64 = 9.0;
 const DETAIL_CONTENT_VISIBILITY: f64 = 10.0;
 const DETAIL_ANIMATION: f64 = 11.0;
+const DETAIL_PRESS: f64 = 12.0;
 
 const MODIFIER_ALT: u8 = 1;
 const MODIFIER_CTRL: u8 = 2;
@@ -435,6 +436,18 @@ fn encode_detail<'a>(detail: &'a EventDetail, arguments: &mut Arguments<'a>) {
       ),
       EventDetail::Wheel { position, delta } => (*position, Some(*delta), None, &[]),
       EventDetail::Touch { position, points } => (*position, None, None, points),
+      EventDetail::Press {
+        position,
+        client,
+        page,
+      } => {
+        arguments.push(HostArgument::Number(DETAIL_PRESS));
+        for point in [position, client, page] {
+          arguments.push(HostArgument::Number(f64::from(point.x)));
+          arguments.push(HostArgument::Number(f64::from(point.y)));
+        }
+        return;
+      }
       EventDetail::Exposure => {
         arguments.push(HostArgument::Number(DETAIL_EXPOSURE));
         return;

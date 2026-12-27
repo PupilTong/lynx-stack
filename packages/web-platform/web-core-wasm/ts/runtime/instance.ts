@@ -44,8 +44,9 @@
 // has: it scrolls, loads the pictures (`picture-loader.ts`), runs web views and
 // sounds (`media-elements.ts`) and the animations a card starts
 // (`element-animations.ts`), observes exposure and intersections
-// (`exposure-services.ts`, `intersection-observers.ts`) and answers where an
-// element is on the screen (`element-rect.ts`).
+// (`exposure-services.ts`, `intersection-observers.ts`), finds long presses
+// (`long-press.ts`) and answers where an element is on the screen
+// (`element-rect.ts`).
 
 import { ENGINE_ROOT_ATTRIBUTE, engineLayoutSheet } from '../engine-layout.ts';
 import { UiOpApplier, type UiOpFlushInfo } from '../applier.ts';
@@ -71,11 +72,12 @@ import {
   DOCUMENT_LEVEL_EVENTS,
   domEventName,
   HOVER_STATE,
+  LONG_PRESS_EVENT,
   lynxEventName,
   RELEASE_EVENTS,
   STATE_EVENTS,
 } from './events.ts';
-import { eventFacts } from './cross-thread-event.ts';
+import { eventFacts, pressFacts } from './cross-thread-event.ts';
 import { EntryStyle } from './entry-style.ts';
 import { ElementAnimations } from './element-animations.ts';
 import { elementRect } from './element-rect.ts';
@@ -87,6 +89,7 @@ import { ExposureServices } from './exposure-services.ts';
 import { IntersectionObservers } from './intersection-observers.ts';
 import { ownFrame, reportFrameHeight } from './frame-height.ts';
 import { takeEngineRules } from './injected-style.ts';
+import { LongPress } from './long-press.ts';
 import { MediaElements } from './media-elements.ts';
 import { PictureLoader } from './picture-loader.ts';
 import { TextFields } from './text-fields.ts';
@@ -103,6 +106,7 @@ import { loadBundle, type LoadedBundle } from './resource-loader.ts';
 import type {
   ElementRectMessage,
   EngineToMain,
+  EventMessage,
   FallbackAnsweredMessage,
   FallbackRequestMessage,
   FontLoad,
@@ -185,6 +189,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   readonly #attached = new Map<string, EventTarget>();
   /** The pointers pressed in the view, while the engine follows `:active`. */
   readonly #pressed = new Set<number>();
+  readonly #longPress: LongPress<EventMessage>;
   readonly #selectionSync: SelectionSync;
   readonly #exposure: ExposureServices;
   readonly #intersections: IntersectionObservers;
@@ -228,6 +233,24 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       this.#shadowRoot.adoptedStyleSheets = [...own, ...sheets];
     }
 
+    this.#longPress = new LongPress<EventMessage>(
+      this.#shadowRoot,
+      (down) => {
+        const target = this.#targetOf(down);
+        return target === null
+          ? undefined
+          : {
+            type: 'event',
+            name: LONG_PRESS_EVENT,
+            target,
+            bubbles: true,
+            facts: pressFacts(down, this.#host.getBoundingClientRect()),
+          };
+      },
+      (message) => {
+        this.#post(message);
+      },
+    );
     this.#selectionSync = new SelectionSync(
       this.#shadowRoot,
       (host) => this.#applier.idOf(host),
@@ -523,9 +546,13 @@ export class EngineLynxViewInstance implements LynxViewInstance {
 
   /** Gives the background thread what it needs of the card's bundle. */
   #prepareBackground(url: string, { sections, manifest }: LoadedBundle): void {
-    const { cardType } = JSON.parse(sections.config ?? '{}') as {
+    const { cardType, longPressDuration } = JSON.parse(
+      sections.config ?? '{}',
+    ) as {
       cardType?: string;
+      longPressDuration?: string;
     };
+    this.#longPress.configure(longPressDuration);
     this.#containers.adopt(url, manifest);
     this.#entryStyle.adopt(sections);
     // Before what can throw: the URLs of the scripts are the view's from here.
@@ -898,6 +925,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       });
       this.#attached.set(domName, on);
     }
+    this.#longPress.listen(this.#hears(LONG_PRESS_EVENT));
     if (this.#hears(ACTIVE_STATE)) {
       for (const name of RELEASE_EVENTS) {
         document.addEventListener(name, this.#releasedOutside, {
@@ -928,6 +956,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       on.removeEventListener(name, this.#report, { capture: true });
     }
     this.#attached.clear();
+    this.#longPress.dispose();
     this.#detachReleases();
   }
 
@@ -963,6 +992,9 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       bubbles: event.bubbles,
       facts,
       ...(over === undefined ? {} : { over }),
+      ...(event.type === 'click' && this.#longPress.endsWith(event)
+        ? { afterLongPress: true }
+        : {}),
     });
   };
 

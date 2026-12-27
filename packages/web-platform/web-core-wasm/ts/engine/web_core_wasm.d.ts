@@ -18,7 +18,7 @@ export class Engine {
     beginExposureEvent(name: string, target: number, timestamp: number): boolean;
     beginKeyEvent(name: string, target: number | null | undefined, key: string, code: string, repeat: boolean, alt: boolean, ctrl: boolean, meta: boolean, shift: boolean, timestamp: number): boolean;
     beginPointerEvent(name: string, target: number, bubbles: boolean, x: number, y: number, button: number, buttons: number, pointer_id: number, pointer_type: string, timestamp: number): boolean;
-    beginPositionEvent(name: string, target: number, bubbles: boolean, x: number, y: number, timestamp: number): boolean;
+    beginPressEvent(name: string, target: number, bubbles: boolean, x: number, y: number, client_x: number, client_y: number, page_x: number, page_y: number, after_long_press: boolean, timestamp: number): boolean;
     beginSyntheticEvent(node_id: number, name: string, bubbles: boolean, composed: boolean, timestamp: number): boolean;
     beginTouchEvent(name: string, target: number, bubbles: boolean, x: number, y: number, points: Float64Array, timestamp: number): boolean;
     beginWheelEvent(name: string, target: number, bubbles: boolean, x: number, y: number, delta_x: number, delta_y: number, timestamp: number): boolean;
@@ -135,7 +135,7 @@ export interface InitOutput {
     readonly engine_beginExposureEvent: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly engine_beginKeyEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => number;
     readonly engine_beginPointerEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
-    readonly engine_beginPositionEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
+    readonly engine_beginPressEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
     readonly engine_beginSyntheticEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly engine_beginTouchEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly engine_beginWheelEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;

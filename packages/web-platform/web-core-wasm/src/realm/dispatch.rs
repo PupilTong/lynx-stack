@@ -29,6 +29,13 @@
 //! in the value's place: the module holds no JavaScript value, so the binding
 //! puts the value there in each call that opens the event.
 //!
+//! A `longpress` a listener on its path heard takes the place of the `tap` its
+//! press makes, as in native Lynx, where a `global-bindEvent` listener does not
+//! count either. Which `click` ends that press only the page knows, and says so
+//! with the `tap`. `admits_press` puts that beside `long_press_heard`: whether
+//! `next_call` gave the realm listeners for the last `longpress` the page
+//! reported.
+//!
 //! After the segments run out, the realm is called once more when it still
 //! has the event open or a `global-bindEvent` listener to run (`post_call`).
 //! A call that threw is answered with the stop the throwing listener asked
@@ -41,6 +48,8 @@ use web_core_engine::lynx::page::dispatch::{
 };
 use web_core_engine::lynx::page::value::HostArgument;
 use web_core_engine::lynx::{ComponentEvent, Components, LynxDocument};
+
+pub(crate) const LONG_PRESS: &str = "longpress";
 
 #[derive(Debug)]
 pub(crate) enum Payload {
@@ -162,14 +171,23 @@ self_cell::self_cell!(
 struct Entry {
   cell: OpenDispatch,
   error_stop: u32,
+  long_press: bool,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct DispatchStack {
   open: Vec<Entry>,
+  long_press_heard: bool,
 }
 
 impl DispatchStack {
+  pub(crate) fn admits_press(&mut self, name: &str, after_long_press: bool) -> bool {
+    if name == LONG_PRESS {
+      self.long_press_heard = false;
+    }
+    !(after_long_press && self.long_press_heard)
+  }
+
   pub(crate) fn begin(&mut self, document: &LynxDocument, event: Event) -> bool {
     self.open(document, Source::Event(event))
   }
@@ -185,6 +203,11 @@ impl DispatchStack {
 
   fn open(&mut self, document: &LynxDocument, source: Source) -> bool {
     let depth = u32::try_from(self.open.len()).unwrap_or(u32::MAX);
+    let long_press = matches!(
+      &source,
+      Source::Event(Event { name, detail: Payload::Routed(EventDetail::Press { .. }), .. })
+        if **name == *LONG_PRESS
+    );
     let Ok(facts) = FactsCell::try_new(source, |source| Facts::of(source, document).ok_or(()))
     else {
       return false;
@@ -213,6 +236,7 @@ impl DispatchStack {
     self.open.push(Entry {
       cell,
       error_stop: 0,
+      long_press,
     });
     true
   }
@@ -223,11 +247,14 @@ impl DispatchStack {
     write: impl FnOnce(&[HostArgument<'_>]) -> R,
   ) -> Option<R> {
     let entry = self.open.last_mut()?;
+    let heard = &mut self.long_press_heard;
+    let long_press = entry.long_press;
     entry.cell.with_dependent_mut(|_, open| {
       if open.finished || open.posted {
         return None;
       }
       if let Some(segment) = open.run.next_segment(document) {
+        *heard |= long_press;
         let answer = write(&segment.arguments);
         open.pending = Some(segment);
         return Some(answer);

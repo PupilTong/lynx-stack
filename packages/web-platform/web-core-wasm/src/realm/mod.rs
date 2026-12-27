@@ -31,7 +31,7 @@ mod tests;
 use web_core_engine::link::{Document, NodeId};
 use web_core_engine::lynx::page::PageConfig;
 
-pub(crate) use self::dispatch::{DispatchStack, Event, Payload};
+pub(crate) use self::dispatch::{DispatchStack, Event, LONG_PRESS, Payload};
 pub(crate) use self::sources::{CardSources, Screen, StyleSheetAt};
 
 #[derive(Debug, Default)]

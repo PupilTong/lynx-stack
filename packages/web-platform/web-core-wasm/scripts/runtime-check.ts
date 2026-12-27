@@ -1051,11 +1051,15 @@ async function run(): Promise<void> {
   same(
     tap === undefined ? null : [tap['bubbles'], tap['facts']],
     [true, {
-      kind: 'position',
+      kind: 'press',
       x: tapX - hostRect.left,
       y: tapY - hostRect.top,
+      clientX: tapX,
+      clientY: tapY,
+      pageX: tapX + await evaluate<number>('scrollX'),
+      pageY: tapY + await evaluate<number>('scrollY'),
     }],
-    'a tap carries its position relative to the lynx-view',
+    'a tap carries its point from the lynx-view, the viewport and the document',
   );
   same(
     [...new Set(a.flushes.at(-1)?.kinds)],
