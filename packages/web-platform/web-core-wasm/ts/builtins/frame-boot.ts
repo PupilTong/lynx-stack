@@ -212,7 +212,7 @@ async function run(
     if (disposed) return false;
     data = __WebCoreWasmProcessInitData(data);
     // After the `root` ran, and before the render, as on the page.
-    __WebCoreWasmConnectBackground(undefined, data);
+    __WebCoreWasmConnectBackground(data);
     __WebCoreWasmRenderPage(data);
     // Queued after the jobs the lifecycle hooks already scheduled, as the
     // page's boot queues its flush.

@@ -29,16 +29,11 @@ pub struct BootModule<'a> {
   pub pixel_width: f32,
   pub pixel_height: f32,
   pub entry: &'a str,
-  pub background_entry: Option<&'a str>,
 }
 
 fn require(names: &[&str], specifier: &str) -> String {
   let names = names.join(", ");
   format!("const {{ {names} }} = require(\"{specifier}\");")
-}
-
-fn dynamic_require(specifier: &str) -> String {
-  format!("Promise.resolve().then(() => require({specifier}))")
 }
 
 fn boot_imports() -> String {
@@ -79,12 +74,9 @@ pub fn boot_module(inputs: &BootModule<'_>) -> String {
     pixel_width,
     pixel_height,
     entry,
-    background_entry,
   } = inputs;
   let entry = string_literal(entry);
-  let background_entry = background_entry.map_or_else(|| "undefined".to_owned(), string_literal);
   let imports = boot_imports();
-  let worker_class = dynamic_require(&string_literal(MAIN_THREAD_BUNDLE_SPECIFIER));
   format!(
     r#"{imports}
 const config = {{
@@ -111,11 +103,8 @@ __WebCoreWasmInitializeMTS({{
 // first-screen argument belongs to boot, independently of that mutable slot.
 let data = lynx.__initData;
 
-// The entry, by the URL the view named it by. A task of the view's owner
-// completes this module from the answer the view asked for before this realm
-// opened, answered from the response URL the fetcher gave, so this import
-// asks the fetcher for nothing, and names the card — the view's card URL, or
-// else that response URL — as `__Card__` before the entry's body runs.
+// The entry, by its URL. The host names the card as `__Card__` before the
+// entry's body runs, which is what is waited for here.
 //
 // The entry is app code. What its evaluation throws is raised again as a
 // rejection nothing handles, which the checkpoint of this entry into the
@@ -127,16 +116,13 @@ let data = lynx.__initData;
 markLoadTiming("vmExecuteStart", {entry});
 try {{ await __WebCoreWasmEntryAnswered(); __WebCoreWasmRunEntry({entry}); }} catch (error) {{ void Promise.reject(error); }}
 markLoadTiming("vmExecuteEnd");
-const {{ __WebCoreWasmBackgroundWorker, __WebCoreWasmWorkerKey }} = await {worker_class};
+// The jobs the entry queued run before the card's processor.
+await Promise.resolve().then(() => {{}});
 data = __WebCoreWasmProcessInitData(data);
-// The BTS's own entry, by the URL the view named it by, is the BTS's to
-// import: this call posts that URL to the BTS in the `initialize` message,
-// and queues the `start` that has the BTS load it.
-const background = __WebCoreWasmBackgroundWorker();
-__WebCoreWasmConnectBackground(background, data, {background_entry}, __WebCoreWasmWorkerKey(background));
+__WebCoreWasmConnectBackground(data);
 
 // In the same job as the connect, so what the render sends reaches the BTS
-// before that `start`. Queue the flush after jobs already scheduled by the
+// before its script runs. Queue the flush after jobs already scheduled by the
 // lifecycle hooks.
 __WebCoreWasmRenderPage(data);
 await Promise.resolve().then(() => __FlushElementTree());
@@ -157,13 +143,12 @@ mod tests {
       pixel_width: 750.0,
       pixel_height: 1334.0,
       entry: "app:///root.js",
-      background_entry: None,
     });
     assert!(body.starts_with("const { lynx, "), "{body}");
     assert!(body.contains(
       "try { await __WebCoreWasmEntryAnswered(); __WebCoreWasmRunEntry(\"app:///root.js\"); }"
     ));
     assert!(body.contains("exports.document = new Document(config);"));
-    assert!(body.contains("__WebCoreWasmConnectBackground(background, data, undefined, "));
+    assert!(body.contains("__WebCoreWasmConnectBackground(data);"));
   }
 }

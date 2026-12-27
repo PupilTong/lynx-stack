@@ -279,27 +279,12 @@ export function __WebCoreWasmIntersectionCommand(
 }
 
 /**
- * Boot asks for a `Worker` and its key before it connects them. The page holds
- * the card's place in one, so both answer nothing.
- */
-export function __WebCoreWasmBackgroundWorker(): undefined {
-  return undefined;
-}
-
-export function __WebCoreWasmWorkerKey(_worker: undefined): undefined {
-  return undefined;
-}
-
-/**
  * Called by boot once the MTS entry has run and `data` has been through the
  * card's processor: starts the BTS with it, as web-core posts its worker's
  * start message. Boot renders the page synchronously right after this call,
  * and what the render sends reaches the BTS before its script runs.
  */
-export function __WebCoreWasmConnectBackground(
-  _worker: undefined,
-  data: unknown,
-): void {
+export function __WebCoreWasmConnectBackground(data: unknown): void {
   toBackground()?.start(data, SystemInfo);
 }
 

@@ -402,10 +402,7 @@ describe('main-thread lifecycle runtime', () => {
   });
 
   it('starts the background thread with the processed data and this realm\'s SystemInfo', () => {
-    const background = mts.__WebCoreWasmBackgroundWorker();
-    const key = mts.__WebCoreWasmWorkerKey(background);
-    expect([background, key]).toEqual([undefined, undefined]);
-    mts.__WebCoreWasmConnectBackground(background, { seed: 1 });
+    mts.__WebCoreWasmConnectBackground({ seed: 1 });
     expect(sent).toEqual([['start', { seed: 1 }, mts.SystemInfo]]);
   });
 

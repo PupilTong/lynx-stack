@@ -78,7 +78,7 @@ fn a_bundle_answers_its_entry_and_writes_its_boot() {
     .unwrap();
   assert!(boot.starts_with("const { lynx, "), "{boot}");
   assert!(boot.contains(&format!("__WebCoreWasmRunEntry(\"{entry}\");")));
-  assert!(boot.contains("__WebCoreWasmConnectBackground(background, data, undefined, "));
+  assert!(boot.contains("__WebCoreWasmConnectBackground(data);"));
   assert!(boot.contains("pixelWidth: 600"));
 }
 

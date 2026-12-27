@@ -135,7 +135,6 @@ impl CardSources {
       pixel_width: screen.width,
       pixel_height: screen.height,
       entry: entry.as_str(),
-      background_entry: None,
     }))
   }
 }
