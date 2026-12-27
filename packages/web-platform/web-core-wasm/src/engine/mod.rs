@@ -10,11 +10,9 @@
 //! `web_core_engine::lynx`'s. Their events wait in `Components` until the
 //! binding dispatches them.
 //!
-//! `BUILT_CELL_UA_RULES` adds to that UA sheet. A lazy list's built cell
-//! stands at its estimate until its first layout, where the sheet has
-//! it 0 tall: the browser takes a list to an offset in one step, and there
-//! the cells built at the near edge of the relevance region, 0 tall, lie
-//! before it, with every cell after them, and the list builds to its end.
+//! `BUILT_CELL_UA_RULES` adds to that UA sheet. A lazy list's built cell stands
+//! at its estimate until its first layout. At 0 tall, as the sheet has it, the
+//! cells after it would come into reach and the list would build to its end.
 //!
 //! Every change the engine forwards is read from a report the document
 //! keeps once it is turned on, before the first layout: the operations log
@@ -23,15 +21,14 @@
 //! flush, or returns `None` with nothing to send. The first flush with the
 //! page root's box has the first-screen bit.
 //!
-//! The document drives every scroll (`scroll.rs`). What moved is reported to the
-//! components, which queue `scroll` and `scrollend`, before the layout and
-//! after it: a layout settles what came to rest and finds other
-//! `content-visibility: auto` boxes relevant, and following a list's target
-//! moves the list, so when something moved the document is laid out and
-//! reported once more in the same flush.
+//! The document drives every scroll (`scroll.rs`). What moved is reported to
+//! the components, which queue `scroll` and `scrollend`, before the layout and
+//! after it: a layout can move a container too, and then the document is laid
+//! out and reported once more in the same flush.
 //!
-//! What the browser owns, it reports. `adopt_selection` stores what the user selected in a text, in
-//! offsets of the text's source, and queues the texts' `selectionchange`.
+//! What the browser owns, it reports. `adopt_selection` stores what the user
+//! selected in a text, in offsets of the text's source, and queues the texts'
+//! `selectionchange`.
 //!
 //! A viewport with `auto_height` belongs to a `LynxViewElement` whose height is
 //! `auto`: the page is laid out with an indefinite height, which the host
