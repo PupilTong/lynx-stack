@@ -18,15 +18,12 @@
 // The boot is over in the task that began it. After an engine error the program
 // reports it once and ignores the rest.
 //
-// `start` carries the bundle's sections and the port to the BTS Worker. The engine
-// decodes them once and mounts its sheets; the background function bodies
-// go to the BTS before anything else on that port, so the BTS answers its loads
-// from memory. Then the realm is evaluated and boots: the card's entry runs,
-// the BTS is connected and the first screen is flushed. Messages the BTS sends
-// arrive on the port outside the queue, each in an entry of its own; one that
-// arrives before the realm is evaluated waits for it. The view's answers to a
-// load, to `boundingClientRect` and to a UI method it runs arrive outside the
-// queue too, each an entry. So does `dispose`, which waits for nothing.
+// `start` carries the bundle's sections. The engine decodes them once and mounts
+// its sheets; then the realm is evaluated and boots: the card's entry runs, the
+// BTS is started and the first screen is flushed. The view's answers to a load,
+// to `boundingClientRect` and to a UI method it runs arrive outside the queue,
+// each an entry of its own. So does what the page calls for the BTS and at the
+// card's end (`RealmCalls`), which are plain calls.
 //
 // A `scroll` message stores the offsets the browser scrolled the scroll
 // containers to. The components make the scrollers' events of them, which are
@@ -53,10 +50,8 @@ import './page-clock.ts';
 import './page-errors.ts';
 import type { Engine } from '../engine/web_core_wasm.js';
 import type {
-  BackgroundToEngine,
   BundleLoadedMessage,
   ConnectEngine,
-  DisposeMessage,
   ElementRectResultMessage,
   EnginePage,
   FontLoad,
@@ -65,8 +60,10 @@ import type {
   MainToEngine,
   MethodAnsweredMessage,
   PictureEvent,
+  RealmCalls,
   ScrollReport,
   StartMessage,
+  UpdateDataMessage,
   Viewport,
 } from '../runtime/protocol.ts';
 import { describe, natives } from '../shared/realm-host.ts';
@@ -74,9 +71,7 @@ import { reportToField } from './text-field.ts';
 import { context } from './host/context.ts';
 import { installI18n, updateI18nResources } from './i18n.ts';
 import {
-  answerBackgroundFetch,
   bundleLoaded,
-  deliverBackground,
   deliverIntersections,
   dispatchExposureRecords,
   dispatchRouted,
@@ -92,7 +87,7 @@ const LONGEST_TIMER = 2 ** 31 - 1;
 let page: EnginePage;
 let engine: Engine | undefined;
 let failed = false;
-/** `dispose` has come: nothing that waits is handled any more. */
+/** The card was disposed of: nothing that waits is handled any more. */
 let ended = false;
 let frameRequested = false;
 let realm: typeof import('./realm.ts') | undefined;
@@ -285,42 +280,6 @@ function create(viewport: Viewport): Engine {
   return created;
 }
 
-const fromBackground: BackgroundToEngine[] = [];
-
-function receiveBackground(message: BackgroundToEngine): void {
-  if (context.entries === undefined) {
-    fromBackground.push(message);
-    return;
-  }
-  switch (message.kind) {
-    case 'message':
-      deliverBackground('message', message.data);
-      return;
-    case 'error':
-      deliverBackground(
-        'error',
-        message.message,
-        message.filename,
-        message.lineno,
-        message.colno,
-      );
-      return;
-    case 'closed':
-      deliverBackground('closed', undefined);
-      return;
-    case 'fetch':
-      answerBackgroundFetch(message.id, message.url);
-      return;
-  }
-}
-
-function connect(port: MessagePort): void {
-  context.background = port;
-  page.listen(port, (message) => {
-    if (!failed) receiveBackground(message);
-  });
-}
-
 async function start(message: StartMessage): Promise<void> {
   const created = create(message.viewport);
   created.setProgressTimelines(
@@ -335,7 +294,6 @@ async function start(message: StartMessage): Promise<void> {
     bundle.styleInfo,
     bundle.customSectionsStyleInfo,
     bundle.lepusCode,
-    bundle.manifest,
     bundle.customSections,
   );
   if (message.injectedStyle !== '') {
@@ -345,18 +303,12 @@ async function start(message: StartMessage): Promise<void> {
   context.fetched.add(message.cardUrl);
   context.baseUrl = message.baseUrl;
   context.startup = {
-    initData: JSON.stringify(message.initData ?? {}),
-    globalProps: JSON.stringify(message.globalProps ?? {}),
+    // Copies made here are objects of this realm.
+    initData: structuredClone(message.initData ?? {}),
+    globalProps: structuredClone(message.globalProps ?? {}),
     initialProcessor: message.processorName ?? '',
   };
   installI18n(message.i18nResources);
-  connect(message.background);
-  context.toBackground({
-    kind: 'sources',
-    cardUrl: message.cardUrl,
-    baseUrl: message.baseUrl,
-    bodies: created.takeBackgroundBodies(),
-  });
   const text = created.bootText(
     message.screen.pixelRatio,
     message.screen.pixelWidth,
@@ -365,7 +317,6 @@ async function start(message: StartMessage): Promise<void> {
   const evaluated = await import('./realm.ts');
   if (ended) return;
   realm = evaluated;
-  for (const queued of fromBackground.splice(0)) receiveBackground(queued);
   await realm.boot(text);
 }
 
@@ -375,8 +326,17 @@ type Queued = Exclude<
   | BundleLoadedMessage
   | ElementRectResultMessage
   | MethodAnsweredMessage
-  | DisposeMessage
 >;
+
+/** Answers once the BTS has taken the data, which what comes after this message does not wait for. */
+function updateData({ id, data, processorName }: UpdateDataMessage): void {
+  const answer = (failed: boolean) => (): void => {
+    page.post({ type: 'updated', id, failed });
+  };
+  const taken = liveRealm().updateData(data, processorName);
+  if (taken === undefined) answer(false)();
+  else void taken.then(answer(false), answer(true));
+}
 
 function handle(message: Queued): void | Promise<void> {
   switch (message.type) {
@@ -446,29 +406,53 @@ function handle(message: Queued): void | Promise<void> {
       deliverIntersections(message);
       return;
     case 'updateData':
-      liveRealm().updateData(message.data, message.processorName);
-      page.post({ type: 'updated', id: message.id });
+      updateData(message);
       return;
     case 'updateGlobalProps':
       liveRealm().updateGlobalProps(message.data);
-      page.post({ type: 'updated', id: message.id });
+      page.post({ type: 'updated', id: message.id, failed: false });
       return;
     case 'updateI18nResources':
       updateI18nResources(message.resources, message.options);
       return;
-    case 'globalEvent':
-      liveRealm().sendGlobalEvent(message.name, message.params);
-      return;
   }
 }
 
-function dispose(): void {
-  ended = true;
-  const disposed = realm === undefined ? Promise.resolve() : realm.dispose();
-  disposed.catch(fail).then(() => {
-    page.post({ type: 'disposed' });
-  });
+/** Runs `run` over the realm unless the card is over. */
+function whileLive<T>(run: (calls: RealmCalls) => T): T | undefined {
+  return failed || ended ? undefined : run(liveRealm().calls);
 }
+
+const calls: RealmCalls = {
+  callLepusMethod: (name, data) =>
+    whileLive((realm) => realm.callLepusMethod(name, data)),
+  receiveContextEvent: (event) =>
+    whileLive((realm) => {
+      realm.receiveContextEvent(event);
+    }),
+  queryNodes: (request) => whileLive((realm) => realm.queryNodes(request)),
+  switchExposure: (on, sendEvent) =>
+    whileLive((realm) => {
+      realm.switchExposure(on, sendEvent);
+    }),
+  intersectionObserverCommand: (command) =>
+    whileLive((realm) => {
+      realm.intersectionObserverCommand(command);
+    }),
+  installContainer: (url, bundle) =>
+    whileLive((realm) => {
+      realm.installContainer(url, bundle);
+    }),
+  evaluateComponent: (url, name) =>
+    whileLive((realm) => {
+      realm.evaluateComponent(url, name);
+    }),
+  dispose() {
+    if (ended) return;
+    ended = true;
+    if (!failed) realm?.calls.dispose();
+  },
+};
 
 function receive(message: MainToEngine): void {
   switch (message.type) {
@@ -483,9 +467,6 @@ function receive(message: MainToEngine): void {
       return;
     case 'methodAnswered':
       if (!failed) methodAnswered(message);
-      return;
-    case 'dispose':
-      dispose();
       return;
     default:
       inTurn(() => {
@@ -513,7 +494,8 @@ const connectEngine: ConnectEngine = (given) => {
   context.postFlush = postFlush;
   context.mainThreadModule = page.mainThreadModule;
   context.checkFinish = page.checkFinish;
-  return receive;
+  context.background = page.background;
+  return { receive, calls };
 };
 
 Object.assign(globalThis, { connectEngine });

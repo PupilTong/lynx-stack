@@ -6,14 +6,10 @@ import { requestScriptFrame } from 'web-core-wasm-internal:host';
 import { reportException } from 'web-core-wasm:event-target';
 
 // One realm's animation-frame callbacks, preloaded as the
-// `web-core-wasm:animation-frame` ESM in both realms.
+// `web-core-wasm:animation-frame` ESM.
 //
-// Every realm kind can have them: `web-core-wasm:runtime` gives an MTS entry
-// `lynx.requestAnimationFrame` from here, `web-core-wasm:bts-runtime` gives the
-// BTS the same function as a `lynx` member and a bundle export, and a plain
-// `Worker` imports this module itself. None of them installs a global. What a
-// realm shares is this file: the MTS realm and each worker realm are on
-// different threads, so each realm that imports it has its own table.
+// `web-core-wasm:runtime` gives an MTS entry `lynx.requestAnimationFrame` from
+// here. None of them is installed as a global.
 //
 // # What lives here and what lives in the host
 //

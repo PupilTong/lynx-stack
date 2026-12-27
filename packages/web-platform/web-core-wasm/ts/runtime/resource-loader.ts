@@ -8,9 +8,11 @@
 // The document has one decode worker (`ts/decode-worker/`), started by the
 // first load and used by all views. It fetches a bundle, or reads the response
 // a listener of the element's `fetch` event gave, and posts its sections. The
-// style sections and the scripts are asked for as the bytes the bundle has,
-// which the engine decodes; the page configuration comes decoded and goes on
-// as JSON text. Nothing is given on before the worker's `done`, so a bundle
+// style sections and the main-thread scripts are asked for as the bytes the
+// bundle has, which the engine decodes; the page configuration comes decoded
+// and goes on as JSON text. The background scripts come as a blob URL each,
+// which whoever loads the bundle revokes; a load that fails revokes them here.
+// Nothing is given on before the worker's `done`, so a bundle
 // that breaks in a later section gives nothing.
 //
 // The worker names a load by its URL alone, so one load of a URL runs at a
@@ -24,6 +26,10 @@
 // A script's response is read here and not through web-core's dispatch, which
 // answers with a response for another thread, without the URL that answered:
 // that URL names the script in a stack and says whether it is JSON.
+//
+// A Lynx XML card may name scripts and style sheets by URL, or have several
+// scripts of one thread, which run in order. Neither is supported yet, and the
+// load of such a card fails with an error that says so.
 //
 // `scripts/build-programs.ts` writes this module to `dist/` with web-core's
 // part in it, so that a browser loads `dist/` as it is.
@@ -46,14 +52,19 @@ const RAW_SECTIONS = [
   TemplateSectionLabel.StyleInfo,
   TemplateSectionLabel.CustomSectionsStyleInfo,
   TemplateSectionLabel.LepusCode,
-  TemplateSectionLabel.Manifest,
 ] as const;
 
 type Raw = (typeof RAW_SECTIONS)[number];
 
-interface Load {
+/** A bundle taken apart: what the engine reads, and a blob URL for each background script by its path. */
+export interface LoadedBundle {
   sections: BundleSections;
-  resolve: (sections: BundleSections) => void;
+  manifest: Record<string, string>;
+}
+
+interface Load {
+  bundle: LoadedBundle;
+  resolve: (bundle: LoadedBundle) => void;
   reject: (error: Error) => void;
 }
 
@@ -63,7 +74,11 @@ const loads = new Map<string, Load>();
 const ends = new Map<string, Promise<void>>();
 let started: Promise<Worker> | undefined;
 
-function hold(sections: BundleSections, message: SectionMessage<Raw>): void {
+const UNSUPPORTED_RESOURCES =
+  'this card names a script or style sheet by URL, or has several scripts of one thread, which web-core-wasm does not support yet';
+
+function hold(bundle: LoadedBundle, message: SectionMessage<Raw>): void {
+  const { sections } = bundle;
   switch (message.label) {
     case TemplateSectionLabel.Configurations:
       sections.config = JSON.stringify(message.data);
@@ -78,13 +93,27 @@ function hold(sections: BundleSections, message: SectionMessage<Raw>): void {
       sections.lepusCode = message.data;
       return;
     case TemplateSectionLabel.Manifest:
-      sections.manifest = message.data;
+      bundle.manifest = message.data;
       return;
     case TemplateSectionLabel.CustomSections:
       // An object comes only of a JSON artifact, which the worker refuses here.
       sections.customSections = new Uint8Array(message.data as ArrayBuffer);
       return;
   }
+}
+
+function fail({ bundle, reject }: Load, error: Error): void {
+  for (const url of Object.values(bundle.manifest)) URL.revokeObjectURL(url);
+  reject(error);
+}
+
+function finish(load: Load): void {
+  const { config } = load.bundle.sections;
+  const { lynxXMLResources } = JSON.parse(config ?? '{}') as {
+    lynxXMLResources?: string;
+  };
+  if (lynxXMLResources === undefined) load.resolve(load.bundle);
+  else fail(load, new Error(UNSUPPORTED_RESOURCES));
 }
 
 function startWorker(): Promise<Worker> {
@@ -107,12 +136,12 @@ function startWorker(): Promise<Worker> {
         const load = loads.get(data.url);
         if (load === undefined) return;
         if (data.type === 'section') {
-          hold(load.sections, data);
+          hold(load.bundle, data);
           return;
         }
         loads.delete(data.url);
-        if (data.type === 'done') load.resolve(load.sections);
-        else load.reject(new Error(data.error));
+        if (data.type === 'done') finish(load);
+        else fail(load, new Error(data.error));
       },
     );
     worker.addEventListener('error', (event) => {
@@ -122,7 +151,7 @@ function startWorker(): Promise<Worker> {
         event.message || 'the decode worker failed to load',
       );
       reject(error);
-      for (const load of loads.values()) load.reject(error);
+      for (const load of loads.values()) fail(load, error);
       loads.clear();
     });
   });
@@ -154,7 +183,7 @@ function inTurn<T>(url: string, load: () => Promise<T>): Promise<T> {
 async function loadInWorker(
   url: string,
   answered: TransferableResponse | undefined,
-): Promise<BundleSections> {
+): Promise<LoadedBundle> {
   const worker = await decodeWorker();
   return new Promise((resolve, reject) => {
     const message: LoadTemplateMessage = {
@@ -170,15 +199,19 @@ async function loadInWorker(
     };
     // Throws when the body was transferred before, such as one `Response` given to two events.
     worker.postMessage(message, answered?.transfer ?? []);
-    loads.set(url, { sections: {}, resolve, reject });
+    loads.set(url, {
+      bundle: { sections: {}, manifest: {} },
+      resolve,
+      reject,
+    });
   });
 }
 
-/** The sections of the bundle at the absolute `url`, through the `fetch` event of `host` or the worker's `fetch`. */
+/** The bundle at the absolute `url`, through the `fetch` event of `host` or the worker's `fetch`. */
 export async function loadBundle(
   host: EventTarget,
   url: string,
-): Promise<BundleSections> {
+): Promise<LoadedBundle> {
   const request = new Request(url, {
     headers: { Accept: templateAcceptHeader },
   });

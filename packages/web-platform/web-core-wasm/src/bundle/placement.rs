@@ -3,12 +3,11 @@
 // LICENSE file in the root directory of this source tree.
 
 //! Where each section of a container is placed: the one walk that decides the
-//! URL of every lepus chunk, custom section and manifest path, the alias a bare
-//! manifest name gets when the container has no root entry, and the URL of the
-//! BTS boot, with the check that refuses two different bodies at one URL.
+//! URL of every lepus chunk and custom section, with the check that refuses two
+//! different bodies at one URL.
 //!
 //! `WebTemplate::function_body_table` places function bodies through it for a
-//! runtime that answers its realms' loads from memory. It hands the walk a
+//! runtime that answers its realm's loads from memory. It hands the walk a
 //! function that writes the body of a section; the walk decides where it goes
 //! and whether it may.
 //!
@@ -19,8 +18,8 @@ use std::collections::BTreeMap;
 
 use url::Url;
 
-use crate::bundle::function_body::{Chunk, bare, lepus_chunk, section_chunk};
-use crate::bundle::section_url::{background_boot_url, bundle_path_url, named_chunk_url};
+use crate::bundle::function_body::{Chunk, lepus_chunk, section_chunk};
+use crate::bundle::section_url::named_chunk_url;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SectionConflict(pub(crate) Url);
@@ -41,14 +40,13 @@ impl std::error::Error for SectionConflict {}
 pub(crate) enum Section {
   Lepus,
   Custom,
-  Manifest,
 }
 
 impl Section {
   pub(crate) fn chunk(self, name: &str) -> Chunk {
     match self {
       Self::Lepus => lepus_chunk(name),
-      Self::Custom | Self::Manifest => section_chunk(name),
+      Self::Custom => section_chunk(name),
     }
   }
 }
@@ -66,16 +64,16 @@ impl<B> Default for Placement<B> {
   }
 }
 
-impl<B: Clone + PartialEq> Placement<B> {
-  pub(crate) fn insert(&mut self, url: Url, body: B) -> Result<&B, SectionConflict> {
-    if let Some(existing) = self.entries.get(&url) {
-      return if *existing == body {
-        Ok(&self.entries[&url])
-      } else {
-        Err(SectionConflict(url))
-      };
+impl<B: PartialEq> Placement<B> {
+  pub(crate) fn insert(&mut self, url: Url, body: B) -> Result<(), SectionConflict> {
+    match self.entries.get(&url) {
+      Some(existing) if *existing != body => return Err(SectionConflict(url)),
+      Some(_) => {}
+      None => {
+        self.entries.insert(url, body);
+      }
     }
-    Ok(self.entries.entry(url).or_insert(body))
+    Ok(())
   }
 
   pub(crate) fn lepus_code<'s>(
@@ -110,36 +108,6 @@ impl<B: Clone + PartialEq> Placement<B> {
       }
     }
     Ok(())
-  }
-
-  pub(crate) fn manifest<'s>(
-    &mut self,
-    container: &Url,
-    manifest: impl IntoIterator<Item = (&'s str, &'s str)>,
-    has_entry: bool,
-    mut write: impl FnMut(Section, &'s str, &'s str) -> B,
-  ) -> Result<(), SectionConflict> {
-    for (path, body) in manifest {
-      let placed = self
-        .insert(
-          bundle_path_url(container, path),
-          write(Section::Manifest, path, body),
-        )?
-        .clone();
-      if !has_entry {
-        let name = bare(path);
-        if !name.is_empty() && !name.contains(['/', '.']) {
-          self.insert(named_chunk_url(container, name), placed)?;
-        }
-      }
-    }
-    Ok(())
-  }
-
-  pub(crate) fn boot(&mut self, container: &Url, body: B) -> Result<Url, SectionConflict> {
-    let boot = background_boot_url(container);
-    self.insert(boot.clone(), body)?;
-    Ok(boot)
   }
 
   pub(crate) fn into_entries(self) -> BTreeMap<Url, B> {

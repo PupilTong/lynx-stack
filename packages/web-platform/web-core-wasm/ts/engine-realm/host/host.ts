@@ -10,21 +10,19 @@
 // A member that reads or changes the tree calls the wasm `Engine`'s export of
 // the same name (`src/binding/members.rs`), which runs it over the engine's
 // document and throws the member's own error text. The rest are written over
-// browser APIs (timers, frames, the console, URLs, the `MessagePort` to the BTS
-// Worker) or answered from what the engine holds (the startup strings, the
-// containers' function bodies and named style sheets). `docs/host-members.md`
+// browser APIs (timers, frames, the console, URLs), are the page's (the card's
+// background thread) or are answered from what the engine holds (the startup
+// values, the containers' function bodies and named style sheets). `docs/host-members.md`
 // lists every member with its status.
 //
 // A member this delivery does not build throws an `Error` naming it; one
 // whose answer is known without the feature behind it (a timing mark no
 // observer reads) is inert.
 //
-// This realm is the one place a container is fetched for and installed
-// (`requestContainer`), for the BTS too: the view answers with the
-// bytes, the engine decodes them, the background half goes to the BTS, and
-// only then does whoever asked hear of it. Fetches of one URL that overlap
-// share one load, and a URL that was fetched once answers `true` in the same
-// call, which `lynx.fetchBundle` needs to run a callback inline
+// A container is fetched by the page and installed here (`installContainer`),
+// whichever thread asked for it. Fetches of this realm that overlap under one
+// name share one request, and a container that is installed answers `true` in
+// the same call, which `lynx.fetchBundle` needs to run a callback inline
 // (`bundle-fetch.ts`). A failure is not remembered.
 //
 // The engine owns event dispatch, and wasm never calls JavaScript, so a
@@ -33,8 +31,8 @@
 // engine holds no borrow across a call, so a listener's host calls, and a
 // nested `dispatchEvent`, find it free.
 //
-// Every entry the host makes into the realm (a timer, a frame, a message from
-// the BTS, a routed event) is followed by one commit; a commit that changed
+// Every entry the host makes into the realm (a timer, a frame, a call of
+// the page's, a routed event) is followed by one commit; a commit that changed
 // nothing sends nothing. It runs in a later task, a posted message
 // (`queueTask`) and not a timer, which HTML would clamp inside a card's
 // `setInterval`, and at the latest before the next frame (`queueBeforeFrame`).
@@ -56,6 +54,7 @@ import {
 import type {
   AnimationKeyframe,
   BundleLoadedMessage,
+  BundleSections,
   ControlAnimationMessage,
   ElementRect,
   ElementRectResultMessage,
@@ -66,12 +65,11 @@ import type {
   MethodAnswer,
   MethodAnsweredMessage,
 } from '../../runtime/protocol.ts';
+import type { BackgroundCalls } from '../../shared/background-calls.ts';
 import { isMainThreadMethod } from '../../runtime/main-thread-methods.ts';
 import { compileFunction } from '../compile.ts';
 import { context, engine, entries } from './context.ts';
 import { namespaces } from './namespaces.ts';
-
-const BACKGROUND_KEY = 1;
 
 /** The event `web-core-wasm:element` hears an element's exposure record by (`element-papi.ts`). */
 const EXPOSURE_RECORD_EVENT = 'web-core-wasm:exposure';
@@ -126,15 +124,26 @@ export function scheduleCommit(): void {
   queueBeforeFrame(commit);
 }
 
-/** Runs one entry into the realm, reports what it threw, and schedules the commit. */
-export function enter(run: () => void): void {
+/** Runs one entry into the realm, whose exception is the caller's, and schedules the commit. */
+export function call<T>(run: () => T): T {
   engine().syncClock(performance.now());
   try {
-    run();
-  } catch (error) {
-    reportThrown(error);
+    return run();
+  } finally {
+    scheduleCommit();
   }
-  scheduleCommit();
+}
+
+/** Runs one entry into the realm and reports what it threw. */
+export function enter<T>(run: () => T): T | undefined {
+  return call(() => {
+    try {
+      return run();
+    } catch (error) {
+      reportThrown(error);
+      return undefined;
+    }
+  });
 }
 
 /** Makes every call of the dispatch the engine has open on top, then closes it. */
@@ -340,10 +349,10 @@ export function loaded(message: LoadedMessage): void {
   loads.loaded(message);
 }
 
-/** The fetches still waiting for a container, by its URL. */
+/** The fetches still waiting for a container, by its URL as the script wrote it. */
 const fetching = new Map<string, ((error: string | undefined) => void)[]>();
 
-/** Has the container at the absolute `url` fetched and installed (`bundleLoaded`), then calls `done` with a failure's text or `undefined`. */
+/** Has the page fetch and install the container `url` names, then calls `done` with a failure's text or `undefined`. */
 function requestContainer(
   url: string,
   done: (error: string | undefined) => void,
@@ -357,41 +366,24 @@ function requestContainer(
   context.post({ type: 'loadBundle', url });
 }
 
-/** The main thread's answer to `requestContainer`: installs the container, then answers all that wait for it. */
-export function bundleLoaded({ url, answer }: BundleLoadedMessage): void {
-  let failure: string | undefined;
-  if ('error' in answer) {
-    failure = answer.error;
-  } else {
-    const { bundle } = answer;
-    try {
-      const bodies = engine().installContainer(
-        url,
-        bundle.config,
-        bundle.styleInfo,
-        bundle.customSectionsStyleInfo,
-        bundle.lepusCode,
-        bundle.manifest,
-        bundle.customSections,
-      );
-      context.fetched.add(url);
-      context.toBackground({ kind: 'container', url, bodies });
-    } catch (error) {
-      failure = error instanceof Error ? error.message : String(error);
-    }
-  }
+/** The page's answer to `requestContainer`, for all that wait for it. */
+export function bundleLoaded({ url, error }: BundleLoadedMessage): void {
   const waiting = fetching.get(url) ?? [];
   fetching.delete(url);
-  for (const each of waiting) each(failure);
+  for (const each of waiting) each(error);
 }
 
-/** The BTS's `fetchResource`: answered once the container is installed here and its bodies are on the port. */
-export function answerBackgroundFetch(id: number, url: string): void {
-  const answer = (error: string | undefined): void => {
-    context.toBackground({ kind: 'fetched', id, error });
-  };
-  if (context.fetched.has(url)) answer(undefined);
-  else requestContainer(url, answer);
+/** `RealmCalls.installContainer`. */
+export function installContainer(url: string, bundle: BundleSections): void {
+  engine().installContainer(
+    url,
+    bundle.config,
+    bundle.styleInfo,
+    bundle.customSectionsStyleInfo,
+    bundle.lepusCode,
+    bundle.customSections,
+  );
+  context.fetched.add(url);
 }
 
 const frameDemand = createFrameDemand((milliseconds) => {
@@ -399,26 +391,6 @@ const frameDemand = createFrameDemand((milliseconds) => {
     entries().beginFrame(milliseconds);
   });
 });
-
-/** A message, an error or the end of the BTS, delivered to its `Worker`. */
-export function deliverBackground(
-  kind: string,
-  data: unknown,
-  filename = '',
-  lineno = 0,
-  colno = 0,
-): void {
-  enter(() => {
-    entries().deliverWorkerEvent(
-      BACKGROUND_KEY,
-      kind,
-      data,
-      filename,
-      lineno,
-      colno,
-    );
-  });
-}
 
 function bytes(buffer: ArrayBuffer): Uint8Array {
   return new Uint8Array(buffer);
@@ -430,7 +402,7 @@ function buffer(view: Uint8Array): ArrayBuffer {
 
 function takeOnce<K extends keyof typeof context.startup>(
   key: K,
-): string | undefined {
+): (typeof context.startup)[K] | undefined {
   const value = context.startup[key];
   context.startup[key] = undefined;
   return value;
@@ -475,38 +447,6 @@ export function logScriptMessage(level: string, message: string): void {
   if (typeof method === 'function') {
     Reflect.apply(method, natives.console, [message]);
   } else natives.console.log(message);
-}
-
-export function createWorker(
-  url: string,
-  _name: string,
-  _baseUrl: string,
-  background: boolean,
-): number | null {
-  if (!background || url !== 'web-core-wasm:bts') {
-    throw unsupported(
-      'createWorker',
-      'a Worker a card constructs; only the card\'s background thread runs',
-    );
-  }
-  if (context.backgroundStarted) {
-    throw new Error(
-      'web-core-wasm-internal:host.createWorker: the card\'s background thread already runs',
-    );
-  }
-  context.backgroundStarted = true;
-  return BACKGROUND_KEY;
-}
-
-export function sendWorkerMessage(key: number, data: unknown): void {
-  if (key !== BACKGROUND_KEY) return;
-  context.toBackground({ kind: 'message', data });
-}
-
-export function terminateWorker(key: number): void {
-  if (key !== BACKGROUND_KEY) return;
-  context.toBackground({ kind: 'terminate' });
-  context.post({ type: 'terminateBackground' });
 }
 
 export function createDocument(
@@ -905,18 +845,11 @@ export function markLoadTiming(
 
 export function openNativePipeline(_origin: string, _flag: string): void {}
 
-export function connectBackground(_key: number): void {}
-
-export function observePerformance(
-  _on: 0 | 1,
-  _paint: 0 | 1,
-  _resource: 0 | 1,
-): void {
-  throw unsupported('observePerformance', 'a worker realm\'s member');
-}
-
-export function takePerformanceEntries(): string {
-  throw unsupported('takePerformanceEntries', 'a worker realm\'s member');
+export function background(): BackgroundCalls {
+  if (context.background === undefined) {
+    throw new Error('the realm called the host before the page connected it');
+  }
+  return context.background;
 }
 
 export function framePage(_frame: number): number {
@@ -1095,17 +1028,12 @@ export function clearTimer(id: number): void {
   timers.clearTimer(id);
 }
 
-export function initData(): string | undefined {
+export function initData(): unknown {
   return takeOnce('initData');
 }
 
-export function globalProps(): string | undefined {
+export function globalProps(): unknown {
   return takeOnce('globalProps');
-}
-
-/** No module: the BTS Worker makes its `NativeModules` itself (`ts/background/modules.ts`). */
-export function nativeModuleTable(): string | undefined {
-  return undefined;
 }
 
 export function nativeModuleEsmsBeforeEntry(): string | undefined {
@@ -1124,7 +1052,7 @@ export function fetchResource(
   const resolved = resolveAgainst(url, context.baseUrl);
   if (context.fetched.has(resolved)) return true;
   const id = futures.pending();
-  requestContainer(resolved, (error) => {
+  requestContainer(url, (error) => {
     futures.settle(id, error === undefined ? { value: undefined } : { error });
   });
   return id;

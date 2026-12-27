@@ -11,11 +11,8 @@
 //! installed before a script names a section of it. The card's own bundle is
 //! the first container; `lynx.fetchBundle` installs the others, each under
 //! the URL it was fetched from, with the text and the URLs a page's own
-//! sections have. The main-thread half stays in the engine; the background
-//! half is handed back once and sent to the BTS Worker, since that Worker
-//! has no wasm and answers its own loads from memory. The host installs a URL
-//! once (`ts/engine-realm/host/host.ts`), so nothing here is ever replaced and the
-//! sections of every container share one map.
+//! sections have. The page installs a URL once (`ts/runtime/containers.ts`), so
+//! nothing here is ever replaced and the sections of every container share one map.
 //!
 //! A container's page
 //! configuration and `StyleInfo` are decoded and not kept: page policy is the
@@ -23,7 +20,7 @@
 //! its named sheets.
 //!
 //! The boot text is `web_core_engine::lynx::page`'s `boot_module`, written with the bundle's page configuration, the screen the main thread
-//! measured, the entry's URL and the BTS boot's URL.
+//! measured and the entry's URL.
 //!
 //! A style sheet is named by URL too: the bundle's own sheet, which the
 //! engine mounted when it loaded the bundle, or a named sheet of any
@@ -59,9 +56,7 @@ pub(crate) struct CardSources {
   config: PageConfig,
   main_thread: FxHashMap<String, String>,
   style_sheets: FxHashMap<String, Arc<PreparsedStyleSheet>>,
-  background: Vec<(Url, String)>,
   entry: Option<Url>,
-  background_entry: Option<Url>,
 }
 
 impl CardSources {
@@ -78,9 +73,7 @@ impl CardSources {
       config,
       main_thread: FxHashMap::default(),
       style_sheets: FxHashMap::default(),
-      background: table.background,
       entry: table.entry,
-      background_entry: table.background_entry,
     };
     sources.hold(&container, table.main_thread, style_sheets);
     sources
@@ -106,14 +99,14 @@ impl CardSources {
     &mut self,
     url: &Url,
     sections: &BundleSections,
-  ) -> Result<Vec<(Url, String)>, String> {
+  ) -> Result<(), String> {
     let template =
       web::decode(sections).map_err(|error| format!("{url} could not be decoded: {error}"))?;
     let table = template
       .function_body_table(url)
       .map_err(|conflict| conflict.to_string())?;
     self.hold(url, table.main_thread, template.named_style_sheets);
-    Ok(table.background)
+    Ok(())
   }
 
   #[must_use]
@@ -129,10 +122,6 @@ impl CardSources {
     self.style_sheets.get(url).map(StyleSheetAt::Named)
   }
 
-  pub(crate) fn take_background(&mut self) -> Vec<(Url, String)> {
-    std::mem::take(&mut self.background)
-  }
-
   pub(crate) fn boot_text(&self, screen: Screen) -> Result<String, String> {
     let entry = self.entry.as_ref().ok_or_else(|| {
       format!(
@@ -146,7 +135,7 @@ impl CardSources {
       pixel_width: screen.width,
       pixel_height: screen.height,
       entry: entry.as_str(),
-      background_entry: self.background_entry.as_ref().map(Url::as_str),
+      background_entry: None,
     }))
   }
 }

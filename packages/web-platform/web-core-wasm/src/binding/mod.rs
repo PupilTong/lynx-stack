@@ -87,13 +87,6 @@ fn host<T>(result: Result<T, String>) -> Result<T, JsError> {
   result.map_err(|message| JsError::new(&message))
 }
 
-fn url_then_text(bodies: Vec<(Url, String)>) -> Vec<String> {
-  bodies
-    .into_iter()
-    .flat_map(|(url, body)| [url.into(), body])
-    .collect()
-}
-
 #[wasm_bindgen]
 impl Engine {
   #[wasm_bindgen(constructor)]
@@ -151,7 +144,6 @@ impl Engine {
     style_info: Option<Vec<u8>>,
     custom_sections_style_info: Option<Vec<u8>>,
     lepus_code: Option<Vec<u8>>,
-    manifest: Option<Vec<u8>>,
     custom_sections: Option<Vec<u8>>,
   ) -> Result<(), JsError> {
     let container = host(Url::parse(url).map_err(|error| format!("{url}: {error}")))?;
@@ -160,7 +152,6 @@ impl Engine {
       style_info,
       custom_sections_style_info,
       lepus_code,
-      manifest,
       custom_sections,
     })?;
     let config = loaded.page_config;
@@ -180,9 +171,8 @@ impl Engine {
     style_info: Option<Vec<u8>>,
     custom_sections_style_info: Option<Vec<u8>>,
     lepus_code: Option<Vec<u8>>,
-    manifest: Option<Vec<u8>>,
     custom_sections: Option<Vec<u8>>,
-  ) -> Result<Vec<String>, JsError> {
+  ) -> Result<(), JsError> {
     let container = host(Url::parse(url).map_err(|error| format!("{url}: {error}")))?;
     let sources = host(
       self
@@ -190,17 +180,16 @@ impl Engine {
         .sources_mut()
         .ok_or_else(|| "no bundle has been loaded".to_owned()),
     )?;
-    Ok(url_then_text(host(sources.install_container(
+    host(sources.install_container(
       &container,
       &BundleSections {
         config,
         style_info,
         custom_sections_style_info,
         lepus_code,
-        manifest,
         custom_sections,
       },
-    ))?))
+    ))
   }
 
   #[wasm_bindgen(js_name = bootText)]
@@ -226,18 +215,6 @@ impl Engine {
       .sources()?
       .main_thread_body(url)
       .map(str::to_owned)
-  }
-
-  #[wasm_bindgen(js_name = takeBackgroundBodies)]
-  #[must_use]
-  pub fn take_background_bodies(&mut self) -> Vec<String> {
-    url_then_text(
-      self
-        .realm
-        .sources_mut()
-        .map(CardSources::take_background)
-        .unwrap_or_default(),
-    )
   }
 
   #[wasm_bindgen(js_name = hasStyleSheet)]

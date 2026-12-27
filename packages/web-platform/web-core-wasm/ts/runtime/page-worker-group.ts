@@ -22,11 +22,9 @@
 // back to the document's group.
 //
 // What differs from upstream: the table keys are this package's own, since
-// its Workers and web-core's take different messages, the result names the
+// its Workers are files of its own, the result names the
 // object whose `error` event reports a Worker that could not be loaded, and
 // the release guards itself against a second call in the caller.
-
-import type { BackgroundCloseMessage } from './protocol.ts';
 
 type WorkerArguments = ConstructorParameters<typeof Worker>;
 
@@ -59,7 +57,7 @@ type FrameWindow =
   };
 
 export interface PageWorker {
-  /** Receives the `init` message of a card. */
+  /** Receives the start message of a card. */
   readonly receiver: Worker | MessagePort;
   /** Hears `error` when the Worker cannot be loaded. */
   readonly errors: Worker | SharedWorker;
@@ -202,9 +200,8 @@ function acquireSharedWorker(
       if (group.runningCards === 0) groups.delete(key);
       // Nobody can look up the name anymore, so nobody joins a closing Worker.
       if (findSharedWorkerName(top, key) === undefined) {
-        worker.port.postMessage(
-          { type: 'close' } satisfies BackgroundCloseMessage,
-        );
+        // web-core's `closeSharedWorkerMessage`: its Worker ends itself.
+        worker.port.postMessage('close');
       }
       worker.port.close();
     },

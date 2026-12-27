@@ -7,7 +7,8 @@
 //! The page's decode worker takes the container apart
 //! (`ts/runtime/resource-loader.ts`), so what arrives here is one
 //! `BundleSections`: the page configuration as JSON text, and the bytes of the
-//! other sections as the bundle has them. `decode` reads each. The style
+//! other sections as the bundle has them, the background scripts excepted, which
+//! the page keeps. `decode` reads each. The style
 //! sections are read by `web-core-style-info`, which checks the bytes, and
 //! lowered in place. A section that is absent leaves its part empty; one that
 //! does not decode refuses the whole bundle.
@@ -35,7 +36,6 @@ pub(crate) struct BundleSections {
   pub(crate) style_info: Option<Vec<u8>>,
   pub(crate) custom_sections_style_info: Option<Vec<u8>>,
   pub(crate) lepus_code: Option<Vec<u8>>,
-  pub(crate) manifest: Option<Vec<u8>>,
   pub(crate) custom_sections: Option<Vec<u8>>,
 }
 
@@ -55,7 +55,6 @@ fn read_config(text: &str) -> Result<Map<String, Value>, DecodeError> {
 pub(crate) struct WebTemplate {
   pub(crate) config: Map<String, Value>,
   pub lepus_code: BTreeMap<String, String>,
-  pub manifest: BTreeMap<String, String>,
   pub custom_sections: Option<Value>,
   pub(crate) style_sheet: Option<PreparsedStyleSheet>,
   pub(crate) named_style_sheets: BTreeMap<String, Arc<PreparsedStyleSheet>>,
@@ -76,14 +75,12 @@ impl WebTemplate {
 }
 
 pub(crate) fn decode(sections: &BundleSections) -> Result<WebTemplate, DecodeError> {
-  let string_map = |bytes: &Option<Vec<u8>>, section| {
-    bytes
-      .as_deref()
-      .map(|bytes| sections::decode_string_map(bytes, section))
-      .transpose()
-      .map(Option::unwrap_or_default)
-  };
   let config = sections.config.as_deref().map(read_config).transpose()?;
+  let lepus_code = sections
+    .lepus_code
+    .as_deref()
+    .map(|bytes| sections::decode_string_map(bytes, "LepusCode"))
+    .transpose()?;
   let custom_sections = sections
     .custom_sections
     .as_deref()
@@ -106,8 +103,7 @@ pub(crate) fn decode(sections: &BundleSections) -> Result<WebTemplate, DecodeErr
     .map_err(DecodeError::CustomSectionsStyleInfo)?;
   Ok(WebTemplate {
     config: config.unwrap_or_default(),
-    lepus_code: string_map(&sections.lepus_code, "LepusCode")?,
-    manifest: string_map(&sections.manifest, "Manifest")?,
+    lepus_code: lepus_code.unwrap_or_default(),
     style_sheet: style_info.map(to_preparsed_style_sheet),
     named_style_sheets: named_style_sheets(custom_sections.as_ref(), style_info_map),
     custom_sections,

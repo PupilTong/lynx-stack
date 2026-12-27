@@ -9,7 +9,7 @@
 // `updateI18nResources` adds is found once its message has been handled.
 //
 // Each look-up and each update also hands the BTS the resource that matched,
-// or `undefined`, over the port to it. A look-up that
+// or `undefined`. A look-up that
 // matches nothing answers `undefined` and asks the element for the resource
 // with an `i18nResourceMissed` event.
 
@@ -28,7 +28,7 @@ function matching(
 ): unknown {
   const key = keyOf(options);
   const resource = among.find((each) => keyOf(each.options) === key)?.resource;
-  context.toBackground({ kind: 'i18nResource', resource });
+  context.background?.dispatchI18nResource(resource);
   return resource;
 }
 

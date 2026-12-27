@@ -1,10 +1,8 @@
 {
   "$schema": "https://www.schemastore.org/tsconfig",
-  // The BTS Worker: a module Worker with no DOM and no wasm. Its host
-  // modules are checked against the contract the built-ins are written
-  // against, `ts/builtins/native.d.ts` (`host/contract.ts`).
-  // `scripts/build-programs.ts` bundles the program with esbuild; this
-  // project only type-checks it.
+  // The Worker that runs background scripts: a module Worker with no DOM.
+  // `scripts/build-programs.ts` bundles it with esbuild; this project only
+  // type-checks it.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["es2023", "webworker"],
@@ -15,27 +13,5 @@
     "rootDir": "..",
     "outDir": "../../dist/types",
   },
-  "files": [
-    "index.ts",
-    "card.ts",
-    "card-program.d.ts",
-    "realm.ts",
-    "bts.ts",
-    "gate.ts",
-    "page-frames.ts",
-    "modules.ts",
-    "shared-data.ts",
-    "host/context.ts",
-    "host/host.ts",
-    "host/worker.ts",
-    "host/native-modules.ts",
-    "host/network.ts",
-    "host/contract.ts",
-    "../shared/diagnostics.ts",
-    "../shared/realm-host.ts",
-    "../runtime/protocol.ts",
-    "../engine/web_core_wasm.d.ts",
-    "../engine-realm/builtins.d.ts",
-    "../builtins/native.d.ts",
-  ],
+  "files": ["index.ts"],
 }

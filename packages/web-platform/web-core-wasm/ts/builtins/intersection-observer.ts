@@ -10,9 +10,8 @@
 // `dropIntersectionObserver`, whose entries arrive at
 // `__WebCoreWasmIntersections`.
 //
-// The BTS posts each `NativeModules.IntersectionObserverModule` call here as
-// a command, and every entry the rule below lets through goes back to it as
-// one `intersectionObserverEvent` message. The semantics are web-core's, the
+// Each `NativeModules.IntersectionObserverModule` call of the BTS arrives here
+// as a command, and every entry the rule below lets through goes back to it. The semantics are web-core's, the
 // compatibility target: its threshold normalization and the `+1e-7`
 // thresholds it observes with, so that leaving an exact threshold upwards is
 // reported; its margin grammar, under which `rpx` is 0; `initialRatio`
@@ -42,14 +41,14 @@ import {
   observeIntersection,
 } from 'web-core-wasm-internal:host';
 import { __WebCoreWasmQueryNodes } from 'web-core-wasm:element';
-import type { QueryNode } from 'web-core-wasm:selector-query';
 import type {
   IntersectionObserverCommand,
   IntersectionObserverMargins,
   IntersectionObserverOptions,
   IntersectionObserverPayload,
   IntersectionObserverRect,
-} from 'web-core-wasm:intersection-observer-module';
+  QueryNode,
+} from '../shared/background-calls.ts';
 
 /** Sends one entry the rule let through to the BTS. */
 export type IntersectionSink = (
@@ -383,8 +382,6 @@ function selectNodes(
   let answer;
   try {
     answer = __WebCoreWasmQueryNodes({
-      webCoreWasm: 'runtime',
-      method: 'nodeQuery',
       operation: 'fields',
       token: {
         type,

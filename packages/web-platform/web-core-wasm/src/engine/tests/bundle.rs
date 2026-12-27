@@ -31,7 +31,6 @@ fn a_bundle_mounts_its_sheet_and_hands_back_its_scripts() {
     .load_bundle(&fixtures::sections("basic-class-selector"))
     .expect("a fixture bundle decodes");
   assert!(loaded.lepus_code["root"].contains("use strict"));
-  assert!(!loaded.manifest.is_empty());
   assert!(
     loaded
       .custom_sections

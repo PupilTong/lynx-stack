@@ -4,22 +4,15 @@
   // `scripts/build-programs.ts` bundles by the lists of `bundles.json`; this
   // project only type-checks them: ES2025, with no DOM and no Node globals.
   // There is no ambient `console` either: a module that logs imports
-  // `web-core-wasm:diagnostics`'s, which is also the one `web-core-wasm:worker`
-  // installs on a worker realm's global. `paths` resolves each module name to
+  // `web-core-wasm:diagnostics`'s. `paths` resolves each module name to
   // the source file of the module it names, which the build also reads to know
-  // the modules; the four host modules (`web-core-wasm-internal:host`,
-  // `web-core-wasm-internal:worker`, `web-core-wasm-internal:native-modules` and
-  // `web-core-wasm-internal:network`) have no source here and are declared in
-  // `native.d.ts`.
+  // the modules; the host module `web-core-wasm-internal:host` has no source
+  // here and is declared in `native.d.ts`.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["es2025"],
     "types": [],
     "paths": {
-      "web-core-wasm:lynx-modules": ["./lynx-modules.ts"],
-      "web-core-wasm:global-event-emitter": ["./global-event-emitter.ts"],
-      "web-core-wasm:selector-query": ["./selector-query.ts"],
-      "web-core-wasm:intersection-observer-module": ["./intersection-observer-module.ts"],
       "web-core-wasm:element": ["./element-papi.ts"],
       "web-core-wasm:runtime": ["./main-thread-runtime.ts"],
       "web-core-wasm:intersection-observer": ["./intersection-observer.ts"],
@@ -28,7 +21,6 @@
       "web-core-wasm:timers": ["./timers.ts"],
       "web-core-wasm:abort": ["./abort.ts"],
       "web-core-wasm:future": ["./future.ts"],
-      "web-core-wasm:module": ["./module.ts"],
       "web-core-wasm:section-url": ["./section-url.ts"],
       "web-core-wasm:bundle-fetch": ["./bundle-fetch.ts"],
       "web-core-wasm:diagnostics": ["./diagnostics.ts"],
@@ -37,14 +29,7 @@
       "web-core-wasm:system-info": ["./system-info.ts"],
       "web-core-wasm:record": ["./record.ts"],
       "web-core-wasm:performance": ["./performance.ts"],
-      "web-core-wasm:native-modules": ["./native-modules.ts"],
       "web-core-wasm:cross-thread-context": ["./cross-thread-context.ts"],
-      "web-core-wasm:websocket": ["./websocket.ts"],
-      "web-core-wasm:event-source": ["./event-source.ts"],
-      "web-core-wasm-internal": ["./worker.ts"],
-      "web-core-wasm:worker": ["./worker-runtime.ts"],
-      "web-core-wasm:bts-runtime": ["./background-thread-runtime.ts"],
-      "web-core-wasm:bts": ["./bts.ts"],
     },
   },
   "include": ["*.ts"],

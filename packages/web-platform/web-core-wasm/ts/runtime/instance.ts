@@ -61,10 +61,9 @@ import type {
   I18nResourceTranslationOptions,
   InitI18nResources,
 } from '../client/types.ts';
-import {
-  type BackgroundCard,
-  joinBackgroundWorker,
-} from './background-worker.ts';
+import { BackgroundThread } from './background-thread.ts';
+import { joinBackgroundWorker } from './background-worker.ts';
+import { Containers, messageOf } from './containers.ts';
 import { EngineRealm } from './engine-realm.ts';
 import {
   ACTIVE_STATE,
@@ -98,26 +97,23 @@ import {
   fallbackFonts,
   missingFontMessage,
 } from './fonts.ts';
-import { fetchScript, loadBundle } from './resource-loader.ts';
+import {
+  fetchScript,
+  loadBundle,
+  type LoadedBundle,
+} from './resource-loader.ts';
 import type {
-  BackgroundToMain,
-  BundleLoadedMessage,
   ElementRectMessage,
   EngineToMain,
   FallbackAnsweredMessage,
   FallbackRequestMessage,
   FontLoad,
-  LoadedMessage,
   LoadMessage,
   MainToEngine,
-  ModuleCallMessage,
   ScreenMetrics,
   ScriptErrorMessage,
   Viewport,
 } from './protocol.ts';
-
-/** How long `dispose` waits for the realms' own disposal before it ends them. */
-const DISPOSE_DEADLINE_MS = 1000;
 
 /** The screen `SystemInfo` reports, as web-core's instance measures it (`LynxViewInstance.ts:58-72`), with `browserConfig` over it. Layout reads the viewport, never this. */
 function screenMetrics(config: BrowserConfig | undefined): ScreenMetrics {
@@ -127,6 +123,18 @@ function screenMetrics(config: BrowserConfig | undefined): ScreenMetrics {
     pixelWidth: config?.pixelWidth ?? screen.availWidth * pixelRatio,
     pixelHeight: config?.pixelHeight ?? screen.availHeight * pixelRatio,
   };
+}
+
+/** The custom sections as values: the section is JSON text in UTF-16LE. */
+function customSections(
+  bytes: Uint8Array | undefined,
+): Record<string, Cloneable> {
+  return bytes === undefined
+    ? {}
+    : JSON.parse(new TextDecoder('utf-16le').decode(bytes)) as Record<
+      string,
+      Cloneable
+    >;
 }
 
 interface Size {
@@ -163,9 +171,8 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   readonly #host: LynxViewElement;
   readonly #shadowRoot: ShadowRoot;
   readonly #engine: EngineRealm;
-  readonly #background: BackgroundCard;
-  /** The engine's end of its channel to the BTS, a port of this document. */
-  readonly #backgroundPort: MessagePort;
+  readonly #background: BackgroundThread;
+  readonly #containers: Containers;
   readonly #applier: UiOpApplier;
   readonly #resizeObserver: ResizeObserver;
   /** The card's `@font-face` files being loaded. */
@@ -207,8 +214,10 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   readonly #beforeStart: MainToEngine[] = [];
   #stopped = false;
   #nextRequest = 1;
-  readonly #requests = new Map<number, () => void>();
-  #disposed: (() => void) | undefined;
+  readonly #requests = new Map<
+    number,
+    { resolve: () => void; reject: () => void }
+  >();
 
   constructor(init: LynxViewInstanceInit) {
     this.#host = init.host;
@@ -321,26 +330,51 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#transformVH = init.transformVH;
     this.#host.style.display = 'flex';
     this.#viewport = this.#measure(contentBox(this.#host));
-    this.#engine = new EngineRealm(this.#shadowRoot, (message) => {
-      this.#receive(message);
-    }, (name) => this.#host.mainThreadModules?.[name]);
-    const channel = new MessageChannel();
-    this.#backgroundPort = channel.port1;
-    this.#background = joinBackgroundWorker(
+    const realm = () => this.#engine.calls;
+    this.#background = new BackgroundThread(
+      joinBackgroundWorker(
+        init.lynxGroupId,
+        init.lynxGroupScope,
+        (error) => {
+          this.#fail(error);
+        },
+        () => {
+          this.#background.hide();
+        },
+      ),
       {
-        engine: channel.port2,
+        entryTemplateUrl: init.url,
+        globalProps: init.globalProps,
         nativeModulesMap: init.nativeModulesMap ?? {},
         nativeModulesInitData: init.nativeModulesInitData,
         napiModulesMap: init.napiModulesMap ?? {},
+        isProfiling: init.isProfiling,
       },
-      init.lynxGroupId,
-      init.lynxGroupScope,
+      {
+        element: this.#host,
+        realm,
+        reportError: (error, release) => {
+          this.#reportError(error, release, 'app-service.js');
+        },
+        fetchBundle: (url) => this.#containers.fetchBundle(url),
+        queryComponent: (url) => this.#containers.queryComponent(url),
+        dispatchNapiModules: (data) => {
+          this.#background.dispatchNapiModule(data);
+        },
+      },
+    );
+    this.#containers = new Containers({
+      load: (url) => loadBundle(this.#host, url),
+      realm,
+      background: this.#background,
+    });
+    this.#engine = new EngineRealm(
+      this.#shadowRoot,
       (message) => {
-        this.#receiveBackground(message);
+        this.#receive(message);
       },
-      (error) => {
-        this.#fail(error);
-      },
+      (name) => this.#host.mainThreadModules?.[name],
+      this.#background,
     );
     const cardUrl = new URL(init.url, document.baseURI).href;
     const start = {
@@ -348,7 +382,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       url: init.url,
       cardUrl,
       baseUrl: document.baseURI,
-      background: channel.port1,
       screen: screenMetrics(init.browserConfig),
       initData: init.initData,
       processorName: undefined,
@@ -368,7 +401,10 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     } as const;
     Promise.all([
       engineFonts(),
-      loadBundle(this.#host, cardUrl),
+      loadBundle(this.#host, cardUrl).then((bundle) => {
+        this.#prepareBackground(cardUrl, bundle);
+        return bundle.sections;
+      }),
       this.#engine.ready,
     ])
       .then(async ([fonts, bundle]) => {
@@ -421,22 +457,16 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   }
 
   sendGlobalEvent(eventName: string, params: Cloneable[]): void {
-    if (this.#stopped) return;
-    this.#post({ type: 'globalEvent', name: eventName, params });
+    if (!this.#stopped) this.#background.sendGlobalEvent(eventName, params);
   }
 
   sendDevtoolEvent(type: string, data: string): void {
-    if (!this.#stopped) {
-      this.#background.post({ type: 'devtoolEvent', event: { type, data } });
-    }
+    if (!this.#stopped) this.#background.sendDevtoolEvent(type, data);
   }
 
   sendNativeModuleEvent(moduleName: string, data: unknown): void {
     if (this.#stopped) return;
-    this.#background.post({
-      type: 'nativeModuleEvent',
-      event: { module: moduleName, data },
-    });
+    this.#background.sendNativeModuleEvent(moduleName, data);
   }
 
   updateI18nResources(
@@ -448,8 +478,8 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     }
   }
 
-  dispose(): Promise<void> {
-    const running = !this.#stopped;
+  /** Ends the card: the main-thread script first and the background script after it, as in web-core, and then the engine. */
+  async dispose(): Promise<void> {
     this.#stopped = true;
     this.#resizeObserver.disconnect();
     this.#attributeObserver.disconnect();
@@ -464,28 +494,29 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#pictures.dispose();
     this.#media.dispose();
     this.#applier.dispose();
-    for (const resolve of this.#requests.values()) resolve();
-    this.#requests.clear();
-    const end = (): void => {
-      this.#disposed = undefined;
-      this.#engine.close();
-      this.#backgroundPort.close();
-      this.#background.leave();
-    };
-    if (!running || !this.#started) {
-      end();
-      return Promise.resolve();
+    this.#settleRequests();
+    try {
+      this.#engine.calls?.dispose();
+    } catch (error) {
+      console.error(error);
     }
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        this.#disposed?.();
-      }, DISPOSE_DEADLINE_MS);
-      this.#disposed = () => {
-        clearTimeout(timer);
-        end();
-        resolve();
-      };
-      this.#post({ type: 'dispose' });
+    if (this.#background.running) await this.#background.dispose();
+    else void this.#background.dispose();
+    this.#engine.close();
+  }
+
+  /** Gives the background thread what it needs of the card's bundle. */
+  #prepareBackground(url: string, { sections, manifest }: LoadedBundle): void {
+    const { cardType } = JSON.parse(sections.config ?? '{}') as {
+      cardType?: string;
+    };
+    this.#containers.adopt(url, manifest);
+    // Before what can throw: the URLs of the scripts are the view's from here.
+    this.#background.own(manifest);
+    this.#background.prepare({
+      cardType: cardType ?? '',
+      customSections: customSections(sections.customSections),
+      manifest,
     });
   }
 
@@ -498,22 +529,33 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     if (this.#stopped) return Promise.resolve();
     const id = this.#nextRequest;
     this.#nextRequest += 1;
-    return new Promise((resolve) => {
-      this.#requests.set(id, resolve);
+    return new Promise((resolve, reject) => {
+      this.#requests.set(id, { resolve, reject });
       this.#post(message(id));
     });
+  }
+
+  /** Settles what no answer will come for. */
+  #settleRequests(): void {
+    for (const { resolve } of this.#requests.values()) resolve();
+    this.#requests.clear();
   }
 
   #reportScriptError(message: ScriptErrorMessage): void {
     const error = new Error(message.message);
     if (message.stack !== undefined) error.stack = message.stack;
+    this.#reportError(error, '', message.fileName);
+  }
+
+  /** web-core's `error` event. */
+  #reportError(error: Error, release: string, fileName: string): void {
     this.#shadowRoot.dispatchEvent(
       new CustomEvent('error', {
         detail: {
           sourceMap: { offset: { line: 2, col: 0 } },
           error,
-          release: '',
-          fileName: message.fileName,
+          release,
+          fileName,
         },
         bubbles: true,
         cancelable: true,
@@ -522,72 +564,36 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     );
   }
 
-  #receiveBackground(message: BackgroundToMain): void {
-    if (this.#stopped) return;
-    switch (message.type) {
-      case 'scriptError':
-        this.#reportScriptError(message);
-        return;
-      case 'moduleCall':
-        this.#callPage(message);
-        return;
-      case 'devtoolEvent':
-        this.#host.dispatchEvent(
-          new CustomEvent('devtoolMessage', {
-            detail: message.event,
-            bubbles: true,
-            cancelable: true,
-            composed: true,
-          }),
-        );
-        return;
-      case 'load':
-        this.#load(message, (answer, transfer) => {
-          this.#background.post(answer, transfer);
-        });
-        return;
-    }
-  }
-
-  #load(
-    { id, url }: LoadMessage,
-    reply: (message: LoadedMessage, transfer: Transferable[]) => void,
-  ): void {
+  #load({ id, url }: LoadMessage): void {
     fetchScript(this.#host, url).then(
-      (fetched) => {
-        if (!this.#stopped) {
-          reply({ type: 'loaded', id, answer: fetched }, [fetched.bytes]);
-        }
+      (answer) => {
+        if (!this.#stopped) this.#engine.post({ type: 'loaded', id, answer });
       },
       (error: unknown) => {
         if (!this.#stopped) {
-          reply({
+          this.#engine.post({
             type: 'loaded',
             id,
-            answer: {
-              error: error instanceof Error ? error.message : String(error),
-            },
-          }, []);
+            answer: { error: messageOf(error) },
+          });
         }
       },
     );
   }
 
-  /** Loads a container a script asked for. */
+  /** Loads a container the main-thread script asked for. */
   #loadContainer(url: string): void {
-    const answer = (answer: BundleLoadedMessage['answer']): void => {
+    const answer = (error: string | undefined): void => {
       if (!this.#stopped) {
-        this.#engine.post({ type: 'bundleLoaded', url, answer });
+        this.#engine.post({ type: 'bundleLoaded', url, error });
       }
     };
-    loadBundle(this.#host, url).then(
-      (bundle) => {
-        answer({ bundle });
+    this.#containers.register(url).then(
+      () => {
+        answer(undefined);
       },
       (error: unknown) => {
-        answer({
-          error: error instanceof Error ? error.message : String(error),
-        });
+        answer(messageOf(error));
       },
     );
   }
@@ -626,53 +632,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     });
   }
 
-  /** Runs the element's hook for a module of the BTS; one that throws is logged, as web-core's `Rpc` logs a handler that throws. */
-  #callPage({ kind, id, name, data, module }: ModuleCallMessage): void {
-    const answer = (
-      failed: boolean,
-      value: unknown,
-      transfer?: Transferable[],
-    ): void => {
-      if (!this.#stopped) {
-        this.#background.post(
-          { type: 'moduleAnswer', id, failed, value },
-          transfer,
-        );
-      }
-    };
-    const called = kind === 'native'
-      ? async () => ({
-        data: (await this.#host.onNativeModulesCall?.(
-          name,
-          data,
-          module,
-        )) as unknown,
-        transfer: undefined,
-      })
-      : async () =>
-        await this.#host.onNapiModulesCall?.(
-          name,
-          data,
-          module,
-          this.#host,
-          this.#dispatchNapiModules,
-        );
-    called()
-      .then((result) => {
-        answer(false, result?.data, result?.transfer);
-      })
-      .catch((error: unknown) => {
-        console.error(error);
-        answer(true, undefined);
-      });
-  }
-
-  readonly #dispatchNapiModules = (data: Cloneable): void => {
-    if (!this.#stopped) {
-      this.#background.post({ type: 'napiModuleEvent', data });
-    }
-  };
-
   #measure(box: Size): Viewport {
     const autoHeight = this.#host.getAttribute('height') === 'auto'
       || this.#host.hasAttribute('auto-height');
@@ -705,10 +664,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   }
 
   #receive(message: EngineToMain): void {
-    if (message.type === 'disposed') {
-      this.#disposed?.();
-      return;
-    }
     if (this.#stopped) return;
     switch (message.type) {
       case 'flush':
@@ -742,9 +697,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         this.#reportScriptError(message);
         return;
       case 'load':
-        this.#load(message, (answer) => {
-          this.#engine.post(answer);
-        });
+        this.#load(message);
         return;
       case 'loadBundle':
         this.#loadContainer(message.url);
@@ -782,13 +735,13 @@ export class EngineLynxViewInstance implements LynxViewInstance {
           ),
         });
         return;
-      case 'updated':
-        this.#requests.get(message.id)?.();
+      case 'updated': {
+        const request = this.#requests.get(message.id);
         this.#requests.delete(message.id);
+        if (message.failed) request?.reject();
+        else request?.resolve();
         return;
-      case 'terminateBackground':
-        this.#background.leave();
-        return;
+      }
       case 'i18nResourceMissed':
         this.#shadowRoot.dispatchEvent(
           new CustomEvent('i18nResourceMissed', {
@@ -1060,8 +1013,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   #fail(error: unknown): void {
     if (this.#stopped) return;
     this.#stopped = true;
-    for (const resolve of this.#requests.values()) resolve();
-    this.#requests.clear();
+    this.#settleRequests();
     this.#detachAll();
     this.#media.dispose();
     this.#exposure.dispose();
@@ -1069,18 +1021,10 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#resizeObserver.disconnect();
     this.#attributeObserver.disconnect();
     globalThis.removeEventListener('resize', this.#remeasure);
-    this.#shadowRoot.dispatchEvent(
-      new CustomEvent('error', {
-        detail: {
-          sourceMap: { offset: { line: 2, col: 0 } },
-          error: error instanceof Error ? error : new Error(String(error)),
-          release: '',
-          fileName: '',
-        },
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-      }),
+    this.#reportError(
+      error instanceof Error ? error : new Error(messageOf(error)),
+      '',
+      '',
     );
   }
 }

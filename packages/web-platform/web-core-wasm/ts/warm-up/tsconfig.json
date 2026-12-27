@@ -17,6 +17,7 @@
     "index.ts",
     "files.d.ts",
     "../runtime/protocol.ts",
+    "../shared/background-calls.ts",
     "../engine/web_core_wasm.d.ts",
   ],
 }

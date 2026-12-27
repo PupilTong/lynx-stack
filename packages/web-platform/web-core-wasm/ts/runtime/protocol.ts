@@ -2,33 +2,27 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The messages between a `<lynx-view>`'s instance, its engine and its
-// background-thread (BTS) Worker, defined once and imported as types by all
-// three.
+// The messages between a `<lynx-view>`'s instance and its engine, defined once
+// and imported as types by both, and what each gives the other to call.
 //
-// Three channels. The instance and the engine are on the page's thread and
-// exchange the message objects themselves, each delivered in a microtask
-// (`MainToEngine`, `EngineToMain`; `microtask-delivery.ts`). The instance and
-// the card in its BTS Worker post to each other (`MainToBackground`,
-// `BackgroundToMain`), and so do the two script realms, over a
-// `MessageChannel` the instance creates and hands one port of to each
-// (`EngineToBackground`, `BackgroundToEngine`). A BTS Worker can hold several
-// cards, so the instance's channel to its card is a `MessageChannel` too, and
-// the Worker itself is posted `MainToBackgroundWorker` alone.
+// The two are on the page's thread and exchange the message objects themselves,
+// each delivered in a microtask (`MainToEngine`, `EngineToMain`;
+// `microtask-delivery.ts`). A value that must be answered in the call is a
+// function instead (`EnginePage`). So is everything about the card's background
+// thread, whose RPC the page ends (`background-thread.ts`): the realm calls the
+// page's `BackgroundCalls`, and the page's handlers call the realm's
+// `RealmCalls`.
 //
 // Every message is a small tagged object. No message carries a
 // `SharedArrayBuffer`. Values the card consumes (init
 // data, global props) are the ones the element received: the engine's side
 // decides what to read from them.
 //
-// What a realm loads after boot (a lazy or external bundle, a split chunk)
-// is fetched by the instance, which dispatches the element's `fetch` event,
-// and answered by message, on the channel of the realm that asked: a script
-// with `LoadMessage` and `LoadedMessage`, a bundle, taken apart into its
-// sections, with `LoadBundleMessage` and `BundleLoadedMessage`. A bundle is the
-// engine's to ask for whichever realm wanted it, so the BTS asks the engine
-// (`BackgroundToEngine`'s `fetch`) and hears back on the port, where the
-// container's bodies arrive first.
+// What the main-thread script loads after boot (a lazy or external bundle, a
+// split chunk) is fetched by the instance, which dispatches the element's
+// `fetch` event: a script with `LoadMessage` and `LoadedMessage`, a bundle with
+// `LoadBundleMessage` and `BundleLoadedMessage`, whose sections the instance has
+// installed through `RealmCalls.installContainer` before it answers.
 //
 // The set is shaped for the engine and the script runtimes, which add
 // members and message kinds here rather than a second channel; the engine
@@ -37,13 +31,15 @@
 // Below, the main thread is the page's side of a view, its instance and
 // applier, and the engine is the realm in the hidden frame.
 //
-// The module imports the engine's classes as types, for what the page gives the
-// program (`EnginePage`), and nothing else: the BTS's program has no DOM, and
-// the element's types (`ts/client/types.ts`) reach `HTMLElement`. So the card's
-// values are typed `unknown` here, which every `Cloneable` is, and a picture's
-// answers are defined here for the loader that makes them.
+// The card's values are typed `unknown` here, which every `Cloneable` is.
 
 import type { Engine, FontFile } from '../engine/web_core_wasm.js';
+import type {
+  BackgroundCalls,
+  ContextMessage,
+  IntersectionObserverCommand,
+  NodeQueryRequest,
+} from '../shared/background-calls.ts';
 
 /**
  * One settled fact of a picture, `web_core_engine::link::ImageEvent`'s of the same
@@ -145,14 +141,10 @@ export interface BundleSections {
   styleInfo?: Uint8Array;
   customSectionsStyleInfo?: Uint8Array;
   lepusCode?: Uint8Array;
-  manifest?: Uint8Array;
   customSections?: Uint8Array;
 }
 
-/**
- * Starts the card, after every `font` message. `background` is the engine's end
- * of the channel to the BTS Worker.
- */
+/** Starts the card, after every `font` message. */
 export interface StartMessage {
   type: 'start';
   /** The element's `url`, as it was given. */
@@ -167,7 +159,6 @@ export interface StartMessage {
   baseUrl: string;
   /** The card's bundle. */
   bundle: BundleSections;
-  background: MessagePort;
   screen: ScreenMetrics;
   initData: unknown;
   /** The data processor `initData` goes through, given by an `updateData` made before the card started. */
@@ -395,16 +386,9 @@ export interface UpdateI18nResourcesMessage {
   options: I18nResourceOptions;
 }
 
-/** `sendGlobalEvent` of the element. */
-export interface GlobalEventMessage {
-  type: 'globalEvent';
-  name: string;
-  params: unknown[];
-}
-
 /**
  * Asks the main thread for the script at `url`, an absolute URL. `id` matches
- * the answer; each realm numbers its own.
+ * the answer.
  */
 export interface LoadMessage {
   type: 'load';
@@ -413,8 +397,7 @@ export interface LoadMessage {
 }
 
 /**
- * The answer to a `load`: the body, whose buffer is transferred to the BTS,
- * and the URL that answered (after redirects), or the failure's text.
+ * The answer to a `load`: the body and the URL that answered (after redirects), or the failure's text.
  */
 export interface LoadedMessage {
   type: 'loaded';
@@ -422,17 +405,17 @@ export interface LoadedMessage {
   answer: { url: string; bytes: ArrayBuffer } | { error: string };
 }
 
-/** Asks the main thread for the bundle at `url`, an absolute URL no other request is waiting for. */
+/** Asks the main thread for the bundle at `url`, as the script wrote it, which no other request is waiting for. */
 export interface LoadBundleMessage {
   type: 'loadBundle';
   url: string;
 }
 
-/** The answer to the `loadBundle` of `url`: the bundle, or the failure's text. */
+/** The answer to the `loadBundle` of `url`: it is installed, or `error` is the failure's text. */
 export interface BundleLoadedMessage {
   type: 'bundleLoaded';
   url: string;
-  answer: { bundle: BundleSections } | { error: string };
+  error: string | undefined;
 }
 
 /** The answer to `elementRect` number `id`. */
@@ -466,15 +449,6 @@ export interface ElementRect {
   height: number;
 }
 
-/**
- * Stops the card: the realm runs its disposal, which waits for the BTS to
- * acknowledge its own, and answers `disposed`; the instance removes the
- * engine's frame and leaves the BTS Worker then, or after a deadline.
- */
-export interface DisposeMessage {
-  type: 'dispose';
-}
-
 export type MainToEngine =
   | FontMessage
   | FontAnswerMessage
@@ -492,12 +466,10 @@ export type MainToEngine =
   | UpdateDataMessage
   | UpdateGlobalPropsMessage
   | UpdateI18nResourcesMessage
-  | GlobalEventMessage
   | LoadedMessage
   | BundleLoadedMessage
   | ElementRectResultMessage
-  | MethodAnsweredMessage
-  | DisposeMessage;
+  | MethodAnsweredMessage;
 
 /** One UI-op flush (`docs/ui-ops.md`). */
 export interface FlushMessage {
@@ -558,20 +530,11 @@ export interface ScriptErrorMessage {
   fileName: string;
 }
 
-/** The realm has handled `updateData` or `updateGlobalProps` number `id`. */
+/** `updateData` or `updateGlobalProps` number `id` is over; `failed` when the background script threw at it. */
 export interface UpdatedMessage {
   type: 'updated';
   id: number;
-}
-
-/** The realm has run its disposal, the BTS's included. */
-export interface DisposedMessage {
-  type: 'disposed';
-}
-
-/** The realm terminated its BTS (`Worker.terminate`); the instance ends that Worker. */
-export interface TerminateBackgroundMessage {
-  type: 'terminateBackground';
+  failed: boolean;
 }
 
 /**
@@ -688,8 +651,6 @@ export type EngineToMain =
   | UpdatedMessage
   | LoadMessage
   | LoadBundleMessage
-  | DisposedMessage
-  | TerminateBackgroundMessage
   | SwitchExposureMessage
   | CreateIntersectionObserverMessage
   | ObserveIntersectionMessage
@@ -703,11 +664,8 @@ export type EngineToMain =
  */
 export interface EnginePage {
   post(message: EngineToMain): void;
-  /** Starts `port` and calls `deliver` with each of its messages. */
-  listen(
-    port: MessagePort,
-    deliver: (message: BackgroundToEngine) => void,
-  ): void;
+  /** The card's background thread. */
+  background: BackgroundCalls;
   /**
    * `lynx.module(name)` of the main-thread script: the entry of the element's
    * `mainThreadModules` at the time of the call. A read whose
@@ -731,159 +689,28 @@ export interface EnginePage {
   checkFinish(duration: number, iterations: number): string | undefined;
 }
 
-/** What the engine's program leaves on its realm's global: takes the view's side and gives the function its messages go to. */
-export type ConnectEngine = (
-  page: EnginePage,
-) => (message: MainToEngine) => void;
-
-/** Starts one card in a BTS Worker: the card's ports, and what the page gives its background code. */
-export interface BackgroundInitMessage {
-  type: 'init';
-  /** The channel to the card's engine. */
-  engine: MessagePort;
-  /** The channel to the card's instance. */
-  main: MessagePort;
-  /** Whether the Worker was made for a group of views, the same for each of its cards. */
-  grouped: boolean;
-  /** The element's `nativeModulesMap`: a module URL by name, which the BTS Worker imports. */
-  nativeModulesMap: Record<string, string>;
-  /** `nativeModulesInitData`: what each module's factory is given, by name. */
-  nativeModulesInitData: Record<string, unknown> | undefined;
-  /** The element's `napiModulesMap`, as `nativeModulesMap`. */
-  napiModulesMap: Record<string, string>;
-}
-
 /**
- * A module of the BTS calls the page: `onNativeModulesCall(name, data,
- * module)`, or `onNapiModulesCall` for a module of `napiModulesMap`, whose
- * names are a set of their own. `id` matches the answer.
+ * What the page calls of the main-thread script realm, each an entry of its
+ * own. Once the card has failed or been disposed of they do nothing.
  */
-export interface ModuleCallMessage {
-  type: 'moduleCall';
-  kind: 'native' | 'napi';
-  id: number;
-  name: string;
-  data: unknown;
-  module: string;
+export interface RealmCalls {
+  /** Calls the global function `name`, and throws what it throws; a message on the console when there is none. */
+  callLepusMethod(name: string, data: unknown): unknown;
+  receiveContextEvent(event: ContextMessage): void;
+  /** Runs a query of `__WebCoreWasmQueryNodes`, whose answer may be a promise. */
+  queryNodes(request: NodeQueryRequest): unknown;
+  switchExposure(on: boolean, sendEvent: boolean): void;
+  intersectionObserverCommand(command: IntersectionObserverCommand): void;
+  /** Installs the container fetched from the absolute `url`; throws when it cannot be. */
+  installContainer(url: string, bundle: BundleSections): void;
+  /** Runs the main-thread root of the installed container at `url`, the component a script named by `name`; throws what it throws. */
+  evaluateComponent(url: string, name: string): void;
+  /** The realm's disposal, over when it returns. */
+  dispose(): void;
 }
 
-/** An event of `lynx.getDevtool()`, web-core's `{type, data}`, which is the `detail` of the element's `devtoolMessage`. */
-export interface DevtoolEvent {
-  type: string;
-  data: unknown;
-}
-
-/** To the BTS, what `sendDevtoolEvent` was given; from it, what the card dispatched. */
-export interface DevtoolEventMessage {
-  type: 'devtoolEvent';
-  event: DevtoolEvent;
-}
-
-/** Asks for the time of the page's next animation frame, from a card in a `SharedWorker`, which has no frames. */
-export interface AnimationFrameRequestMessage {
-  type: 'requestAnimationFrame';
-  id: number;
-}
-
-/** The answer to `requestAnimationFrame` number `id`: the frame's time since the epoch, since each side has a time origin of its own. */
-export interface AnimationFrameMessage {
-  type: 'animationFrame';
-  id: number;
-  time: number;
-}
-
-export type BackgroundToMain =
-  | ScriptErrorMessage
-  | ModuleCallMessage
-  | DevtoolEventMessage
-  | LoadMessage
-  | AnimationFrameRequestMessage;
-
-/** The hook's answer to `moduleCall` number `id`; `failed` when it threw, which the main thread has logged. */
-export interface ModuleAnswerMessage {
-  type: 'moduleAnswer';
-  id: number;
-  failed: boolean;
-  value: unknown;
-}
-
-/** `sendNativeModuleEvent` of the element, for the handler that module's factory set. */
-export interface NativeModuleEvent {
-  module: string;
-  data: unknown;
-}
-
-export interface NativeModuleEventMessage {
-  type: 'nativeModuleEvent';
-  event: NativeModuleEvent;
-}
-
-/** What `onNapiModulesCall`'s `dispatchNapiModules` was given, for the card's NAPI listeners. */
-export interface NapiModuleEventMessage {
-  type: 'napiModuleEvent';
-  data: unknown;
-}
-
-/** Ends a `SharedWorker` whose last card has left: no frame can terminate one. */
-export interface BackgroundCloseMessage {
-  type: 'close';
-}
-
-/** What a BTS Worker itself is posted, on its global or, for a `SharedWorker`, on a frame's port. */
-export type MainToBackgroundWorker =
-  | BackgroundInitMessage
-  | BackgroundCloseMessage;
-
-/** Ends the card when its engine cannot: the card's cleanup runs, unless it has. */
-export interface BackgroundDisposeMessage {
-  type: 'dispose';
-}
-
-export type MainToBackground =
-  | ModuleAnswerMessage
-  | NativeModuleEventMessage
-  | NapiModuleEventMessage
-  | DevtoolEventMessage
-  | LoadedMessage
-  | AnimationFrameMessage
-  | BackgroundDisposeMessage;
-
-/**
- * What the engine sends its card in the BTS Worker. `sources` comes first, before
- * the BTS boots: every background function body of the bundle, flattened as
- * URL then text, so the BTS answers its synchronous loads from memory,
- * and the card's URL, which counts as fetched.
- *
- * `container` carries the background bodies of one more container, sent
- * once, when the engine has installed it, whichever realm asked for it: from
- * then on the BTS answers a fetch of `url` itself. `fetched` answers the
- * BTS's `fetch` number `id`, after the `container` it waited for, so a
- * script that goes on from it finds the bodies in both realms; `error` is a
- * failure's text. `i18nResource` is what the main-thread script's last look-up
- * or the page's last update found, `undefined` when that was nothing.
- * `terminate` ends the card.
- */
-export type EngineToBackground =
-  | { kind: 'sources'; cardUrl: string; baseUrl: string; bodies: string[] }
-  | { kind: 'container'; url: string; bodies: string[] }
-  | { kind: 'fetched'; id: number; error: string | undefined }
-  | { kind: 'message'; data: unknown }
-  | { kind: 'i18nResource'; resource: unknown }
-  | { kind: 'terminate' };
-
-/**
- * What the BTS Worker sends the engine: a
- * worker's events for its `Worker`, and `fetch`, which asks for the container
- * at the absolute URL `url`; `id` is the BTS's own future.
- */
-export type BackgroundToEngine =
-  | { kind: 'fetch'; id: number; url: string }
-  | { kind: 'message'; data: unknown }
-  | {
-    kind: 'error';
-    message: string;
-    filename: string;
-    lineno: number;
-    colno: number;
-  }
-  | { kind: 'closed' };
+/** What the engine's program leaves on its realm's global: takes the view's side and gives its own, the function its messages go to and the calls. */
+export type ConnectEngine = (page: EnginePage) => {
+  receive: (message: MainToEngine) => void;
+  calls: RealmCalls;
+};

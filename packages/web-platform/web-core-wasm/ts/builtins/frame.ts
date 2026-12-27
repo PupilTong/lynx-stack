@@ -31,8 +31,7 @@
 // Letting go waits for the child's `done` before `resetFrame` frees the
 // nested page, because the card's last `disexposure` records are dispatched
 // at its elements, which must still be live. A new `src`'s card boots only
-// into the fresh page, but does not wait for the old card's BTS to
-// acknowledge.
+// into the fresh page.
 //
 // Every step checks that the frame still wants this load: a later `src` or a
 // teardown bumps the frame's generation, and a fetch, an import or a card's
@@ -60,7 +59,6 @@ import {
   SystemInfo,
   __WebCoreWasmEntryParameters,
   __WebCoreWasmNativeModuleEsmsBeforeEntry,
-  __WebCoreWasmNativeModuleTable,
 } from 'web-core-wasm:runtime';
 
 /**
@@ -75,7 +73,6 @@ type Boot = (
   initData: string,
   globalProps: string,
   systemInfo: string,
-  nativeModuleTable: string,
   beforeEntry: string,
   entryParameters: string | undefined,
   done: (booted: boolean) => void,
@@ -284,8 +281,7 @@ export function frameConnectionChanged(
  * page's disposal as the view ends, with no
  * `onClosed`, and `web-core-wasm:frame-boot`'s `dispose` before a frame's card's
  * realm closes, whose nested page the parent's `resetFrame` frees whole, so
- * it waits — and each card's BTS has its `dispose` queued ahead of this
- * realm's own BTS.
+ * it waits.
  */
 export function __WebCoreWasmCloseFrames(onClosed?: () => void): undefined {
   let pending = 1;
@@ -350,10 +346,9 @@ function load(frameId: number, state: FrameState, src: string): void {
  * what the card boots with. A write while the card's boot is in flight is
  * handed to the card once it booted, the last one of each attribute, unless
  * it is what the card booted with. `src` as written goes along, for the `url`
- * of the frame's `load`. The card gets this realm's native module table, for
- * its BTS, and its record of MTS ES modules to import before its `root`: a
- * frame's card has the view's modules, as native's nested view inherits its
- * parent's. It gets this realm's entry parameters too, so a card of a view
+ * of the frame's `load`. The card gets this realm's record of MTS ES modules to
+ * import before its `root`: a frame's card has the view's modules, as native's
+ * nested view inherits its parent's. It gets this realm's entry parameters too, so a card of a view
  * whose bodies are function bodies loads its `root` as one.
  */
 function startFrame(
@@ -401,7 +396,6 @@ function startFrame(
       data,
       globalProps,
       JSON.stringify(SystemInfo),
-      __WebCoreWasmNativeModuleTable(),
       __WebCoreWasmNativeModuleEsmsBeforeEntry(),
       __WebCoreWasmEntryParameters(),
       booted,
@@ -415,8 +409,7 @@ function startFrame(
  * Lets go of the frame's card: starts its disposal and, once the card has
  * posted its last exposure list, frees its nested page with what it built
  * there and the sheets it mounted on the frame's shadow root, builds the
- * next card's page, and runs what waited for the reset — without waiting
- * for the card's BTS to acknowledge. Until then `frame`, the handle, is
+ * next card's page, and runs what waited for the reset. Until then `frame`, the handle, is
  * held, so the frame and its nested page stay. A teardown while an earlier
  * one still waits resets once, after both. The
  * frame keeps its `src`, which a connection loads again, and its `data` and
@@ -444,8 +437,7 @@ function teardown(frame: object, frameId: number, state: FrameState): void {
 /**
  * Makes every load of the frame stale and lets go of the realm it created:
  * the child's `dispose`, which calls `done` once its card's last exposure
- * list is posted and closes the realm once the card's BTS has acknowledged
- * its disposal. `done` runs once, at once when there is no child to dispose
+ * list is posted and closes the realm. `done` runs once, at once when there is no child to dispose
  * of or its `dispose` throws.
  */
 function close(state: FrameState, done: () => void): void {

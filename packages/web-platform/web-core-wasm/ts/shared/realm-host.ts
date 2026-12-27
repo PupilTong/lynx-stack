@@ -2,19 +2,16 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// What the host modules of both script realms share: the main-thread script's
-// (`ts/engine-realm/host/`) and the BTS's (`ts/background/host/`). Each runs
-// the built-ins of `ts/builtins`, and the members here are the ones every realm
-// kind has under `web-core-wasm-internal:host` (`native.d.ts`): timers, the
-// frame demand, URL resolution and the synchronous load of a function body.
+// The members of `web-core-wasm-internal:host` (`ts/builtins/native.d.ts`) that
+// need no engine: timers, the frame demand, URL resolution and the synchronous
+// load of a function body. `ts/engine-realm/host/host.ts` makes its exports of
+// them.
 //
 // The browser's own timer, frame and console functions are read off the global
-// when this module is evaluated, which is before any built-in (in the BTS
-// Worker the global is the card's scope object, `ts/background/index.ts`):
+// when this module is evaluated, which is before any built-in:
 // `web-core-wasm:timers` replaces the global `setTimeout` family with its own,
-// written over this host's `setTimer`, and `web-core-wasm:worker` replaces the
-// BTS's global `console`, so a host that read the globals later would call
-// itself.
+// written over this host's `setTimer`, so a host that read the globals later
+// would call itself.
 //
 // `queueTask` queues a task through a `MessageChannel` port posted to
 // itself, created here before any built-in runs. A commit after an entry and
@@ -72,11 +69,6 @@ taskChannel.port1.start();
 export function queueTask(task: () => void): void {
   tasks.push(task);
   taskChannel.port2.postMessage(undefined);
-}
-
-/** Ends the channel: a port that is open keeps the realm that listens on it alive. A task queued later never runs. */
-export function closeTasks(): void {
-  taskChannel.port1.close();
 }
 
 /** A built-in module's namespace, by its engine name. */

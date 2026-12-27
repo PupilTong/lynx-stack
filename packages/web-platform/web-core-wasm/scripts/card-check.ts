@@ -17,7 +17,7 @@
 // in `CARDS`.
 //
 // Then two views of the split-chunk card in one `lynx-group-id`: one BTS
-// Worker, each card with its own `lynx`, timers and errors, one store of
+// Worker, each card with its own `lynx` and errors, one store of
 // shared data, and what the first view's removal ends and leaves.
 //
 // And the page's warm-up (`ts/runtime/warm-up.ts`): that its Worker runs the
@@ -545,8 +545,9 @@ const CARDS: Record<string, Step[]> = {
     { kind: 'tap', selector: '#target2' },
     { kind: 'selectorColor', selector: '#target1', color: PINK },
   ],
-  // Green, drawn by an app whose split chunks are `file:` URLs, which the
-  // `fetch` event answers. Each chunk is served with a line that keeps the
+  // Green, drawn by an app whose split chunks the `fetch` event answers. The
+  // card names them by `file:` URLs, for which the background Worker fires no
+  // event, so the server puts one of its own in their place. Each chunk is served with a line that keeps the
   // BTS's `lynx`, a parameter and no global, for the check: a bundle and a
   // script that are not there fail with their reasons, a script outside every
   // container loads, and the card's own URL is answered with no request. The
@@ -1085,7 +1086,7 @@ window.openCard = (name, { id = 'view', group, scope, frames = 0, label = 'æ°´ç
       framesInside -= 1
       event.respondWith(fetch('/cards/' + card + '.web.bundle'))
     }
-    if (event.request.url.startsWith('file:')) event.respondWith(fetch('/chunks/' + pathname.split('/').pop()))
+    if (pathname.startsWith('/chunks/')) event.respondWith(fetch('/split/' + pathname.split('/').pop()))
   })
   if (name === 'basic-vw-vh-unit') Object.assign(view, { transformVW: true, transformVH: true }).setAttribute('height', 'auto')
   if (name === 'basic-element-image-src') view.resolveResource = (src) => '/resolved/' + src.split('/').pop()
@@ -1277,6 +1278,8 @@ const backgroundsSince = (from: number): WorkerTarget[] =>
   );
 /** What the cards' scripts logged, one line per call, for the card being run. */
 let logs: string[] = [];
+/** The first line of what each Worker threw and nothing caught, for the group's cards. */
+let uncaught: string[] = [];
 /** The own properties the console previews of every object logged, one record per object argument. */
 let loggedObjects: Record<string, string | undefined>[] = [];
 
@@ -1325,6 +1328,7 @@ function watchWorkers(event: DevToolsEvent): void {
       exception?: { description?: string };
       text?: string;
     };
+    uncaught.push(details.exception?.description?.split('\n')[0] ?? '');
     console.error(
       `  worker exception: ${
         details.exception?.description ?? details.text ?? ''
@@ -1588,7 +1592,7 @@ async function runStep(card: string, step: Step): Promise<void> {
 }
 
 /** The host of an `auto` height follows the page when the component replaces its fallback, after the first screen. */
-async function checkGrowth(): Promise<void> {
+async function checkGrowth(): Promise<boolean> {
   const before = await evaluate<{ host: number; fallback: number }>(
     `({ host: heightOf(document.getElementById('view')), fallback: heightOf(target('#fallback')) })`,
   );
@@ -1597,7 +1601,7 @@ async function checkGrowth(): Promise<void> {
     `the host is as tall as the fallback: ${JSON.stringify(before)}`,
   );
   await evaluate(`void answerLazyBundle()`);
-  await waitFor(
+  return await waitFor(
     `heightOf(document.getElementById('view')) === 100`,
     'the host to grow to the 100 px of the lazy component',
   );
@@ -1686,7 +1690,7 @@ async function checkLoads(): Promise<void> {
   await checkCardItself('lynx', 'basic-lazy-component', true, inEngine);
 }
 
-/** A card that fetches its own URL is answered with no request; `inline` is whether a callback runs in the call. */
+/** A card that fetches its own URL is answered with no request; `inline` is a main-thread script's, whose handle has `wait` and runs a callback in the call. */
 async function checkCardItself(
   lynx: string,
   card: string,
@@ -1698,7 +1702,8 @@ async function checkCardItself(
     `(async () => {
       const url = '/cards/${card}.web.bundle'
       const events = []
-      const waited = ${lynx}.fetchBundle(url).wait(5).code
+      const own = ${lynx}.fetchBundle(url)
+      const waited = ${inline ? 'own.wait(5).code' : '(await own).code'}
       const settled = new Promise((resolve) => ${lynx}.fetchBundle(url).then((info) => { events.push('callback ' + info.code); resolve() }))
       events.push('returned')
       await settled
@@ -1717,12 +1722,14 @@ async function checkCardItself(
 }
 
 async function checkMissingBundle(lynx: string, run: Evaluate): Promise<void> {
-  const failed = await run<BundleInfo>(
+  const failed = await run<BundleInfo & { errorMsg?: string }>(
     `new Promise((resolve) => ${lynx}.fetchBundle('/containers/none.web.bundle').then(resolve))`,
   );
+  // The background script reads the record of web-core's Worker, which spells it in another way.
+  const reason = failed.error_msg ?? failed.errorMsg ?? '';
   check(
     failed.code === -1
-      && failed.error_msg.endsWith('Failed to fetch template: Not Found'),
+      && reason.endsWith('Failed to fetch template: Not Found'),
     `a bundle that is not there is code -1 with the reason: ${
       JSON.stringify(failed)
     }`,
@@ -1757,7 +1764,7 @@ async function checkScripts(background: WorkerTarget): Promise<void> {
     `a chunk outside every container runs: ${JSON.stringify(script.module)}`,
   );
   check(
-    /^cannot load '.*\/none\.js': .* was answered with status 404$/.test(
+    /^Failed to load .*\/none\.js, status: 404$/.test(
       script.missing,
     ),
     `a chunk that is not there names its URL: ${script.missing}`,
@@ -2290,8 +2297,9 @@ async function checkBrowserAnimations(): Promise<void> {
 
 /**
  * Two views of the split-chunk card in one group, whose chunks keep each
- * card's `lynx`: one BTS Worker holds two cards that share only its global
- * and the shared data, and the first one's end leaves the second running.
+ * card's `lynx` and timers: one BTS Worker holds two cards that share only its
+ * global and the shared data, and the first one's end leaves the second
+ * running.
  */
 async function checkGroup(): Promise<void> {
   const before = workers.length;
@@ -2326,21 +2334,21 @@ async function checkGroup(): Promise<void> {
     evaluate<T>(expression, background.sessionId);
   same(
     await inWorker(`(() => {
-      const [a, b] = [...cardLynxes]
+      const [a, b] = [...cards.values()]
       self.ticks = { a: 0, b: 0 }
       self.heard = []
       self.order = []
-      a.setInterval(() => { ticks.a += 1 }, 5)
-      b.setInterval(() => { ticks.b += 1 }, 5)
-      a.registerSharedDataObserver((change) => heard.push(['a', Object.keys(change)[0]]))
-      b.registerSharedDataObserver((change) => heard.push(['b', Object.keys(change)[0]]))
+      void (0, a.setInterval)(() => { ticks.a += 1 }, 5)
+      void (0, b.setInterval)(() => { ticks.b += 1 }, 5)
+      a.lynx.registerSharedDataObserver((change) => heard.push(['a', Object.keys(change)[0]]))
+      b.lynx.registerSharedDataObserver((change) => heard.push(['b', Object.keys(change)[0]]))
       const value = { shared: true }
-      a.setSharedData('value', value)
+      a.lynx.setSharedData('value', value)
       return {
-        cards: cardLynxes.size,
-        separate: a !== b && a.getApp() !== b.getApp() && a.getCoreContext() !== b.getCoreContext(),
-        ids: [a, b].map((lynx) => lynx.getNativeApp().id),
-        same: b.getSharedData('value') === value,
+        cards: cards.size,
+        separate: a.lynx.getApp() !== b.lynx.getApp() && a.lynx.getCoreContext() !== b.lynx.getCoreContext(),
+        ids: [a, b].map(({ lynx }) => lynx.getNativeApp().id),
+        same: b.lynx.getSharedData('value') === value,
         heard,
         loaders: Object.keys(self).filter((key) => key.startsWith('napiLoaderOnRT')).sort(),
         nativeConsole: self.nativeConsole === console,
@@ -2358,32 +2366,33 @@ async function checkGroup(): Promise<void> {
     'group: two cards, one shared store',
   );
 
-  // An error reaches the view it is of, and one that names no card the console.
+  // What a card reports reaches its own view; what nothing catches in the Worker reaches no view.
   await evaluate(`(() => {
     window.groupErrors = []
     for (const id of ['one', 'two']) document.getElementById(id).addEventListener('error', (event) => groupErrors.push(id + ': ' + event.detail.error.message))
   })()`);
-  logs = [];
+  uncaught = [];
   await inWorker(`void (() => {
-    const [a, b] = [...cardLynxes]
-    a.setTimeout(() => { throw new Error('timer') }, 0)
-    b.queueMicrotask(() => { throw new Error('microtask') })
-    b.requestAnimationFrame(() => { throw new Error('frame') })
-    b.reportError(new Error('reported'))
+    const [a, b] = [...cards.values()]
+    void (0, a.setTimeout)(() => { throw new Error('timer') }, 0)
+    b.lynx.queueMicrotask(() => { throw new Error('microtask') })
+    void (0, b.requestAnimationFrame)(() => { throw new Error('frame') })
+    b.lynx.reportError(new Error('reported'))
     void Promise.reject(new Error('nobody'))
   })()`);
-  await waitFor(`groupErrors.length >= 4`, 'group: four errors');
+  await waitFor(`groupErrors.length >= 1`, 'group: the reported error');
   await new Promise((resolve) => setTimeout(resolve, LOG_SETTLE_MS));
   same(
     (await evaluate<string[]>('groupErrors')).map((line) =>
-      line.replace('Error: ', '').split('\n')[0]
-    ).sort(),
-    ['one: timer', 'two: frame', 'two: microtask', 'two: reported'],
-    'group: each error reaches its own view',
+      line.split('\n')[0]
+    ),
+    ['two: Error: reported'],
+    'group: a reported error reaches its own view',
   );
-  check(
-    logs.some((line) => line.includes('nobody')),
-    `group: a rejection that names no card is logged: ${JSON.stringify(logs)}`,
+  same(
+    uncaught.toSorted(),
+    ['Error: frame', 'Error: microtask', 'Error: nobody', 'Error: timer'],
+    'group: the others are the Worker\'s',
   );
 
   await evaluate(`document.getElementById('one').remove()`);
@@ -2396,24 +2405,24 @@ async function checkGroup(): Promise<void> {
   const after = await inWorker<Record<string, unknown>>(`(async () => {
     const before = { ...ticks }
     self.heard = []
-    const [a, b] = [...cardLynxes]
+    const [a, b] = [...cards.values()]
     let late = false
-    a.setTimeout(() => { late = true }, 0)
+    void (0, a.setTimeout)(() => { late = true }, 0)
     await new Promise((resolve) => setTimeout(resolve, 100))
-    b.setSharedData('value', 2)
-    return { loaders: ${loaders}, a: ticks.a - before.a, b: ticks.b > before.b, late, heard, value: b.getSharedData('value') }
+    b.lynx.setSharedData('value', 2)
+    return { loaders: ${loaders}, a: ticks.a > before.a, b: ticks.b > before.b, late, heard, value: b.lynx.getSharedData('value') }
   })()`);
   same(
     after,
     {
       loaders: 'napiLoaderOnRT1',
-      a: 0,
+      a: true,
       b: true,
-      late: false,
-      heard: [['b', 'value']],
+      late: true,
+      heard: [['a', 'value'], ['b', 'value']],
       value: 2,
     },
-    'group: the first card leaves no timer and no observer, and the second goes on',
+    'group: the timers and the observers of the first card go on, as in web-core, and so does the second',
   );
   await evaluate(`document.getElementById('two').remove()`);
   const ended = Date.now() + 5000;
@@ -2426,7 +2435,7 @@ async function checkGroup(): Promise<void> {
   );
   same(
     (await evaluate<number>('errorEvents.length')) - errorsBefore,
-    4,
+    1,
     'group: no other error event',
   );
 }
@@ -2665,9 +2674,12 @@ async function runCard(card: string, steps: Step[]): Promise<void> {
     );
   }
   await evaluate(`void (window.engineFrame = engineOf('view').frame)`);
-  if (card === 'basic-lazy-component') await checkGrowth();
-  for (const step of steps) await runStep(card, step);
-  if (card === 'basic-lazy-component') await checkLoads();
+  const lazy = card === 'basic-lazy-component';
+  // Without its component the card has nothing the rest looks at.
+  if (!lazy || (await checkGrowth())) {
+    for (const step of steps) await runStep(card, step);
+    if (lazy) await checkLoads();
+  }
   if (card === 'api-global-disallowed-vars') {
     const globals = await inEngine<string>(
       '[typeof navigator, typeof postMessage].join()',
@@ -3265,7 +3277,7 @@ await runCheckPage({
   ],
   html: page,
   metrics: { width: 800, height: 800 },
-  serve(url) {
+  serve(url, headers) {
     if (url.pathname === '/media/frame.html') {
       return {
         text:
@@ -3321,13 +3333,30 @@ await runCheckPage({
       return { text: longListCard(true), type: 'application/octet-stream' };
     }
     const card = /^\/cards\/([a-zA-Z-]+)\.web\.bundle$/.exec(url.pathname)?.[1];
+    if (card === SPLIT) {
+      // The strings of a bundle have their lengths before them, so the URL stays as long as it was.
+      const named =
+        /file:\/\/\/[^"']*?config-splitchunk-split-by-experience\//g;
+      return {
+        text: Buffer.from(
+          readFileSync(cardFile(card), 'latin1').replace(
+            named,
+            (from) =>
+              `http://${String(headers.host)}/chunks/`.padEnd(from.length, '/'),
+          ),
+          'latin1',
+        ),
+        type: 'application/octet-stream',
+      };
+    }
     if (card !== undefined) return { file: cardFile(card) };
-    const chunk = /^\/chunks\/([\w.-]+\.js)$/.exec(url.pathname)?.[1];
+    const chunk = /^\/split\/([\w.-]+\.js)$/.exec(url.pathname)?.[1];
     if (chunk !== undefined) {
       return {
-        text: `self.cardLynx = lynx;(self.cardLynxes ??= new Set()).add(lynx);${
-          readFileSync(path.join(cards, SPLIT, chunk), 'utf8')
-        }`,
+        text:
+          `self.cardLynx = lynx;(self.cards ??= new Map()).set(lynx, { lynx, setTimeout, setInterval, requestAnimationFrame });${
+            readFileSync(path.join(cards, SPLIT, chunk), 'utf8')
+          }`,
         type: 'text/javascript; charset=utf-8',
       };
     }

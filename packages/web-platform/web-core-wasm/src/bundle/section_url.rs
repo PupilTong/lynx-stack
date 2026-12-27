@@ -6,7 +6,7 @@
 //! container's own URL: the one rule `web-core-wasm:section-url` writes in
 //! JavaScript, here for Rust.
 //!
-//! The realms' synchronous loads are answered under these URLs.
+//! The main-thread realm's synchronous loads are answered under these URLs.
 
 use url::Url;
 
@@ -34,11 +34,6 @@ pub(crate) fn named_chunk_url(container: &Url, name: &str) -> Url {
 }
 
 #[must_use]
-pub(crate) fn bundle_path_url(container: &Url, path: &str) -> Url {
-  under(container, bare(path))
-}
-
-#[must_use]
 pub(crate) fn named_style_url(container: &Url, key: &str) -> Url {
   under(container, &format!("custom_section/{}.css", encoded(key)))
 }
@@ -46,11 +41,4 @@ pub(crate) fn named_style_url(container: &Url, key: &str) -> Url {
 #[must_use]
 pub(crate) fn bundle_style_url(container: &Url) -> Url {
   under(container, "style-info.css")
-}
-
-#[must_use]
-pub(crate) fn background_boot_url(container: &Url) -> Url {
-  let mut url = container.clone();
-  url.set_fragment(Some("background-thread"));
-  url
 }

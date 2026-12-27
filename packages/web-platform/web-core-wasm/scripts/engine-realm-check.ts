@@ -23,7 +23,7 @@
 // - The instance's memory after 20 views, one after another, is no larger than
 //   after the third.
 // - The timers and frames of a removed view's main-thread script end, and
-//   so does its BTS Worker.
+//   so does its background Worker.
 // - An engine error, by a message the engine cannot read and by an error the
 //   engine throws, ends its own view, and the next one runs on the same instance.
 // - After a trap a running view of the instance answers an event, and the next

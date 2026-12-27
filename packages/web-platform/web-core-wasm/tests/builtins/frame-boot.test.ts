@@ -25,9 +25,6 @@ import * as record from '../../ts/builtins/record.ts';
 /** Everything the stand-ins were asked, in order. */
 const calls: unknown[][] = [];
 
-/** Settles the card's BTS disposal, once `__WebCoreWasmDispose` started it. */
-let acknowledge: (() => void) | undefined;
-
 /** What the stand-in `__WebCoreWasmSwitchExposure` answers for a stop. */
 let queued = 0;
 
@@ -141,18 +138,11 @@ rstest.mockRequire('web-core-wasm:runtime', () => ({
       error instanceof Error ? error.message : String(error),
     ]);
   },
-  __WebCoreWasmConnectBackground(
-    _worker: unknown,
-    _data: unknown,
-    entry: string,
-  ) {
-    calls.push(['connectBackground', entry]);
+  __WebCoreWasmConnectBackground() {
+    calls.push(['connectBackground']);
   },
-  __WebCoreWasmDispose(): Promise<void> {
+  __WebCoreWasmDispose() {
     calls.push(['disposeBackground']);
-    return new Promise(resolve => {
-      acknowledge = resolve;
-    });
   },
   __WebCoreWasmInitEntry(url: string) {
     calls.push(['initEntry', url]);
@@ -207,14 +197,6 @@ rstest.mockRequire('web-core-wasm:frame', () => ({
     if (framesCloseAtOnce) onClosed();
     else framesClosed = onClosed;
   },
-}));
-
-rstest.mockRequire('web-core-wasm-internal', () => ({
-  __WebCoreWasmBackgroundWorker() {
-    calls.push(['worker', 'web-core-wasm:bts']);
-    return {};
-  },
-  __WebCoreWasmWorkerKey: () => 1,
 }));
 
 rstest.mockRequire('web-core-wasm-internal:host', () => ({
@@ -293,7 +275,6 @@ rstest.mockRequire('web-core-wasm-internal:host', () => ({
 }));
 
 rstest.mockRequire('web-core-wasm:section-url', () => ({
-  backgroundThreadURL: (url: string) => `${url}#background-thread`,
   bundleStyleSheetURL: (url: string) => `${url}/style-info.css`,
   // The card's `root`: a module that hands its `url` to the suite's `root`
   // and awaits what that answers.
@@ -318,7 +299,6 @@ let frameBoot: typeof frameBootModule;
 
 beforeEach(async () => {
   calls.length = 0;
-  acknowledge = undefined;
   queued = 0;
   switchFails = undefined;
   afterRecords = undefined;
@@ -352,7 +332,6 @@ function booting(before = '', entryParameters?: string): Promise<boolean> {
       '{}',
       '{}',
       '{}',
-      '',
       before,
       entryParameters,
       (ok: boolean) => {
@@ -405,8 +384,7 @@ describe('boot', () => {
       // Bubbling and composed, stamped at `__CreateEvent`, with web-core's
       // success detail naming `src` as written.
       ['dispatchEvent', PAGE, 'load', true, true, TIMELINE, LOADED],
-      ['worker', 'web-core-wasm:bts'],
-      ['connectBackground', `${CARD}#background-thread`],
+      ['connectBackground'],
       ['renderPage'],
       ['booted', true],
     ]);
@@ -460,8 +438,7 @@ describe('boot', () => {
       ['flagged', 'First'],
       ['raised', 'the module threw'],
       ['dispatchEvent', PAGE, 'load', true, true, TIMELINE, LOADED],
-      ['worker', 'web-core-wasm:bts'],
-      ['connectBackground', `${CARD}#background-thread`],
+      ['connectBackground'],
       ['renderPage'],
       ['booted', true],
     ]);
@@ -477,8 +454,7 @@ describe('boot', () => {
     expect(await booted).toBe(true);
     expect(calls.slice(4)).toEqual([
       ['dispatchEvent', PAGE, 'load', true, true, TIMELINE, LOADED],
-      ['worker', 'web-core-wasm:bts'],
-      ['connectBackground', `${CARD}#background-thread`],
+      ['connectBackground'],
       ['renderPage'],
       ['booted', true],
     ]);
@@ -513,8 +489,7 @@ describe('boot', () => {
     expect(calls.slice(4)).toEqual([
       ['dispatchEvent', PAGE, 'load', true, true, TIMELINE, LOADED],
       ['reportError', 'the detail does not clone'],
-      ['worker', 'web-core-wasm:bts'],
-      ['connectBackground', `${CARD}#background-thread`],
+      ['connectBackground'],
       ['renderPage'],
       ['booted', true],
     ]);
@@ -534,6 +509,7 @@ describe('boot', () => {
       ['switchExposure', false, true],
       ['closeFrames'],
       ['disposeBackground'],
+      ['closeRealm'],
       ['done'],
       ['booted', false],
     ]);
@@ -546,10 +522,11 @@ describe('boot', () => {
     await settle();
     // The parent lets go while boot awaits: `dispose` waits for no boot.
     frameBoot.dispose(done);
-    expect(calls.slice(-4)).toEqual([
+    expect(calls.slice(-5)).toEqual([
       ['switchExposure', false, true],
       ['closeFrames'],
       ['disposeBackground'],
+      ['closeRealm'],
       ['done'],
     ]);
     resolve();
@@ -559,6 +536,7 @@ describe('boot', () => {
       ['switchExposure', false, true],
       ['closeFrames'],
       ['disposeBackground'],
+      ['closeRealm'],
       ['done'],
       ['booted', false],
     ]);
@@ -581,7 +559,7 @@ describe('boot', () => {
     expect(
       calls.filter(call =>
         call[0] === 'root' || call[0] === 'dispatchEvent'
-        || call[0] === 'worker'
+        || call[0] === 'connectBackground'
       ),
     ).toEqual([]);
     expect(calls.at(-1)).toEqual(['booted', false]);
@@ -622,8 +600,7 @@ describe('boot', () => {
     expect(calls.slice(4)).toEqual([
       ['dispatchEvent', PAGE, 'load', true, true, TIMELINE, LOADED],
       ['listenerFailed', 'the card\'s listener threw'],
-      ['worker', 'web-core-wasm:bts'],
-      ['connectBackground', `${CARD}#background-thread`],
+      ['connectBackground'],
       ['renderPage'],
       ['booted', true],
     ]);
@@ -631,7 +608,7 @@ describe('boot', () => {
 
   it('reports a done of its own that throws across the boundary', async () => {
     const { promise, resolve } = Promise.withResolvers<void>();
-    frameBoot.boot(7, CARD, SRC, '{}', '{}', '{}', '', '', undefined, () => {
+    frameBoot.boot(7, CARD, SRC, '{}', '{}', '{}', '', undefined, () => {
       resolve();
       throw new TypeError('the parent is gone');
     });
@@ -651,19 +628,14 @@ describe('dispose', () => {
     await boot();
     frameBoot.dispose(done);
     // In this call: the card's exposure stopped, its own frames closed, its
-    // BTS disposed of, and the frame handed back — nothing awaited.
+    // BTS disposed of, its realm closed, and the frame handed back — nothing awaited.
     expect(calls).toEqual([
       ['switchExposure', false, true],
       ['closeFrames'],
       ['disposeBackground'],
+      ['closeRealm'],
       ['done'],
     ]);
-    // The realm closes only once the BTS acknowledged.
-    await Promise.resolve();
-    expect(calls.at(-1)).toEqual(['done']);
-    acknowledge!();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(calls.at(-1)).toEqual(['closeRealm']);
   });
 
   it('waits for the flush of its last records before disposing of the BTS and handing the frame back', async () => {
@@ -679,7 +651,11 @@ describe('dispose', () => {
     // The host's next delivery dispatched the records, and the flush posted
     // the last list to the BTS.
     afterRecords!();
-    expect(calls.slice(3)).toEqual([['disposeBackground'], ['done']]);
+    expect(calls.slice(3)).toEqual([
+      ['disposeBackground'],
+      ['closeRealm'],
+      ['done'],
+    ]);
   });
 
   it('waits for its own frames\' cards to post their last lists too', async () => {
@@ -690,7 +666,11 @@ describe('dispose', () => {
     afterRecords!();
     expect(calls.filter(call => call[0] === 'disposeBackground')).toEqual([]);
     framesClosed!();
-    expect(calls.slice(-2)).toEqual([['disposeBackground'], ['done']]);
+    expect(calls.slice(-3)).toEqual([
+      ['disposeBackground'],
+      ['closeRealm'],
+      ['done'],
+    ]);
   });
 
   it('lets go at once of a card that never booted, whose switch lists nothing', () => {
@@ -699,6 +679,7 @@ describe('dispose', () => {
       ['switchExposure', false, true],
       ['closeFrames'],
       ['disposeBackground'],
+      ['closeRealm'],
       ['done'],
     ]);
   });
@@ -713,6 +694,7 @@ describe('dispose', () => {
       ['reportError', 'the document is gone'],
       ['closeFrames'],
       ['disposeBackground'],
+      ['closeRealm'],
       ['done'],
     ]);
   });
@@ -722,8 +704,9 @@ describe('dispose', () => {
     frameBoot.dispose(() => {
       throw new TypeError('the parent is gone');
     });
-    expect(calls.slice(-2)).toEqual([
+    expect(calls.slice(-3)).toEqual([
       ['disposeBackground'],
+      ['closeRealm'],
       ['reportError', 'the parent is gone'],
     ]);
   });

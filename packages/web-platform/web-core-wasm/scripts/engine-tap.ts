@@ -9,7 +9,8 @@
 // `ENGINE_TAP` is script text for a check's page, run before the client entry
 // is imported. It keeps one record per engine in `window.engines`, in the
 // order the views started: the view, its frame, and the messages of both
-// directions as they are delivered. The program leaves one function on the
+// directions as they are delivered; the page's call of the card's disposal is
+// written there as `dispose`, and its return as `disposed`. The program leaves one function on the
 // frame's global, which the runtime reads in the frame's `load` event; the tap
 // replaces it in a capture listener of that event. A check that
 // has to look at a message before it is handled defines `engineReceived` or
@@ -99,7 +100,7 @@ function tapEngine(record, realm) {
   const { connectEngine } = realm
   realm.connectEngine = (page) => {
     record.deliver = page.post
-    const receive = connectEngine({
+    const { receive, calls } = connectEngine({
       ...page,
       post(message) {
         record.received.push(message)
@@ -115,10 +116,23 @@ function tapEngine(record, realm) {
         }
       },
     })
-    return record.deliverToEngine = (message) => {
+    record.deliverToEngine = (message) => {
       record.sent.push(message)
       window.engineSent?.(record, message)
       receive(message)
+    }
+    return {
+      receive: record.deliverToEngine,
+      calls: {
+        ...calls,
+        dispose() {
+          const message = { type: 'dispose' }
+          record.sent.push(message)
+          window.engineSent?.(record, message)
+          calls.dispose()
+          record.received.push({ type: 'disposed' })
+        },
+      },
     }
   }
 }

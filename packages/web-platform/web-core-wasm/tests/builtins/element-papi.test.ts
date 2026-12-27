@@ -828,7 +828,6 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
     },
     initData: () => undefined,
     globalProps: () => undefined,
-    nativeModuleTable: () => '',
     nativeModuleEsmsBeforeEntry: () => '',
   };
   return host;
@@ -1937,8 +1936,6 @@ describe('__SetAttribute', () => {
     }
     // The typed copy a node query's `attribute` field reads is the object.
     const answer = elementModule.__WebCoreWasmQueryNodes({
-      webCoreWasm: 'runtime',
-      method: 'nodeQuery',
       operation: 'fields',
       token: {
         type: 2,
@@ -5932,8 +5929,6 @@ describe('the dataset\'s data-* attributes', () => {
     const uid = __GetElementUniqueID(view);
 
     const answer = elementModule.__WebCoreWasmQueryNodes({
-      webCoreWasm: 'runtime',
-      method: 'nodeQuery',
       operation: 'fields',
       token: {
         type: 2,
@@ -5949,6 +5944,33 @@ describe('the dataset\'s data-* attributes', () => {
       status: { code: 0, data: 'success' },
       data: { attribute: { role: 'row' }, dataset: { test: 'x', count: 7 } },
     });
+  });
+});
+
+describe('a node query that finds nothing', () => {
+  const ask = (operation: 'fields' | 'path', first_only: boolean) =>
+    elementModule.__WebCoreWasmQueryNodes({
+      operation,
+      token: {
+        type: 0,
+        identifier: '.missing',
+        component_id: '',
+        first_only,
+        root_unique_id: undefined,
+      },
+      params: ['id'],
+    });
+
+  it('answers as web-core does: a failure, but for every field of none', () => {
+    __CreatePage('card', 0);
+    mock.answerQuery = () => new Float64Array().buffer;
+    const missing = { code: 2, data: 'node not found' };
+    expect(ask('fields', true)).toEqual({ status: missing, data: null });
+    expect(ask('fields', false)).toEqual({
+      status: { code: 0, data: 'success' },
+      data: [],
+    });
+    expect(ask('path', false)).toEqual({ status: missing, data: [] });
   });
 });
 
@@ -7386,8 +7408,6 @@ describe('__InvokeUIMethod', () => {
     mock.answerQuery = () =>
       new Float64Array([__GetElementUniqueID(view)]).buffer;
     const queried = elementModule.__WebCoreWasmQueryNodes({
-      webCoreWasm: 'runtime',
-      method: 'nodeQuery',
       operation: 'invoke',
       token: {
         type: 0,
@@ -8757,8 +8777,6 @@ describe('element animations', () => {
       timingOptions?: unknown,
     ) =>
       elementModule.__WebCoreWasmQueryNodes({
-        webCoreWasm: 'runtime',
-        method: 'nodeQuery',
         operation: 'animate',
         token: {
           type: 0,

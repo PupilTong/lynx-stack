@@ -48,7 +48,9 @@
     "test:type": "tsc -b"
   },
   "dependencies": {
-    "@lynx-js/web-core": "workspace:*"
+    "@lynx-js/lynx-core": "0.1.4",
+    "@lynx-js/web-core": "workspace:*",
+    "@lynx-js/web-worker-rpc": "workspace:*"
   },
   "devDependencies": {
     "@lynx-js/web-core-wasm-fixtures": "workspace:*",

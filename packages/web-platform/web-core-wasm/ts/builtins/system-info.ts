@@ -3,14 +3,12 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The one place a realm's `SystemInfo` is built, preloaded as the
-// `web-core-wasm:system-info` ESM in both realms, so the MTS and the BTS cannot
-// report different runtime constants.
+// `web-core-wasm:system-info` ESM. The BTS is given the object made here.
 //
 // `platform` and `lynxSdkVersion` name the runtime this engine
 // is: the selected runtime target, independent of the minimum SDK a card was
 // compiled for. The screen members come from the page: the MTS realm
-// passes the numbers its boot text was written with, and the BTS passes the
-// MTS realm's whole `SystemInfo`, which the `initialize` message carries.
+// passes the numbers its boot text was written with.
 
 /**
  * A frozen `SystemInfo`: the two runtime constants, then the members of

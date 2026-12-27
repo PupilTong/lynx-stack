@@ -51,7 +51,7 @@ import type {
   ElementAnimationRequest,
   NodeQueryRequest,
   QueryNode,
-} from 'web-core-wasm:selector-query';
+} from '../shared/background-calls.ts';
 import {
   type AbortState,
   domError,
@@ -3714,16 +3714,16 @@ export function __WebCoreWasmQueryNodes(request: NodeQueryRequest) {
       }
     }
   } else code = 5;
-  if (!code && !elements.length) code = 2;
+  // As in web-core, a `selectAll(…).fields` that finds nothing is no failure.
+  const none = operation === 'fields' && !token.first_only && token.type !== 2;
+  if (!code && !elements.length && !none) code = 2;
   const status = {
     code,
     data: code === 0
       ? 'success'
       : code === 5
-      ? `selector '${token.identifier}' not supported`
-      : !root
-      ? `root node not found with identifier = ${token.identifier}`
-      : `no node found for selector '${token.identifier}'`,
+      ? 'selector not supported'
+      : 'node not found',
   };
   if (operation === 'invoke') {
     // The reply is the bare status, not the `{status, data}` pair the node

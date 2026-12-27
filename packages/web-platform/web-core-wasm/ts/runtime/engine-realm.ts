@@ -26,12 +26,14 @@
 // Removing the view from the document ends the frame at once, before the
 // element's `disconnectedCallback` runs: its timers, frames and ports are gone,
 // and no event is dispatched to a function of its realm. Only plain calls into
-// it still work. So the program gets functions of the page (`EnginePage`) for
-// what the card's disposal needs after that. The engine is the page's and
+// it still work. So the program gets functions of the page (`EnginePage`), and
+// the page calls the card's disposal (`RealmCalls.dispose`), which needs nothing
+// but calls. The engine is the page's and
 // outlives the frame, so `close` frees it. The instance calls `close` at every
 // end of a view, and nothing enters the program after it.
 
 import type { Engine } from '../engine/web_core_wasm.js';
+import type { BackgroundCalls } from '../shared/background-calls.ts';
 import { type EngineInstance, engineInstance } from './engine-instance.ts';
 import { deliverInMicrotasks } from './microtask-delivery.ts';
 import type {
@@ -39,6 +41,7 @@ import type {
   EnginePage,
   EngineToMain,
   MainToEngine,
+  RealmCalls,
 } from './protocol.ts';
 
 const PROGRAM = new URL('../engine-realm/index.js', import.meta.url).href;
@@ -55,6 +58,7 @@ function frameDocument(): string {
 export class EngineRealm {
   readonly #frame = document.createElement('iframe');
   #deliver: ((message: MainToEngine) => void) | undefined;
+  #calls: RealmCalls | undefined;
   #instance: EngineInstance | undefined;
   #engine: Engine | undefined;
   #closed = false;
@@ -65,6 +69,7 @@ export class EngineRealm {
     parent: Node,
     receive: (message: EngineToMain) => void,
     mainThreadModule: EnginePage['mainThreadModule'],
+    background: BackgroundCalls,
   ) {
     const frame = this.#frame;
     frame.style.display = 'none';
@@ -85,14 +90,9 @@ export class EngineRealm {
     parent.appendChild(frame);
     this.ready = Promise.all([connected, engineInstance()]).then(
       ([connect]) => {
-        const handle = connect({
+        const { receive: handle, calls } = connect({
           post: deliverInMicrotasks(receive),
-          listen: (port, deliver) => {
-            port.addEventListener('message', ({ data }) => {
-              if (!this.#closed) deliver(data);
-            });
-            port.start();
-          },
+          background,
           mainThreadModule,
           createEngine: (...viewport) => {
             if (this.#engine !== undefined) {
@@ -105,6 +105,7 @@ export class EngineRealm {
           checkFinish: (duration, iterations) =>
             this.#running().checkFinish(duration, iterations),
         });
+        this.#calls = calls;
         this.#deliver = deliverInMicrotasks((message: MainToEngine) => {
           if (!this.#closed) handle(message);
         });
@@ -124,6 +125,11 @@ export class EngineRealm {
     return this.#instance;
   }
 
+  /** The realm's functions; none before `ready` and after `close`. */
+  get calls(): RealmCalls | undefined {
+    return this.#calls;
+  }
+
   post(message: MainToEngine): void {
     this.#deliver?.(message);
   }
@@ -133,6 +139,7 @@ export class EngineRealm {
     if (this.#closed) return;
     this.#closed = true;
     this.#deliver = undefined;
+    this.#calls = undefined;
     this.#frame.remove();
     if (this.#engine !== undefined) this.#instance?.free(this.#engine);
     this.#engine = undefined;

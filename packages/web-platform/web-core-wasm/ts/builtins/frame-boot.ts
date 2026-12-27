@@ -28,8 +28,7 @@
 // `frameLoaded` event; those two are not built, so a failed boot dispatches
 // nothing. A listener of the parent runs inside the dispatch and can let go of
 // this card, and then boot stops there. The card has a background thread of its
-// own, as a frame's card has in native and in web-core; the worker is this
-// realm's, and the host keeps this realm while it runs.
+// own, as a frame's card has in native and in web-core.
 //
 // The `loadmetrics` event's `detail` is native's
 // (`buildFrameLoadMetricsDetail`). `mode` is always `"standard"` because this
@@ -73,10 +72,6 @@ import {
 } from 'web-core-wasm:element';
 import { __WebCoreWasmCloseFrames } from 'web-core-wasm:frame';
 import {
-  __WebCoreWasmBackgroundWorker,
-  __WebCoreWasmWorkerKey,
-} from 'web-core-wasm-internal';
-import {
   adoptStyleSheet,
   closeRealm,
   framePage,
@@ -85,11 +80,7 @@ import {
   parentNode,
 } from 'web-core-wasm-internal:host';
 import { splitRecord } from 'web-core-wasm:record';
-import {
-  backgroundThreadURL,
-  bundleStyleSheetURL,
-  sectionURL,
-} from 'web-core-wasm:section-url';
+import { bundleStyleSheetURL, sectionURL } from 'web-core-wasm:section-url';
 
 /**
  * Whether `dispose` has run: the frame let go of this card, which a listener
@@ -115,8 +106,7 @@ let frameSrc = '';
  * of the card is written from and the base its workers resolve against — so
  * they name the URLs the container's installer registered under the same
  * string. `src` is the frame's `src` as written, which the frame's `load`
- * names. `nativeModuleTable` is the view's, as the parent realm holds it, and
- * `beforeEntry` the record of the `lynx:<name>` MTS ES modules the view
+ * names. `beforeEntry` is the record of the `lynx:<name>` MTS ES modules the view
  * flagged to be imported before an entry. `entryParameters` is the parent's
  * (`__WebCoreWasmEntryParameters`): defined when the view's card bodies are
  * function bodies, in which case the `root` is loaded synchronously as one
@@ -131,7 +121,6 @@ export function boot(
   initDataJson: string,
   globalPropsJson: string,
   systemInfoJson: string,
-  nativeModuleTable: string,
   beforeEntry: string,
   entryParameters: string | undefined,
   done: (booted: boolean) => void,
@@ -144,7 +133,6 @@ export function boot(
     initDataJson,
     globalPropsJson,
     systemInfoJson,
-    nativeModuleTable,
     beforeEntry,
     entryParameters,
   )
@@ -181,7 +169,6 @@ async function run(
   initDataJson: string,
   globalPropsJson: string,
   systemInfoJson: string,
-  nativeModuleTable: string,
   beforeEntry: string,
   entryParameters: string | undefined,
 ): Promise<boolean> {
@@ -194,7 +181,6 @@ async function run(
       globalProps: JSON.parse(globalPropsJson),
       systemInfo: JSON.parse(systemInfoJson),
       enableJSDataProcessor: false,
-      nativeModuleTable,
       nativeModuleEsmsBeforeEntry: beforeEntry,
       entryParameters,
     });
@@ -234,17 +220,8 @@ async function run(
     }
     if (disposed) return false;
     data = __WebCoreWasmProcessInitData(data);
-    // The card's BTS, after its `root` ran, so what the root sent before it
-    // existed is flushed to it in order behind `initialize`, as on the page.
-    const background = __WebCoreWasmBackgroundWorker();
-    __WebCoreWasmConnectBackground(
-      background,
-      data,
-      backgroundThreadURL(url),
-      __WebCoreWasmWorkerKey(background),
-    );
-    // In the same job as the connect, so what the render sends reaches the
-    // BTS before the `start` the connect queued.
+    // After the `root` ran, and before the render, as on the page.
+    __WebCoreWasmConnectBackground(undefined, data);
     __WebCoreWasmRenderPage(data);
     // Queued after the jobs the lifecycle hooks already scheduled, as the
     // page's boot queues its flush.
@@ -270,7 +247,10 @@ async function run(
  */
 export function updateData(json: string): void {
   try {
-    __WebCoreWasmUpdateData(json, '', false);
+    const taken = __WebCoreWasmUpdateData(JSON.parse(json), '', false);
+    taken?.catch(() => {
+      // The BTS's Worker has logged what its script threw.
+    });
   } catch (error) {
     _ReportError(error);
   }
@@ -279,15 +259,15 @@ export function updateData(json: string): void {
 /**
  * Takes the frame's new `global-props`, JSON text of a plain object, as the
  * page's `update_global_props` takes the view's: merged over the card's
- * current global props, its top-level keys replacing theirs, and the merged
- * object handed to the card's BTS (`updateGlobalProps`) and then to the
- * card's own `updateGlobalProps`. What it merges over is what `boot` handed
+ * current global props, its top-level keys replacing theirs, the merged
+ * object handed to the card's own `updateGlobalProps`, and then the given one
+ * to the card's BTS. What it merges over is what `boot` handed
  * `__WebCoreWasmInitializeMTS`, which seeds the same host copy the page's boot
  * seeds.
  */
 export function updateGlobalProps(json: string): void {
   try {
-    __WebCoreWasmUpdateGlobalProps(json);
+    __WebCoreWasmUpdateGlobalProps(JSON.parse(json));
   } catch (error) {
     _ReportError(error);
   }
@@ -351,18 +331,14 @@ function shadowRootOf(page: number): number {
  * answers how many `disexposure` records it queued, and lets go of every
  * card a frame of this realm loaded; once those records are posted to the
  * card's BTS ([`__WebCoreWasmAfterExposureRecords`]) and every such card has
- * posted its own, the card's BTS — `__DestroyLifetime`, then `dispose`,
- * whose app cleanup (ReactLynx's `destroyCard`, its unmount effects) runs
- * before the BTS acknowledges and this realm terminates the Worker — then
- * `done`, the parent's, which resets the frame, and then this realm itself,
- * which the host frees outside every JavaScript call.
+ * posted its own, the card's BTS — `__DestroyLifetime`, after which nothing is
+ * sent to it — then this realm itself, which the host frees outside every
+ * JavaScript call, and `done`, the parent's, which resets the frame.
  *
  * Returns at once. When the stop queued nothing and no frame's card waits,
  * everything up to `done` has happened by then; otherwise it happens in the
  * host's next intersection delivery entry, one main-thread entry later,
- * after the records were dispatched at the card's still-live elements. The
- * host keeps this realm while its BTS runs, so the acknowledgement is
- * delivered here; a BTS that never answers keeps it until the view ends.
+ * after the records were dispatched at the card's still-live elements.
  * The nested page, with what the card built under it, is the parent's to
  * free, with `resetFrame`, in `done`, and this realm ignores what its BTS
  * says from its disposal on.
@@ -373,11 +349,12 @@ export function dispose(done?: () => void): void {
   const arrive = () => {
     pending -= 1;
     if (pending > 0) return;
-    void __WebCoreWasmDispose()
-      .catch(error => {
-        _ReportError(error);
-      })
-      .finally(closeRealm);
+    try {
+      __WebCoreWasmDispose();
+    } catch (error) {
+      _ReportError(error);
+    }
+    closeRealm();
     try {
       done?.();
     } catch (error) {

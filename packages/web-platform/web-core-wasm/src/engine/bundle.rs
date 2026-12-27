@@ -6,8 +6,7 @@
 //! parts the engine itself does not read.
 //!
 //! The engine reads a bundle's page configuration and style sheets; the
-//! main-thread script chunks (`lepus_code`), the background chunks
-//! (`manifest`) and the custom sections are the script runtime's, which
+//! main-thread script chunks (`lepus_code`) and the custom sections are the script runtime's, which
 //! runs them later, so they are returned as the decoder produced them,
 //! uninterpreted, with the named style sheets, which wait for a script to
 //! ask for one by URL. `into_function_bodies` hands them to
@@ -28,7 +27,6 @@ use web_core_engine::lynx::page::{PageConfig, PreparsedStyleSheet};
 pub(crate) struct LoadedBundle {
   pub(crate) page_config: PageConfig,
   pub(crate) lepus_code: BTreeMap<String, String>,
-  pub(crate) manifest: BTreeMap<String, String>,
   pub(crate) custom_sections: Option<serde_json::Value>,
   pub(crate) named_style_sheets: BTreeMap<String, Arc<PreparsedStyleSheet>>,
 }
@@ -39,7 +37,6 @@ impl LoadedBundle {
       named_style_sheets: template.named_style_sheets,
       page_config,
       lepus_code: template.lepus_code,
-      manifest: template.manifest,
       custom_sections: template.custom_sections,
     }
   }
@@ -50,7 +47,6 @@ impl LoadedBundle {
   ) -> Result<FunctionBodyTable, SectionConflict> {
     WebTemplate {
       lepus_code: self.lepus_code,
-      manifest: self.manifest,
       custom_sections: self.custom_sections,
       ..WebTemplate::default()
     }

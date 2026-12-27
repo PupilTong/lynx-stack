@@ -4,21 +4,18 @@
 //
 // The state the engine realm's host modules read: the card's `Engine`, the
 // card's URL and the page's base URL, the URLs of the containers installed
-// so far, the startup strings the realm reads once, the channel to the BTS
-// Worker, and the realm's own entry points the host calls (a timer's
-// callback, a frame, a dispatch segment, intersection entries, a
-// worker event).
+// so far, the startup values the realm reads once, the page's functions for
+// the BTS, and the realm's own entry points the host calls (a timer's
+// callback, a frame, a dispatch segment, intersection entries).
 //
 // The program (`../index.ts`) fills it before it imports the realm
-// (`../realm.ts`), because the built-ins read the startup strings while
+// (`../realm.ts`), because the built-ins read the startup values while
 // they are evaluated; the realm module hands over its entry points as it
 // evaluates. Nothing here runs JavaScript of a card.
 
 import type { Engine } from '../../engine/web_core_wasm.js';
-import type {
-  EngineToBackground,
-  EngineToMain,
-} from '../../runtime/protocol.ts';
+import type { EngineToMain } from '../../runtime/protocol.ts';
+import type { BackgroundCalls } from '../../shared/background-calls.ts';
 
 /** The realm's exports the host calls into, by name. */
 export interface RealmEntries {
@@ -27,19 +24,11 @@ export interface RealmEntries {
   beginFrame(milliseconds: number): void;
   dispatchEvent(...args: unknown[]): unknown;
   intersections(observer: number, entries: ArrayBuffer): void;
-  deliverWorkerEvent(
-    key: number,
-    kind: string,
-    data: unknown,
-    filename: string,
-    lineno: number,
-    colno: number,
-  ): void;
 }
 
 export interface Startup {
-  initData: string | undefined;
-  globalProps: string | undefined;
+  initData: unknown;
+  globalProps: unknown;
   initialProcessor: string | undefined;
 }
 
@@ -50,14 +39,12 @@ export interface EngineContext {
   fetched: Set<string>;
   startup: Startup;
   entries: RealmEntries | undefined;
-  background: MessagePort | undefined;
-  backgroundStarted: boolean;
+  background: BackgroundCalls | undefined;
   timeOrigin: number;
   commitScheduled: boolean;
   engineEventsScheduled: boolean;
   post(message: EngineToMain): void;
   postFlush(bytes: Uint8Array | undefined): void;
-  toBackground(message: EngineToBackground): void;
   mainThreadModule(name: string): unknown;
   checkFinish(duration: number, iterations: number): string | undefined;
 }
@@ -74,15 +61,11 @@ export const context: EngineContext = {
   },
   entries: undefined,
   background: undefined,
-  backgroundStarted: false,
   timeOrigin: performance.now(),
   commitScheduled: false,
   engineEventsScheduled: false,
   post: () => {},
   postFlush: () => {},
-  toBackground(message: EngineToBackground): void {
-    context.background?.postMessage(message);
-  },
   mainThreadModule: () => undefined,
   checkFinish: () => undefined,
 };

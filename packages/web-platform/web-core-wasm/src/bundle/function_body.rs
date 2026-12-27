@@ -14,14 +14,18 @@
 //! [`section_chunk`], from its name alone; the writers below map a [`Chunk`]
 //! to its text.
 //!
-//! [`FunctionBodyTable`] is every body of a decoded template under its URL
-//! (`section_url.rs`), split by the realm that loads it: a runtime that holds
-//! the bundle's bytes and answers each synchronous load from memory hands
-//! each realm its half. The URLs, and the collisions refused, are
-//! `placement.rs`'s walk.
+//! [`FunctionBodyTable`] is every body the main-thread realm can load of a
+//! decoded template, under its URL (`section_url.rs`). The URLs, and the
+//! collisions refused, are `placement.rs`'s walk. The background scripts
+//! (`Manifest`) are not the engine's: the page hands them to the background
+//! thread's Worker.
+//!
+//! A lazy bundle's `root` is an expression, whose value is the component's, as
+//! web-core reads it; the root of any other container is a program.
 
 use std::sync::LazyLock;
 
+use serde_json::Value;
 use url::Url;
 use web_core_engine::lynx::page::script::import_names;
 
@@ -36,7 +40,6 @@ const CHUNK_SCOPE_CLOSE: &str = "\n})();";
 const ROOT: &str = "root";
 const MAIN_THREAD_SECTION: &str = "main-thread";
 const MAIN_THREAD_SUFFIX: &str = "__main-thread";
-const APP_SERVICE: &str = "/app-service.js";
 
 const STRICT: &str = "\"use strict\"; ";
 
@@ -54,7 +57,7 @@ pub(crate) enum Chunk {
   MainThreadCommonJs,
   Lepus,
   Json,
-  Background,
+  CommonJs,
 }
 
 pub(crate) fn bare(name: &str) -> &str {
@@ -85,7 +88,7 @@ pub(crate) fn section_chunk(name: &str) -> Chunk {
   main_thread_chunk(name).unwrap_or(if json_path(name) {
     Chunk::Json
   } else {
-    Chunk::Background
+    Chunk::CommonJs
   })
 }
 
@@ -124,49 +127,19 @@ fn main_thread_function_source(body: &str) -> String {
   .concat()
 }
 
-fn background_boot_function_source(input: &Url, has_app_service: bool) -> String {
-  let template_url = serde_json::to_string(input.as_str()).expect("a URL is a JavaScript string");
-  let mut source = format!("{STRICT}this.registerBundle({template_url});\n");
-  if has_app_service {
-    source.push_str("lynx.requireModule('/app-service.js');\n");
-  }
-  source
-}
-
 fn function_source(chunk: Chunk, body: &str) -> String {
   match chunk {
     Chunk::Root | Chunk::Lepus | Chunk::MainThreadCommonJs => mts_function_source(body),
     Chunk::MainThread => main_thread_function_source(body),
-    Chunk::Background => function_body_source(body),
+    Chunk::CommonJs => function_body_source(body),
     Chunk::Json => body.to_owned(),
-  }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Realm {
-  MainThread,
-  Background,
-  Both,
-}
-
-#[derive(Clone, Debug)]
-struct TableBody {
-  realm: Realm,
-  text: String,
-}
-
-impl PartialEq for TableBody {
-  fn eq(&self, other: &Self) -> bool {
-    self.text == other.text
   }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FunctionBodyTable {
   pub main_thread: Vec<(Url, String)>,
-  pub background: Vec<(Url, String)>,
   pub entry: Option<Url>,
-  pub background_entry: Option<Url>,
 }
 
 impl WebTemplate {
@@ -174,14 +147,10 @@ impl WebTemplate {
     &self,
     container: &Url,
   ) -> Result<FunctionBodyTable, SectionConflict> {
-    let has_entry = self.lepus_code.contains_key(ROOT);
-    let write = |section: Section, name: &str, body: &str| TableBody {
-      realm: match section {
-        Section::Lepus => Realm::MainThread,
-        Section::Custom => Realm::Both,
-        Section::Manifest => Realm::Background,
-      },
-      text: function_source(section.chunk(name), body),
+    let lazy = self.config.get("isLazy").and_then(Value::as_str) == Some("true");
+    let write = |section: Section, name: &str, body: &str| match section.chunk(name) {
+      Chunk::Root if lazy => main_thread_function_source(body),
+      chunk => function_source(chunk, body),
     };
     let mut placement = Placement::default();
     placement.lepus_code(
@@ -193,39 +162,13 @@ impl WebTemplate {
       write,
     )?;
     placement.custom_sections(container, self.custom_sections.as_ref(), write)?;
-    placement.manifest(
-      container,
-      self.manifest.iter().map(|(k, v)| (k.as_str(), v.as_str())),
-      has_entry,
-      write,
-    )?;
-    let mut table = FunctionBodyTable::default();
-    if has_entry {
-      let boot = placement.boot(
-        container,
-        TableBody {
-          realm: Realm::Background,
-          text: self.background_boot_function_body(container),
-        },
-      )?;
-      table.entry = Some(named_chunk_url(container, ROOT));
-      table.background_entry = Some(boot);
-    }
-    for (url, body) in placement.into_entries() {
-      match body.realm {
-        Realm::MainThread => table.main_thread.push((url, body.text)),
-        Realm::Background => table.background.push((url, body.text)),
-        Realm::Both => {
-          table.main_thread.push((url.clone(), body.text.clone()));
-          table.background.push((url, body.text));
-        }
-      }
-    }
-    Ok(table)
-  }
-
-  fn background_boot_function_body(&self, template_url: &Url) -> String {
-    background_boot_function_source(template_url, self.manifest.contains_key(APP_SERVICE))
+    Ok(FunctionBodyTable {
+      main_thread: placement.into_entries().into_iter().collect(),
+      entry: self
+        .lepus_code
+        .contains_key(ROOT)
+        .then(|| named_chunk_url(container, ROOT)),
+    })
   }
 }
 
@@ -243,7 +186,7 @@ mod tests {
     function_source(lepus_chunk(name), body)
   }
 
-  fn background_body(path: &str, body: &str) -> String {
+  fn section_body(path: &str, body: &str) -> String {
     function_source(section_chunk(path), body)
   }
 
@@ -263,17 +206,9 @@ mod tests {
       format!("\"use strict\"; {rebinding}(function () {{ {root}\n}})();")
     );
 
-    let app_service = &template.manifest["/app-service.js"];
     assert_eq!(
-      background_body("/app-service.js", app_service),
-      [STRICT, CHUNK_SCOPE_OPEN, app_service, CHUNK_SCOPE_CLOSE].concat()
-    );
-
-    let url = Url::parse("https://example.com/cards/basic.web.bundle?v=1").unwrap();
-    assert_eq!(
-      template.background_boot_function_body(&url),
-      "\"use strict\"; this.registerBundle(\"https://example.com/cards/basic.web.bundle?v=1\");\n\
-             lynx.requireModule('/app-service.js');\n"
+      section_body("utils", "f();"),
+      [STRICT, CHUNK_SCOPE_OPEN, "f();", CHUNK_SCOPE_CLOSE].concat()
     );
   }
 
@@ -287,34 +222,28 @@ mod tests {
       table.entry.as_ref().map(Url::as_str),
       Some("https://example.com/cards/basic.web.bundle/root.js?v=1")
     );
-    assert_eq!(
-      table.background_entry.as_ref().map(Url::as_str),
-      Some("https://example.com/cards/basic.web.bundle?v=1#background-thread")
-    );
     let entry = table.entry.as_ref().unwrap();
     let root = table.main_thread.iter().find(|(url, _)| url == entry);
     assert_eq!(
       root.map(|(_, body)| body.clone()),
       Some(main_thread_body("root", &template.lepus_code["root"]))
     );
-    let app_service = table.background.iter().find(|(url, _)| {
-      url.as_str() == "https://example.com/cards/basic.web.bundle/app-service.js?v=1"
-    });
-    assert_eq!(
-      app_service.map(|(_, body)| body.clone()),
-      Some(background_body(
-        "/app-service.js",
-        &template.manifest["/app-service.js"]
-      ))
-    );
-    let boot = table
-      .background
-      .iter()
-      .find(|(url, _)| Some(url) == table.background_entry.as_ref());
-    assert_eq!(
-      boot.map(|(_, body)| body.clone()),
-      Some(template.background_boot_function_body(&container))
-    );
+  }
+
+  #[test]
+  fn the_root_of_a_lazy_bundle_is_its_value() {
+    let template = |lazy: &str| web::WebTemplate {
+      config: [("isLazy".to_owned(), lazy.into())].into_iter().collect(),
+      lepus_code: [("root".to_owned(), "(function () {})".to_owned())].into(),
+      ..web::WebTemplate::default()
+    };
+    let container = Url::parse("https://example.com/lazy.web.bundle").unwrap();
+    let root = |lazy: &str| {
+      let table = template(lazy).function_body_table(&container).unwrap();
+      table.main_thread.into_iter().next().unwrap().1
+    };
+    assert!(root("true").ends_with("(function () { module.exports = (function () {})\n})();"));
+    assert!(root("false").ends_with("(function () { (function () {})\n})();"));
   }
 
   #[test]
@@ -341,10 +270,6 @@ mod tests {
     assert!(library.contains("this.rebind("));
     let chunk = main_thread_body("chunk", "f();");
     assert!(chunk.ends_with("(function () { f();\n})();"));
-    assert_eq!(background_body("/data.json", "{\"a\":1}"), "{\"a\":1}");
-    assert_eq!(
-      web::WebTemplate::default().background_boot_function_body(&Url::parse("app:///a").unwrap()),
-      "\"use strict\"; this.registerBundle(\"app:///a\");\n"
-    );
+    assert_eq!(section_body("/data.json", "{\"a\":1}"), "{\"a\":1}");
   }
 }

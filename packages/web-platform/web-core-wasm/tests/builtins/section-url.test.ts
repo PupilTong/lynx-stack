@@ -14,8 +14,6 @@
 
 import { describe, expect, it } from '@rstest/core';
 import {
-  backgroundThreadURL,
-  bundlePathURL,
   bundleStyleSheetURL,
   sectionURL,
   styleSheetURL,
@@ -37,32 +35,6 @@ describe('the container URL rule', () => {
       `${BUNDLE}/main-thread.js?v=1#f`,
     );
     expect(sectionURL('root', `${BUNDLE}/`)).toBe(`${BUNDLE}/root.js`);
-  });
-
-  it('names a manifest path as the path it is under the container', () => {
-    expect(bundlePathURL('/app-service.js', BUNDLE)).toBe(
-      `${BUNDLE}/app-service.js`,
-    );
-    expect(bundlePathURL('app-service.js', BUNDLE)).toBe(
-      `${BUNDLE}/app-service.js`,
-    );
-    // No `.js` is appended: a manifest path already names its file.
-    expect(bundlePathURL('/data.json', BUNDLE)).toBe(`${BUNDLE}/data.json`);
-    expect(bundlePathURL('/chunk.js', BUNDLE)).toBe(`${BUNDLE}/chunk.js`);
-    expect(bundlePathURL('/a/b/c.js', `${BUNDLE}?rev=1#f`)).toBe(
-      `${BUNDLE}/a/b/c.js?rev=1#f`,
-    );
-    expect(bundlePathURL('/x.js', `${BUNDLE}/`)).toBe(`${BUNDLE}/x.js`);
-    // One leading `/` only.
-    expect(bundlePathURL('//x.js', BUNDLE)).toBe(`${BUNDLE}//x.js`);
-    // A `?` or `#` inside the path stays in the path.
-    expect(bundlePathURL('/q?x#y.js', `${BUNDLE}?rev=1`)).toBe(
-      `${BUNDLE}/q%3Fx%23y.js?rev=1`,
-    );
-    // A rooted container URL stays rooted, for the host to resolve.
-    expect(bundlePathURL('/background', '/lazy/child.bundle')).toBe(
-      '/lazy/child.bundle/background',
-    );
   });
 
   it('names a named stylesheet under custom_section/', () => {
@@ -87,32 +59,6 @@ describe('the container URL rule', () => {
       .toBe('./card.web.bundle/style-info.css?rev=2');
     expect(sectionURL('root', './card.web.bundle?rev=2')).toBe(
       './card.web.bundle/root.js?rev=2',
-    );
-  });
-
-  it('names the BTS boot script the container itself, at another fragment', () => {
-    expect(backgroundThreadURL(BUNDLE)).toBe(`${BUNDLE}#background-thread`);
-    // The query stays and the fragment is replaced, as `Url::set_fragment`
-    // replaces it.
-    expect(backgroundThreadURL(`${BUNDLE}?rev=1#f`)).toBe(
-      `${BUNDLE}?rev=1#background-thread`,
-    );
-    expect(backgroundThreadURL(`${BUNDLE}?rev=1`)).toBe(
-      `${BUNDLE}?rev=1#background-thread`,
-    );
-    expect(backgroundThreadURL(`${BUNDLE}#`)).toBe(
-      `${BUNDLE}#background-thread`,
-    );
-    expect(backgroundThreadURL(`${BUNDLE}#a#b`)).toBe(
-      `${BUNDLE}#background-thread`,
-    );
-    // A trailing `/` of the path is the container's own, and stays.
-    expect(backgroundThreadURL(`${BUNDLE}/`)).toBe(
-      `${BUNDLE}/#background-thread`,
-    );
-    // A `#` the serialization escaped is in the path, not a fragment.
-    expect(backgroundThreadURL('app:///a%23b.web.bundle')).toBe(
-      'app:///a%23b.web.bundle#background-thread',
     );
   });
 });

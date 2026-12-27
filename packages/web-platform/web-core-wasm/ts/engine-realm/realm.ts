@@ -5,13 +5,14 @@
 // The main-thread script realm: the global of the view's hidden frame, running
 // the built-ins of `ts/builtins`'s `core` and `main-thread` layers.
 //
-// The program imports this module once the card's startup strings are in the
+// The program imports this module once the card's startup values are in the
 // host's context, since evaluating the built-ins reads them; the build
 // (`scripts/build-programs.ts`) evaluates the layers in the order of
 // `bundles.json`. The module then hands the host the realm's entry points,
 // which it calls by name: the timer and frame callbacks,
-// `__WebCoreWasmDispatchEvent`, `__WebCoreWasmIntersections` and the `Worker`
-// class's event delivery.
+// `__WebCoreWasmDispatchEvent` and `__WebCoreWasmIntersections`. What the page
+// calls of the realm (`RealmCalls` in `protocol.ts`) is exported here, each an
+// entry of its own.
 //
 // The shared `lynx` object has no `module`, since the modules are a property of
 // the `<lynx-view>` element. This module adds web-core's: it returns the
@@ -33,12 +34,11 @@ import { compileAsyncFunction } from './compile.ts';
 import { context } from './host/context.ts';
 import * as host from './host/host.ts';
 import { namespaces } from './host/namespaces.ts';
-import * as nativeModules from './host/native-modules.ts';
+import type { RealmCalls } from '../runtime/protocol.ts';
 
 for (
   const [name, namespace] of namespacesOf(modules, bundles, {
     'web-core-wasm-internal:host': host,
-    'web-core-wasm-internal:native-modules': nativeModules,
   })
 ) {
   namespaces.set(name, namespace);
@@ -77,19 +77,6 @@ context.entries = {
     'web-core-wasm:intersection-observer',
     '__WebCoreWasmIntersections',
   ),
-  deliverWorkerEvent: exported<
-    (
-      key: number,
-      kind: string,
-      data: unknown,
-      filename: string,
-      lineno: number,
-      colno: number,
-    ) => void
-  >(
-    'web-core-wasm-internal',
-    '__WebCoreWasmDispatchWorkerEvent',
-  ),
 };
 
 Object.assign(namespaces.get('web-core-wasm:runtime')!['lynx'] as object, {
@@ -120,32 +107,53 @@ export async function boot(text: string): Promise<void> {
   await done;
 }
 
+/** Answers what settles once the BTS has taken the data, if the realm's own part went through. */
 export function updateData(
   data: unknown,
   processorName: string | undefined,
-): void {
-  host.enter(() => {
+): Promise<void> | undefined {
+  return host.enter(() =>
     runtime('__WebCoreWasmUpdateData')(
-      JSON.stringify(data ?? {}),
+      structuredClone(data ?? {}),
       processorName ?? '',
       false,
-    );
-  });
+    ) as Promise<void> | undefined
+  );
 }
 
 export function updateGlobalProps(data: unknown): void {
   host.enter(() => {
-    runtime('__WebCoreWasmUpdateGlobalProps')(JSON.stringify(data ?? {}));
+    runtime('__WebCoreWasmUpdateGlobalProps')(structuredClone(data ?? {}));
   });
 }
 
-export function sendGlobalEvent(name: string, params: unknown[]): void {
-  host.enter(() => {
-    runtime('__WebCoreWasmSendGlobalEvent')(name, JSON.stringify(params));
-  });
-}
-
-/** The realm's disposal, which settles once its BTS has acknowledged its own. */
-export async function dispose(): Promise<void> {
-  await runtime('__WebCoreWasmDispose')();
-}
+export const calls: RealmCalls = {
+  callLepusMethod: (name, data) =>
+    host.call(() => runtime('__WebCoreWasmCallLepusMethod')(name, data)),
+  receiveContextEvent(event) {
+    host.enter(() => {
+      runtime('__WebCoreWasmReceiveContextEvent')(event);
+    });
+  },
+  queryNodes: (request) =>
+    host.call(() => runtime('__WebCoreWasmAnswerQuery')(request)),
+  switchExposure(on, sendEvent) {
+    host.enter(() => {
+      runtime('__WebCoreWasmBackgroundExposure')(on, sendEvent);
+    });
+  },
+  intersectionObserverCommand(command) {
+    host.enter(() => {
+      runtime('__WebCoreWasmIntersectionCommand')(command);
+    });
+  },
+  installContainer: host.installContainer,
+  evaluateComponent(url, name) {
+    host.call(() => {
+      runtime('__WebCoreWasmEvaluateComponent')(url, name);
+    });
+  },
+  dispose() {
+    runtime('__WebCoreWasmDispose')();
+  },
+};

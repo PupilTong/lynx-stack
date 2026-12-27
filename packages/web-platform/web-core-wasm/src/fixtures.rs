@@ -36,7 +36,7 @@ fn split(bundle: &[u8]) -> BundleSections {
     let content = rest[8..8 + length].to_vec();
     rest = &rest[8 + length..];
     match label {
-      1 => sections.manifest = Some(content),
+      1 => {}
       2 => sections.style_info = Some(content),
       3 => sections.lepus_code = Some(content),
       4 => sections.custom_sections = Some(content),

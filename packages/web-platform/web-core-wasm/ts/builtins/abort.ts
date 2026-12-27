@@ -5,11 +5,10 @@
 // The DOM Standard's `AbortController` and `AbortSignal` (§3.1–3.2), as the
 // `web-core-wasm:abort` ESM. Importing it installs both as globals, as
 // `web-core-wasm:timers` installs the timers: `web-core-wasm:runtime` imports
-// it for the main-thread realm and a frame's `ShadowRealm` child,
-// `web-core-wasm:bts` for the BTS, and a plain worker script imports it itself.
+// it for the main-thread realm and a frame's `ShadowRealm` child.
 //
 // Standards policy bucket 1. Native Lynx installs lynx-core's polyfill on the
-// BTS only (`js_libraries/lynx-core/src/modules/fetch/AbortController.ts`, an
+// background thread only (`js_libraries/lynx-core/src/modules/fetch/AbortController.ts`, an
 // `EventEmitter` with no `throwIfAborted`, no static methods, and an `abort`
 // that fires again on every call). web-core passes the browser's classes
 // through on both threads: the BTS is a Worker and the MTS an iframe window.

@@ -37,10 +37,8 @@ function warmUp(module: WebAssembly.Module): void {
     bundle.styleInfo,
     bundle.customSectionsStyleInfo,
     bundle.lepusCode,
-    bundle.manifest,
     bundle.customSections,
   );
-  engine.takeBackgroundBodies();
   engine.bootText(1, 400, 800);
   engine.mainThreadBody(URL_OF_SAMPLE);
 

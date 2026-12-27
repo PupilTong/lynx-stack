@@ -25,12 +25,11 @@
 // `FindTemplateBundle` and web-core's promise cache both are, and what
 // `rLynxPrepareLazyBundleMTS` depends on: its `lynx.loadScript('main-thread')`
 // and `__LoadStyleSheet('CSS')` have to have run before the `callLepusMethod`
-// reply reaches BTS.
+// reply reaches BTS. A callback on a handle this realm already holds the
+// record for therefore runs inline, as native's `LynxActor::Act` runs it.
 //
-// That is also the one place the two threads differ, which is why `later` is
-// a parameter: a callback on a handle this realm already holds the record for
-// runs inline on MTS (native's `LynxActor::Act`) and posted on BTS (native's
-// `bts_runtime_mediator`).
+// Only the main-thread realm has this handle: the background thread's
+// `lynx.fetchBundle` is web-core's, a promise.
 
 import { fetchResource } from 'web-core-wasm-internal:host';
 import { Future, TimeoutError } from 'web-core-wasm:future';
@@ -73,15 +72,11 @@ interface Fetch {
 }
 
 export interface BundleFetchOptions {
-  /**
-   * How this realm reports a callback that threw: `_ReportError` on MTS, and
-   * on BTS the global scope's `reportError`, which reports it as the worker's
-   * uncaught exception.
-   */
+  /** How this realm reports a callback that threw: `_ReportError`. */
   report: (error: unknown) => void;
   /**
    * How this realm runs a callback registered on a handle that has already
-   * settled: inline on MTS, a posted task on BTS.
+   * settled: inline.
    */
   later: (run: () => void) => void;
 }

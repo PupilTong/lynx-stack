@@ -11,12 +11,10 @@
 // page's own object is added to `lynx` by the host
 // (`ts/engine-realm/realm.ts`).
 //
-// This realm never waits on the BTS: a BTS that closed itself, failed, or
-// trapped leaves the view running, and later messages go to its Worker all
-// the same, where the host drops them as a browser drops a post to a
-// terminated worker. The BTS Worker is started like any other `Worker` and
-// receives the view's data in one `initialize` message, so a plain worker,
-// which is posted none of this, sees none of it.
+// The background script runs in a Worker of web-core's, whose RPC is the
+// page's. What this realm tells it are calls of the page's functions
+// (`ts/shared/background-calls.ts`), behind the host member `background()`, and
+// what it asks of this realm arrives as calls of the exports below.
 //
 // A card's entry receives these bindings through the import declarations
 // the engine prepends to its body (`MTS_CHUNK_PREAMBLE`), and any other
@@ -41,10 +39,7 @@ import {
   hasEventListener,
   installExceptionReporter,
 } from 'web-core-wasm:event-target';
-import {
-  type ContextEvent,
-  createCrossThreadContext,
-} from 'web-core-wasm:cross-thread-context';
+import { createCrossThreadContext } from 'web-core-wasm:cross-thread-context';
 import {
   __WebCoreWasmQueryNodes,
   __WebCoreWasmSwitchExposure,
@@ -54,7 +49,6 @@ import {
 // are this module's only source of truth for what `MTS_CHUNK_PREAMBLE`
 // imports.
 import * as elementPAPI from 'web-core-wasm:element';
-import type { NodeQueryRequest } from 'web-core-wasm:selector-query';
 import 'web-core-wasm:timers';
 import 'web-core-wasm:abort';
 import {
@@ -68,7 +62,6 @@ import {
   globalProps,
   initData,
   loadModuleSync,
-  nativeModuleTable,
   nativeModuleEsmsBeforeEntry,
   hasStyleSheet,
   preloadStyleSheet,
@@ -79,7 +72,7 @@ import {
   bindPipelineTimingFlag,
   markLoadTiming,
   openNativePipeline,
-  connectBackground,
+  background,
 } from 'web-core-wasm-internal:host';
 import { createPipelineHooks } from 'web-core-wasm:performance';
 import {
@@ -87,7 +80,6 @@ import {
   handleIntersectionCommand,
   installIntersectionSink,
 } from 'web-core-wasm:intersection-observer';
-import type { IntersectionObserverCommand } from 'web-core-wasm:intersection-observer-module';
 import {
   reportError as _ReportError,
   console,
@@ -100,7 +92,12 @@ import {
   type BundleHandle,
   createBundleFetches,
 } from 'web-core-wasm:bundle-fetch';
-import type { Worker } from 'web-core-wasm-internal';
+import type {
+  BackgroundCalls,
+  ContextMessage,
+  IntersectionObserverCommand,
+  NodeQueryRequest,
+} from '../shared/background-calls.ts';
 import type { TimerGlobals } from 'web-core-wasm:timers';
 
 const timers = globalThis as unknown as TimerGlobals;
@@ -111,60 +108,6 @@ const timers = globalThis as unknown as TimerGlobals;
 // import is what makes that possible, because `web-core-wasm:diagnostics` has
 // evaluated before this module starts.
 installExceptionReporter(_ReportError);
-
-/**
- * What this realm sends its BTS Worker: a Context event, or a runtime call,
- * which its `webCoreWasm` tag tells apart. A runtime call's `method` names what
- * the background runtime runs, and its other fields are that method's.
- */
-type ToBackground =
-  | ContextEvent
-  | { webCoreWasm: 'runtime'; method: string; [field: string]: unknown };
-
-/** A named call the BTS Worker makes of this realm. */
-type LepusMethodCall = {
-  webCoreWasm: 'runtime';
-  method: 'callLepusMethod';
-  name: string;
-  data?: unknown;
-  id?: number;
-};
-
-/**
- * What the BTS Worker sends this realm: a named call, a node query, or a
- * Context event's public fields, which carry no `webCoreWasm` tag. Its diagnostics
- * are not among them: the BTS realm reports those to the host itself.
- */
-type FromBackground =
-  | LepusMethodCall
-  | NodeQueryRequest
-  | { webCoreWasm: 'runtime'; method: 'disposed' }
-  | {
-    webCoreWasm: 'runtime';
-    method: 'reloadFromJS';
-    data?: unknown;
-    id?: number;
-  }
-  | SwitchExposure
-  | {
-    webCoreWasm: 'runtime';
-    method: 'intersectionObserver';
-    command: IntersectionObserverCommand;
-  }
-  | (ContextEvent & { webCoreWasm?: never });
-
-/**
- * The BTS's `lynx.stopExposure` (`on` false) and `lynx.resumeExposure()`
- * (`on` true), with `sendEvent` already read the way [`sendsDisexposure`]
- * reads it, which this realm runs as its own: over the elements it
- * registered (`web-core-wasm:element`'s `__WebCoreWasmSwitchExposure`).
- */
-type SwitchExposure = {
-  webCoreWasm: 'runtime';
-  method: 'switchExposure';
-  on: boolean;
-  sendEvent: boolean;
-};
 
 function noop() {
   return undefined;
@@ -311,305 +254,141 @@ function chunkURL(name: string, bundleName: string): string {
   return sectionURL(name, cardURL(bundleName));
 }
 
-// Set once, at connection, and never cleared: a Worker that has ended is still
-// the Worker this view posts to, and the host is what drops those posts.
-let backgroundWorker: Worker | undefined;
-// The BTS Worker ended — it closed itself, its realm could not be built, or
-// its thread trapped. Only disposal reads it: nothing can reply from an ended
-// Worker.
-let backgroundEnded = false;
-let backgroundDisposal: Promise<void> | undefined;
-let acknowledgeDisposal: (() => void) | undefined;
-let pendingBackgroundMessages: ToBackground[] = [];
-/**
- * The FIFO exists only for the messages a booting entry sends before its
- * Worker is constructed. Once connected, every message goes to the Worker,
- * whether or not the BTS still runs: the host drops a post to a worker it no
- * longer names, exactly as a browser drops a post to a terminated worker.
- * Queueing them instead would grow a list nothing can ever drain.
- */
-function sendToBackground(message: ToBackground) {
-  if (backgroundDisposal) return;
-  if (LAYOUT_OUTPUT && holdReply(message)) return;
-  if (backgroundWorker === undefined) pendingBackgroundMessages.push(message);
-  else backgroundWorker.postMessage(message);
+// `__DestroyLifetime` was dispatched: nothing is sent to the BTS any more.
+let disposed = false;
+
+/** The card's background thread, `undefined` once the card is being let go of. */
+function toBackground(): BackgroundCalls | undefined {
+  return disposed ? undefined : background();
 }
 
-/** Settles once the last held reply has been sent; undefined while none is held. */
-let heldReplies: Promise<void> | undefined;
-
-/**
- * Whether `message` is a node query's reply that cannot leave yet, which is
- * then sent later. A host built with `LAYOUT_OUTPUT` answers some `invoke`s
- * with a promise, and the replies leave in the order the queries came, so a
- * reply waits for its own result and for the replies held before it. One that
- * waits only for others is copied now, so that a value the transport refuses
- * throws at the send, as it does for a reply that is not held.
- */
-function holdReply(message: ToBackground): boolean {
-  if (!('method' in message) || message.method !== 'nodeQueryResult') {
-    return false;
-  }
-  const { result } = message;
-  const settles = result instanceof Promise;
-  if (!settles && heldReplies === undefined) return false;
-  const { structuredClone } = globalThis as unknown as {
-    structuredClone: (value: unknown) => unknown;
-  };
-  const post = (settled: unknown): void => {
-    if (!backgroundDisposal) {
-      backgroundWorker?.postMessage({ ...message, result: settled });
-    }
-  };
-  const sent = Promise.all([
-    settles ? result : structuredClone(result),
-    heldReplies,
-  ])
-    .then(([settled]) => post(settled))
-    .catch((error: unknown) => {
-      _ReportError(error);
-      post({ code: 1, data: String(error) });
-    });
-  heldReplies = sent;
-  void sent.then(() => {
-    if (heldReplies === sent) heldReplies = undefined;
-  });
-  return true;
-}
-
-// Context events and runtime calls share one FIFO before Worker connection.
-// Only public Context fields cross it; extra event properties cannot select
-// runtime methods. Payloads are copied by Worker's structured-clone transport
-// when posted.
-jsContext.connect((event) =>
-  sendToBackground({ type: event.type, data: event.data, origin: event.origin })
-);
+// What this realm sends before its BTS starts is held by the channel to it and
+// arrives in order.
+jsContext.connect(({ type, data }) => {
+  toBackground()?.dispatchContextEvent({ type, data });
+});
 
 // What this realm's intersection observers report for the BTS's
 // `lynx.createIntersectionObserver`: lynx-core's `onIntersectionObserverEvent`
-// arguments, web-core's `dispatchIntersectionObserverEvent`.
-installIntersectionSink((observerId, callbackId, payload) =>
-  sendToBackground({
-    webCoreWasm: 'runtime',
-    method: 'intersectionObserverEvent',
+// arguments.
+installIntersectionSink((observerId, callbackId, payload) => {
+  toBackground()?.dispatchIntersectionObserverEvent(
     observerId,
     callbackId,
     payload,
-  })
-);
+  );
+});
 
-// Like web-worker-rpc, await the handler result before copying the reply.
-// The ordinary realm checkpoint runs the continuation; no nested host entry.
-async function callLepusMethod(message: LepusMethodCall) {
-  try {
-    const method = scope[message.name];
-    const result = await (typeof method === 'function'
-      ? Reflect.apply(method, scope, [message.data])
-      : undefined);
-    if (message.id !== undefined) {
-      sendToBackground({
-        webCoreWasm: 'runtime',
-        method: 'callLepusMethodResult',
-        id: message.id,
-        result,
-      });
-    }
-  } catch (error) {
-    // A failed call, or a result value the transport refuses, reports on the
-    // calling Worker — even without a callback — through its existing
-    // unhandled-rejection path.
-    sendToBackground({
-      webCoreWasm: 'runtime',
-      method: 'callLepusMethodResult',
-      id: message.id,
-      error: {
-        name: error instanceof Error ? error.name : 'Error',
-        message: error instanceof Error ? error.message : String(error),
-      },
-    });
-  }
+/** An event of the BTS's `lynx.getCoreContext()`, for the listeners of `lynx.getJSContext()`. */
+export function __WebCoreWasmReceiveContextEvent(
+  { type, data }: ContextMessage,
+): void {
+  jsContext.receive({ type, data, origin: 'JSContext' });
 }
 
 /**
- * Called by boot only after the MTS entry finishes importing. Entry-level
- * listeners already exist; events it sent before Worker construction are
- * flushed in order through the same Worker transport as later events.
- *
- * Two messages start the BTS, in web-core's order: `initialize`, posted
- * here, carries the page's data as it is before the render; `start`, posted
- * from a microtask queued here, tells the BTS to load its entry. Boot renders
- * the page synchronously right after this call, so whatever the render
- * sends — ReactLynx's first-screen event — reaches the BTS between the two,
- * and the BTS holds it until its entry has evaluated. web-core posts its
- * worker's start message before `renderPage` and invokes
- * `BackgroundThreadStartEndpoint` after it.
- *
- * `entry` is the BTS entry's URL as boot wrote it, already absolute, or
- * `undefined` for a view that named none. It is not this realm's to import:
- * the `initialize` message carries it to the BTS, which imports it.
- *
- * `key` is the worker's host key (`web-core-wasm-internal`'s `__WebCoreWasmWorkerKey`),
- * which tells the host the worker is this realm's BTS: its
- * `lynx.performance` observers hear the pipelines this realm opens, and
- * this realm's load waits for its entry to load before it is reported.
+ * The BTS's `lynx.getNativeApp().callLepusMethod(name, data)`: web-core's call
+ * of the global function `name`, whose result, or the value of a promise it
+ * returns, is the answer.
+ */
+export function __WebCoreWasmCallLepusMethod(
+  name: string,
+  data: unknown,
+): unknown {
+  const method = scope[name];
+  if (typeof method === 'function') {
+    return Reflect.apply(method, scope, [data]) as unknown;
+  }
+  console['error']!(`Method ${name} not found on mainThreadGlobalThis`);
+  return undefined;
+}
+
+/**
+ * Runs a node query of the BTS and answers its result, or a promise of it. A
+ * query that fails is reported here and answered with status 1.
+ */
+export function __WebCoreWasmAnswerQuery(request: NodeQueryRequest): unknown {
+  const failed = (error: unknown): unknown => {
+    _ReportError(error);
+    const status = { code: 1, data: String(error) };
+    return request.operation === 'invoke'
+      ? status
+      : { status, data: request.token.first_only ? null : [] };
+  };
+  try {
+    const result: unknown = __WebCoreWasmQueryNodes(request);
+    return result instanceof Promise ? result.catch(failed) : result;
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+/** The BTS's `lynx.stopExposure` (`on` false) or `lynx.resumeExposure`, run as this realm's own. */
+export function __WebCoreWasmBackgroundExposure(
+  on: boolean,
+  sendEvent: boolean,
+): void {
+  __WebCoreWasmSwitchExposure(on, sendEvent);
+}
+
+/** One command of the BTS's `IntersectionObserverModule`. */
+export function __WebCoreWasmIntersectionCommand(
+  command: IntersectionObserverCommand,
+): void {
+  handleIntersectionCommand(command);
+}
+
+/**
+ * Boot asks for a `Worker` and its key before it connects them. The page holds
+ * the card's place in one, so both answer nothing.
+ */
+export function __WebCoreWasmBackgroundWorker(): undefined {
+  return undefined;
+}
+
+export function __WebCoreWasmWorkerKey(_worker: undefined): undefined {
+  return undefined;
+}
+
+/**
+ * Called by boot once the MTS entry has run and `data` has been through the
+ * card's processor: starts the BTS with it, as web-core posts its worker's
+ * start message. Boot renders the page synchronously right after this call,
+ * and what the render sends reaches the BTS before its script runs.
  */
 export function __WebCoreWasmConnectBackground(
-  worker: Worker,
+  _worker: undefined,
   data: unknown,
-  entry?: string,
-  key?: number,
-) {
-  if (backgroundDisposal) {
-    worker.terminate();
-    return;
-  }
-  if (typeof key === 'number') connectBackground(key);
-  worker.addEventListener('__web-core-wasm:close', () => {
-    // The Worker stays this realm's BTS Worker. What changes is that no reply
-    // can come from it any more, so a disposal waiting for one settles now.
-    if (backgroundWorker === worker) backgroundEnded = true;
-    acknowledgeDisposal?.();
-  });
-  worker.addEventListener('message', (event: { data: FromBackground }) => {
-    const message = event.data;
-    // Once disposal has started, only its acknowledgement is heard: this
-    // realm sends nothing any more (`sendToBackground`), and what the BTS
-    // still says — a patch, a call, a Context event — would act on a card
-    // that is being let go of. A frame's card's nodes may already be freed
-    // by then (`web-core-wasm:frame`'s `resetFrame` does not wait for this).
-    if (
-      backgroundDisposal
-      && !(message?.webCoreWasm === 'runtime' && message.method === 'disposed')
-    ) return;
-    if (message?.webCoreWasm === 'runtime') {
-      if (message.method === 'nodeQuery') {
-        try {
-          const result = __WebCoreWasmQueryNodes(message);
-          if (message.id !== undefined) {
-            sendToBackground({
-              webCoreWasm: 'runtime',
-              method: 'nodeQueryResult',
-              id: message.id,
-              result,
-            });
-          }
-        } catch (error) {
-          _ReportError(error);
-          const status = { code: 1, data: String(error) };
-          const result = message.operation === 'invoke'
-            ? status
-            : { status, data: message.token.first_only ? null : [] };
-          if (message.id !== undefined) {
-            sendToBackground({
-              webCoreWasm: 'runtime',
-              method: 'nodeQueryResult',
-              id: message.id,
-              result,
-            });
-          }
-        }
-      } else if (message.method === 'callLepusMethod') {
-        void callLepusMethod(message);
-      } else if (message.method === 'disposed') {
-        acknowledgeDisposal?.();
-      } else if (message.method === 'reloadFromJS') {
-        reloadPage(message.data, true);
-        // Acknowledge after jobs already queued by the lifecycle hooks.
-        if (message.id !== undefined) {
-          void Promise.resolve().then(() => {
-            sendToBackground({
-              webCoreWasm: 'runtime',
-              method: 'reloadResult',
-              id: message.id,
-            });
-          });
-        }
-      } else if (message.method === 'switchExposure') {
-        __WebCoreWasmSwitchExposure(message.on, message.sendEvent);
-      } else if (message.method === 'intersectionObserver') {
-        handleIntersectionCommand(message.command);
-      }
-    } else {
-      jsContext.receive(message);
-    }
-  });
-  // Snapshot initial data before queued events or render can mutate it. The
-  // BTS reports this realm's `SystemInfo`, whose screen numbers boot wrote as
-  // literals, so both realms report the same values.
-  worker.postMessage({
-    webCoreWasm: 'runtime',
-    method: 'initialize',
-    ...__WebCoreWasmBackgroundData(data),
-    entry,
-    systemInfo: SystemInfo,
-    nativeModuleTable: hostNativeModuleTable,
-    ...(entryParameters === undefined ? {} : { functionBodies: true }),
-  });
-  backgroundWorker = worker;
-  const queued = pendingBackgroundMessages;
-  pendingBackgroundMessages = [];
-  for (const message of queued) {
-    worker.postMessage(message);
-  }
-  void Promise.resolve().then(() =>
-    sendToBackground({ webCoreWasm: 'runtime', method: 'start' })
-  );
+): void {
+  toBackground()?.start(data, SystemInfo);
 }
 
 export function __WebCoreWasmPublishEvent(
-  componentId: unknown,
+  componentId: string | undefined,
   handlerName: string,
   event: unknown,
 ) {
-  sendToBackground({
-    webCoreWasm: 'runtime',
-    method: componentId ? 'publicComponentEvent' : 'publishEvent',
-    args: componentId
-      ? [componentId, handlerName, event]
-      : [handlerName, event],
-  });
-}
-
-function disposeBackground(): Promise<void> {
-  if (backgroundDisposal) return backgroundDisposal;
-  const worker = backgroundWorker;
-  pendingBackgroundMessages = [];
-  clearAnimationFrames();
-  // An ended Worker gets no `dispose`: nothing over there could run it, and
-  // no acknowledgement could come back. Terminating it again is a no-op.
-  const ended = worker === undefined || backgroundEnded;
-  const { promise, resolve } = Promise.withResolvers<void>();
-  if (ended) resolve();
-  else acknowledgeDisposal = resolve;
-  backgroundDisposal = promise.finally(() => {
-    worker?.terminate();
-    acknowledgeDisposal = undefined;
-  });
-  if (!ended) {
-    worker?.postMessage({ webCoreWasm: 'runtime', method: 'dispose' });
-  }
-  return backgroundDisposal;
+  const bts = toBackground();
+  if (componentId) bts?.publicComponentEvent(componentId, handlerName, event);
+  else bts?.publishEvent(handlerName, event);
 }
 
 engineContext.addEventListener('__DestroyLifetime', () => {
   disposeIntersectionObservers();
-  void disposeBackground();
+  disposed = true;
+  clearAnimationFrames();
 });
 
 /**
- * MTS keeps its Worker alive until BTS has acknowledged app cleanup.
+ * Lets go of this realm's card. The page then ends the BTS.
  *
  * Whoever disposes of a realm lets go of the cards its frames hold first
- * (`web-core-wasm:frame`'s `__WebCoreWasmCloseFrames`): the page's disposal and `web-core-wasm:frame-boot`'s `dispose`. So each card's
- * BTS has its `dispose` queued ahead of this
- * realm's own BTS, and its app cleanup runs before this BTS acknowledges.
- *
- * Not from here: importing `web-core-wasm:frame` into this module closes a cycle
- * (`web-core-wasm:frame` imports this one).
+ * (`web-core-wasm:frame`'s `__WebCoreWasmCloseFrames`). Not from here: importing
+ * `web-core-wasm:frame` into this module closes a cycle (`web-core-wasm:frame`
+ * imports this one).
  */
-export function __WebCoreWasmDispose(): Promise<void> {
+export function __WebCoreWasmDispose(): void {
   engineContext.dispatchEvent({ type: '__DestroyLifetime' });
-  return disposeBackground();
 }
 
 const globalEventEmitter = {
@@ -644,41 +423,16 @@ const runtimePerformance = {
 
 export let SystemInfo: Readonly<Record<string, unknown>> = Object.freeze({});
 
-/**
- * Parses one piece of the host's page data: the string the view was given,
- * which nothing native reads, or `undefined` when it was given none — `{}`
- * here, as in web-core. So this is where malformed JSON is first met, and the
- * error names which input it was: `JSON.parse`'s own error places the fault
- * in an anonymous `<input>`.
- */
-function parsePageData(name: string, json: string | undefined): unknown {
-  if (json === undefined) {
-    return {};
-  }
-  try {
-    return JSON.parse(json);
-  } catch (error) {
-    throw new SyntaxError(
-      `${name} is not valid JSON: ${(error as Error).message}`,
-    );
-  }
-}
+const { structuredClone } = globalThis as unknown as {
+  structuredClone: <T>(value: T) => T;
+};
 
-/** The host's init data, which boot hands to `processData`. */
-export const __WebCoreWasmInitData = parsePageData('initData', initData());
-export let __globalProps = parsePageData(
-  'globalProps',
-  globalProps(),
-) as Record<string, unknown>;
-// Host state is separate from the copies the two script realms may mutate.
-let hostGlobalPropsJson = '{}';
+/** The host's init data, which boot hands to `processData`; `{}` when it was given none, as in web-core. */
+export const __WebCoreWasmInitData: unknown = initData() ?? {};
+export let __globalProps = (globalProps() ?? {}) as Record<string, unknown>;
+// Host state is separate from the copy the script may mutate.
+let hostGlobalProps: Record<string, unknown> = {};
 const hostInitialProcessor = getInitialProcessor() ?? '';
-// The view's native modules as the host wrote them, a record of names and
-// comma-joined method lists. This realm has no `NativeModules` and never
-// decodes it: `__WebCoreWasmConnectBackground` posts it to the BTS Worker. A
-// frame's realm has no startup members of its own (the host answers
-// `undefined`), and is handed the page's table by `__WebCoreWasmInitializeMTS`.
-let hostNativeModuleTable = nativeModuleTable() ?? '';
 // The record of the `lynx:<name>` MTS ES modules the view flagged to be
 // imported before an entry. The page's boot module has them as literals and
 // never reads this; `web-core-wasm:frame` hands it to a frame's card, whose
@@ -688,15 +442,6 @@ let hostNativeModuleEsmsBeforeEntry = nativeModuleEsmsBeforeEntry() ?? '';
 
 let initialProcessor = hostInitialProcessor;
 let jsDataProcessor = false;
-
-/**
- * The view's native module table as this realm holds it, for
- * `web-core-wasm:frame` to hand a frame's card: its BTS gets the view's modules, as
- * native's nested `LynxView` inherits its parent's module wrappers.
- */
-export function __WebCoreWasmNativeModuleTable(): string {
-  return hostNativeModuleTable;
-}
 
 /**
  * The record of the MTS ES modules the view flagged to be imported before an
@@ -714,8 +459,6 @@ export function __WebCoreWasmInitializeMTS(options: {
   systemInfo?: Record<string, unknown>;
   processorName?: string;
   enableJSDataProcessor?: boolean;
-  /** The native module table to post to the BTS, where the host gave none. */
-  nativeModuleTable?: string;
   /** The record of MTS ES modules imported before an entry, where the host gave none. */
   nativeModuleEsmsBeforeEntry?: string;
   /** The parameter list of a card body, for a view whose bodies are function bodies. */
@@ -724,18 +467,15 @@ export function __WebCoreWasmInitializeMTS(options: {
   lynx.__initData = 'initData' in options
     ? options.initData
     : __WebCoreWasmInitData;
-  hostGlobalPropsJson = JSON.stringify(
-    'globalProps' in options ? options.globalProps : __globalProps,
+  hostGlobalProps = structuredClone(
+    'globalProps' in options ? options.globalProps ?? {} : __globalProps,
   );
-  __globalProps = JSON.parse(hostGlobalPropsJson);
+  __globalProps = structuredClone(hostGlobalProps);
   lynx.__globalProps = __globalProps;
   SystemInfo = createSystemInfo(options.systemInfo);
   lynx.SystemInfo = SystemInfo;
   initialProcessor = options.processorName ?? hostInitialProcessor;
   jsDataProcessor = options.enableJSDataProcessor === true;
-  if (options.nativeModuleTable !== undefined) {
-    hostNativeModuleTable = options.nativeModuleTable;
-  }
   if (options.nativeModuleEsmsBeforeEntry !== undefined) {
     hostNativeModuleEsmsBeforeEntry = options.nativeModuleEsmsBeforeEntry;
   }
@@ -745,19 +485,6 @@ export function __WebCoreWasmInitializeMTS(options: {
 
 export function __WebCoreWasmProcessInitData(data: unknown) {
   return __WebCoreWasmProcessData(data, initialProcessor);
-}
-
-/** App::LoadApp separates encoded data from host TemplateData. React's
- * Fiber output does not set LepusInitData, so the encoded slot is native nil.
- */
-function __WebCoreWasmBackgroundData(data: unknown) {
-  return {
-    initData: null,
-    updateData: data,
-    processorName: jsDataProcessor ? initialProcessor : '',
-    cacheData: [],
-    globalProps: JSON.parse(hostGlobalPropsJson),
-  };
 }
 
 export function __WebCoreWasmProcessData(data: unknown, processorName = '') {
@@ -825,66 +552,28 @@ function updatePage(data: unknown, options: Record<string, unknown>) {
   }
 }
 
-function reloadPage(data: unknown, fromJS: boolean, processorName = '') {
-  const processed = fromJS
-    ? data
-    : __WebCoreWasmProcessData(data, processorName);
-  try {
-    if (hasEventListener(engineContext, '__RemoveComponents')) {
-      engineContext.dispatchEvent({ type: '__RemoveComponents', data: [] });
-    } else {
-      const removeComponents = scope['removeComponents'];
-      if (removeComponents != null) {
-        Reflect.apply(removeComponents as Function, scope, []);
-      }
-    }
-  } catch (error) {
-    _ReportError(error);
-  }
-  // Native enqueues OnJSAppReload before MTS updatePage can emit the next
-  // first-screen event. React owns cleanup, data merging and rehydration.
-  const name = jsDataProcessor && !fromJS ? processorName : '';
-  sendToBackground({
-    webCoreWasm: 'runtime',
-    method: 'onAppReload',
-    args: [processed, { processorName: name }],
-  });
-  const options = {
-    resetPageData: false,
-    reloadFromJS: fromJS,
-    reloadTemplate: true,
-    nativeUpdateDataOrder: 0,
-    ...processorOptions(name),
-  };
-  updatePage(processed, options);
-}
-
 /**
  * Opens the native-triggered pipeline a host update starts, which the
- * realm's next flush binds: every reload, and an update or a global-props
- * update whose data carries a `__lynx_timing_flag`, which the pipeline then
+ * realm's next flush binds: an update or a global-props update whose data carries a `__lynx_timing_flag`, which the pipeline then
  * reports, as native's `TemplateData` flag does.
  */
-function openHostPipeline(origin: string, data: unknown, always: boolean) {
+function openHostPipeline(origin: string, data: unknown) {
   const flag = (data as { __lynx_timing_flag?: unknown } | null | undefined)
     ?.__lynx_timing_flag;
   const timingFlag = typeof flag === 'string' ? flag : '';
-  if (always || timingFlag !== '') openNativePipeline(origin, timingFlag);
+  if (timingFlag !== '') openNativePipeline(origin, timingFlag);
 }
 
-export function __WebCoreWasmReload(json: string, processorName: string) {
-  const data = JSON.parse(json);
-  openHostPipeline('reloadBundleFromNative', data, true);
-  reloadPage(data, false, processorName);
-}
-
+/**
+ * The page's `updateData`: the card's processor and its `updatePage`, then the
+ * processed data to the BTS. The answer settles once the BTS has taken it.
+ */
 export function __WebCoreWasmUpdateData(
-  json: string,
+  data: unknown,
   processorName: string,
   reset: boolean,
-) {
-  const data = JSON.parse(json);
-  openHostPipeline('updateTriggeredByNative', data, false);
+): Promise<void> | undefined {
+  openHostPipeline('updateTriggeredByNative', data);
   // The compiled MTS entry owns processData/updatePage and its data model.
   const processed = __WebCoreWasmProcessData(data, processorName);
   updatePage(processed, {
@@ -896,24 +585,7 @@ export function __WebCoreWasmUpdateData(
   });
   // React's BTS registerDataProcessors is a no-op: its hook must receive
   // the same processed data as MTS, even if the MTS update reported an error.
-  const options = {
-    type: reset ? 1 : 0,
-    processorName: jsDataProcessor ? processorName : '',
-  };
-  sendToBackground({
-    webCoreWasm: 'runtime',
-    method: 'updateCardData',
-    args: [processed, options],
-  });
-}
-
-export function __WebCoreWasmSendGlobalEvent(name: string, json: string) {
-  sendToBackground({
-    webCoreWasm: 'runtime',
-    method: 'sendGlobalEvent',
-    name,
-    args: JSON.parse(json),
-  });
+  return toBackground()?.updateData(processed, processorName);
 }
 
 /**
@@ -934,6 +606,7 @@ export function __WebCoreWasmSendExposureRecords(
   disexposure: ExposureRecord[],
 ) {
   const timestamp = Date.now();
+  const bts = toBackground();
   for (
     const [name, list] of [['exposure', exposure], [
       'disexposure',
@@ -941,12 +614,9 @@ export function __WebCoreWasmSendExposureRecords(
     ]] as const
   ) {
     if (list.length === 0) continue;
-    sendToBackground({
-      webCoreWasm: 'runtime',
-      method: 'sendGlobalEvent',
-      name,
-      args: [list.map((record) => ({ ...record, timestamp }))],
-    });
+    bts?.sendGlobalEvent(name, [
+      list.map((record) => ({ ...record, timestamp })),
+    ]);
   }
 }
 
@@ -955,8 +625,7 @@ export function __WebCoreWasmSendExposureRecords(
  * element: web-core's `param.sendEvent ?? true`
  * (`background-apis/createNativeModules.ts:27-29`), behind lynx-core's shim,
  * which turns an omitted argument into `{sendEvent: true}`
- * (`lynx-core/src/app/app.ts:402-408`). The BTS runtime reads it the same way
- * before it posts `switchExposure` here.
+ * (`lynx-core/src/app/app.ts:402-408`).
  *
  * Native differs for an object that names no `sendEvent`: its `stopExposure`
  * sends only for a missing argument or a true `sendEvent`
@@ -969,21 +638,17 @@ function sendsDisexposure(options: unknown): boolean {
   );
 }
 
-export function __WebCoreWasmUpdateGlobalProps(json: string) {
-  const data = JSON.parse(json);
-  openHostPipeline('updateGlobalProps', data, false);
-  // Native's host merges literal top-level keys; TemplateAssembler receives
-  // the complete props, not the diff. Notify BTS before entering MTS hooks.
-  hostGlobalPropsJson = JSON.stringify({
-    ...JSON.parse(hostGlobalPropsJson),
-    ...data,
-  });
-  sendToBackground({
-    webCoreWasm: 'runtime',
-    method: 'updateGlobalProps',
-    args: [JSON.parse(hostGlobalPropsJson)],
-  });
-  __globalProps = JSON.parse(hostGlobalPropsJson);
+/**
+ * The page's `updateGlobalProps`: this realm's props are merged by top-level
+ * key, as native's host merges them; the BTS is then given what the page gave,
+ * as in web-core.
+ */
+export function __WebCoreWasmUpdateGlobalProps(
+  data: Record<string, unknown>,
+): void {
+  openHostPipeline('updateGlobalProps', data);
+  hostGlobalProps = { ...hostGlobalProps, ...data };
+  __globalProps = structuredClone(hostGlobalProps);
   lynx.__globalProps = __globalProps;
   rebindBodies();
   try {
@@ -1001,6 +666,7 @@ export function __WebCoreWasmUpdateGlobalProps(json: string) {
   } catch (error) {
     _ReportError(error);
   }
+  toBackground()?.updateGlobalProps(data);
 }
 
 export function _AddEventListener() {
@@ -1207,14 +873,13 @@ const bundleFetches = createBundleFetches({
  *
  * The load is the synchronous one a `require` is written over, of the URL the
  * section name builds under the container's — the string the engine
- * registered it under. The three shapes it can answer are `web-core-wasm:module`'s
- * own: an **ES module**, which is what a body a container carried is, whose
+ * registered it under. The three shapes it can answer are an **ES module**, which is what a body a container carried is, whose
  * default export is the value of a `main-thread` body's expression or a
  * `*__main-thread` body's `module.exports`; **JSON**, the parsed value; and a
  * plain **`CommonJS`** file, compiled in `module, exports` alone, which
  * answers `module.exports`.
  *
- * Unlike BTS's, this answers the value itself rather than an `{init}` object:
+ * Unlike the background thread's, this answers the value itself rather than an `{init}` object:
  * ReactLynx calls what it gets (`lynx.loadScript('main-thread', …)(entry)`),
  * and a container's `main-thread` section is the function expression it
  * calls.
@@ -1279,6 +944,26 @@ function loadSectionBody(url: string, parameters: string): unknown {
   }
   sectionBodies.set(url, value);
   return value;
+}
+
+/**
+ * The BTS's `lynx.QueryComponent`: runs the main-thread root of the container
+ * at `url` once and hands its value to the card's `processEvalResult`, as
+ * web-core does. `name` is the URL as the script wrote it, under which
+ * ReactLynx files the component.
+ */
+export function __WebCoreWasmEvaluateComponent(
+  url: string,
+  name: string,
+): void {
+  const root = loadSectionBody(
+    sectionURL('root', url),
+    entryParameters ?? CHUNK_PARAMETERS,
+  );
+  const processEvalResult = scope['processEvalResult'];
+  if (typeof processEvalResult === 'function') {
+    Reflect.apply(processEvalResult, scope, [root, name]);
+  }
 }
 
 export const lynx = {

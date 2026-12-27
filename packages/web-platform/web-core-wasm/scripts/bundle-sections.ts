@@ -4,13 +4,13 @@
 //
 // The sections of a `.web.bundle` as the engine takes them, for the scripts:
 // what the decode worker gives a page (`ts/runtime/resource-loader.ts`), where
-// there is no Worker. A bundle here is one `@lynx-js/web-core/encode` has just
+// there is no Worker, except the background scripts, which the engine does not
+// read. A bundle here is one `@lynx-js/web-core/encode` has just
 // written, so nothing about its container is checked.
 
 import type { BundleSections } from '../ts/runtime/protocol.ts';
 
 const NAMES: Record<number, Exclude<keyof BundleSections, 'config'>> = {
-  1: 'manifest',
   2: 'styleInfo',
   3: 'lepusCode',
   4: 'customSections',

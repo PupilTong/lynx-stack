@@ -3,9 +3,13 @@
 // LICENSE file in the root directory of this source tree.
 
 import { beforeAll, describe, expect, it, rstest } from '@rstest/core';
-import * as backgroundModule from '../../ts/builtins/intersection-observer-module.ts';
 import type * as serviceModule from '../../ts/builtins/intersection-observer.ts';
-import type { NodeQueryRequest } from '../../ts/builtins/selector-query.ts';
+import type {
+  IntersectionObserverCommand,
+  IntersectionObserverOptions,
+  IntersectionObserverPayload,
+  NodeQueryRequest,
+} from '../../ts/shared/background-calls.ts';
 
 // The host's three members, standing in for the realm binding: each host
 // observer is a number handed out in order, and every call is recorded with
@@ -115,13 +119,13 @@ function entries(...list: Entry[]): ArrayBuffer {
 
 function command(observerId: number, rest: Record<string, unknown>) {
   service.handleIntersectionCommand(
-    { observerId, ...rest } as backgroundModule.IntersectionObserverCommand,
+    { observerId, ...rest } as IntersectionObserverCommand,
   );
 }
 
 function create(
   observerId: number,
-  options: backgroundModule.IntersectionObserverOptions = {},
+  options: IntersectionObserverOptions = {},
 ) {
   command(observerId, { type: 'create', componentId: '', options });
 }
@@ -237,7 +241,7 @@ describe('web-core-wasm:intersection-observer', () => {
       }),
     );
     const [[, , left]] = sent.splice(0) as [
-      [number, number, backgroundModule.IntersectionObserverPayload],
+      [number, number, IntersectionObserverPayload],
     ];
     expect([left.isIntersecting, left.intersectionRatio, left.intersectionRect])
       .toEqual([false, 0, { left: 0, right: 0, top: 0, bottom: 0 }]);
@@ -354,116 +358,5 @@ describe('web-core-wasm:intersection-observer', () => {
     create(6);
     command(6, { type: 'observe', selector: '#t', callbackId: 0 });
     expect(hostCalls).toEqual([]);
-  });
-});
-
-describe('web-core-wasm:intersection-observer-module', () => {
-  it('posts web-core\'s commands with web-core\'s defaults', () => {
-    const posted: unknown[] = [];
-    const module = backgroundModule.createIntersectionObserverModule(command =>
-      posted.push(command)
-    );
-    expect(Object.keys(module)).toEqual(
-      [
-        'createIntersectionObserver',
-        'relativeTo',
-        'relativeToViewport',
-        'relativeToScreen',
-        'observe',
-        'disconnect',
-      ],
-    );
-    module.createIntersectionObserver(1, 'component-id', {
-      thresholds: [0.5],
-      initialRatio: -1,
-    });
-    module.createIntersectionObserver(2, '');
-    module.relativeTo(1, '#root', { top: 10 });
-    module.relativeToViewport(1, { right: 20 });
-    module.relativeToScreen(1);
-    module.observe(1, '#target', 4);
-    module.disconnect(1);
-    expect(posted).toEqual([
-      {
-        type: 'create',
-        observerId: 1,
-        componentId: 'component-id',
-        options: { thresholds: [0.5], initialRatio: -1, observeAll: false },
-      },
-      {
-        type: 'create',
-        observerId: 2,
-        componentId: '',
-        options: { thresholds: [0], initialRatio: 0, observeAll: false },
-      },
-      {
-        type: 'relativeTo',
-        observerId: 1,
-        selector: '#root',
-        margins: { left: 0, right: 0, top: 10, bottom: 0 },
-      },
-      {
-        type: 'relativeToViewport',
-        observerId: 1,
-        margins: { left: 0, right: 20, top: 0, bottom: 0 },
-      },
-      {
-        type: 'relativeToScreen',
-        observerId: 1,
-        margins: { left: 0, right: 0, top: 0, bottom: 0 },
-      },
-      { type: 'observe', observerId: 1, selector: '#target', callbackId: 4 },
-      { type: 'disconnect', observerId: 1 },
-    ]);
-  });
-
-  it('runs lynx-core\'s manager and observers over whichever module NativeModules holds', () => {
-    const first: unknown[] = [], second: unknown[] = [];
-    const nativeModules: Record<string, object> = {
-      IntersectionObserverModule: backgroundModule
-        .createIntersectionObserverModule(command => first.push(command)),
-    };
-    const manager = new backgroundModule.IntersectionObserverManager(
-      nativeModules,
-    );
-    const observer = manager.createIntersectionObserver('');
-    expect(observer.relativeTo('#root')).toBe(observer);
-    const calls: unknown[] = [];
-    observer.observe('#none', data => calls.push(['none', data]));
-    observer.observe('#t', data => calls.push(['t', data]));
-    expect(first).toEqual([
-      {
-        type: 'create',
-        observerId: 0,
-        componentId: '',
-        options: { thresholds: [0], initialRatio: 0, observeAll: false },
-      },
-      {
-        type: 'relativeTo',
-        observerId: 0,
-        selector: '#root',
-        margins: { left: 0, right: 0, top: 0, bottom: 0 },
-      },
-      { type: 'observe', observerId: 0, selector: '#none', callbackId: 0 },
-      { type: 'observe', observerId: 0, selector: '#t', callbackId: 1 },
-    ]);
-    manager.getObserver(0)?.invokeCallback(1, 'entry');
-    manager.getObserver(0)?.invokeCallback(2, 'ignored');
-    expect(calls).toEqual([['t', 'entry']]);
-
-    nativeModules['IntersectionObserverModule'] = backgroundModule
-      .createIntersectionObserverModule(command => second.push(command));
-    const next = manager.createIntersectionObserver('', { thresholds: [1] });
-    expect(second).toEqual([{
-      type: 'create',
-      observerId: 1,
-      componentId: '',
-      options: { thresholds: [1], initialRatio: 0, observeAll: false },
-    }]);
-    observer.disconnect();
-    expect(first.at(-1)).toEqual({ type: 'disconnect', observerId: 0 });
-    expect(manager.getObserver(0)).toBeNull();
-    expect(manager.getObserver(1)).toBe(next);
-    expect(manager.createIntersectionObserver('')._id).toBe(2);
   });
 });

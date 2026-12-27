@@ -348,7 +348,7 @@ async function run(): Promise<void> {
   same(await evaluate('errors'), [], 'no error is reported');
 
   await evaluate(
-    `(window.last = engineOf('view'), last.view.remove(), window.ended = [last.sent.length, last.received.length], void 0)`,
+    `(window.last = engineOf('view'), window.ended = [last.sent.length, last.received.length], last.view.remove(), void 0)`,
   );
   await evaluate(`openCard('next')`);
   await sleep(300);
@@ -359,7 +359,7 @@ async function run(): Promise<void> {
     [
       true,
       0,
-      ['disposed', 'dropIntersectionObserver', 'terminateBackground'],
+      ['disposed', 'dropIntersectionObserver'],
       [],
     ],
     'a view removed with observers live drops them and is sent no entry',

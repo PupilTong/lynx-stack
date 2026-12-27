@@ -79,9 +79,6 @@ function connection(frameId: number, connected: boolean): void {
   frameConnectionChanged(handles.get(frameId)!, frameId, connected);
 }
 
-/** The view's native module table, as the page realm holds it. */
-const MODULE_TABLE = '4:Echo4:ping0:';
-
 /** The view's before-entry record of MTS ES modules, as the page realm holds it. */
 const BEFORE_ENTRY = '9:lynx:Echo';
 
@@ -93,7 +90,6 @@ const ENTRY_PARAMETERS = '__Card__, lynx';
 
 rstest.mockRequire('web-core-wasm:runtime', () => ({
   SystemInfo: { platform: 'web', pixelRatio: 2 },
-  __WebCoreWasmNativeModuleTable: () => MODULE_TABLE,
   __WebCoreWasmNativeModuleEsmsBeforeEntry: () => BEFORE_ENTRY,
   __WebCoreWasmEntryParameters: () => ENTRY_PARAMETERS,
 }));
@@ -233,7 +229,7 @@ describe('frameSourceChanged', () => {
     await drain();
     expect(FakeShadowRealm.created).toBe(1);
     // The card boots at the resolved URL, with `src` as written for the
-    // `url` of its `load`, and the view's module table for its BTS.
+    // `url` of its `load`.
     expect(calls.slice(3)).toEqual([
       ['importValue', 'web-core-wasm:main-thread', 'boot'],
       ['importValue', 'web-core-wasm:main-thread', 'dispose'],
@@ -247,7 +243,6 @@ describe('frameSourceChanged', () => {
         '{}',
         '{}',
         SYSTEM_INFO,
-        MODULE_TABLE,
         BEFORE_ENTRY,
         ENTRY_PARAMETERS,
       ],
@@ -287,7 +282,6 @@ describe('frameSourceChanged', () => {
       '{}',
       '{}',
       SYSTEM_INFO,
-      MODULE_TABLE,
       BEFORE_ENTRY,
       ENTRY_PARAMETERS,
     ]);
@@ -314,7 +308,6 @@ describe('frameSourceChanged', () => {
         '{}',
         '{}',
         SYSTEM_INFO,
-        MODULE_TABLE,
         BEFORE_ENTRY,
         ENTRY_PARAMETERS,
       ],
@@ -360,7 +353,6 @@ describe('frameSourceChanged', () => {
         '{}',
         '{}',
         SYSTEM_INFO,
-        MODULE_TABLE,
         BEFORE_ENTRY,
         ENTRY_PARAMETERS,
       ],
@@ -405,7 +397,6 @@ describe('frameSourceChanged', () => {
       '{}',
       '{}',
       SYSTEM_INFO,
-      MODULE_TABLE,
       BEFORE_ENTRY,
       ENTRY_PARAMETERS,
     ]);
@@ -483,7 +474,6 @@ describe('connection', () => {
       '{}',
       '{}',
       SYSTEM_INFO,
-      MODULE_TABLE,
       BEFORE_ENTRY,
       ENTRY_PARAMETERS,
     ]);
@@ -592,7 +582,6 @@ describe('the last exposure list', () => {
         '{}',
         '{}',
         SYSTEM_INFO,
-        MODULE_TABLE,
         BEFORE_ENTRY,
         ENTRY_PARAMETERS,
       ],
@@ -630,7 +619,6 @@ describe('the last exposure list', () => {
         '{}',
         '{}',
         SYSTEM_INFO,
-        MODULE_TABLE,
         BEFORE_ENTRY,
         ENTRY_PARAMETERS,
       ],
@@ -712,7 +700,6 @@ describe('data and global-props', () => {
         '{"label":"first"}',
         '{"theme":"dark"}',
         SYSTEM_INFO,
-        MODULE_TABLE,
         BEFORE_ENTRY,
         ENTRY_PARAMETERS,
       ],
@@ -738,7 +725,6 @@ describe('data and global-props', () => {
             json,
             '{}',
             SYSTEM_INFO,
-            MODULE_TABLE,
             BEFORE_ENTRY,
             ENTRY_PARAMETERS,
           ]
@@ -750,7 +736,6 @@ describe('data and global-props', () => {
             '{}',
             json,
             SYSTEM_INFO,
-            MODULE_TABLE,
             BEFORE_ENTRY,
             ENTRY_PARAMETERS,
           ];

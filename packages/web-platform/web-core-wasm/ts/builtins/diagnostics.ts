@@ -2,13 +2,9 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The `web-core-wasm:diagnostics` ESM: one realm's `console` and `reportError`,
-// the same in every realm kind.
+// The `web-core-wasm:diagnostics` ESM: the realm's `console` and `reportError`.
 //
-// The host reports each message for the realm that made the call. Nothing is
-// relayed through another realm: the BTS's `console` and `lynx.reportError`
-// reach the page without a message to the main thread. Where the bindings
-// appear is each realm's own business.
+// The host reports each message for the realm that made the call.
 //
 // This is the MVP console surface: no formatting directives, no grouping, no
 // inspection and no native `alog`.

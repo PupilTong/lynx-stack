@@ -54,16 +54,6 @@ fn decodes_card_with_css() {
   let root = &template.lepus_code["root"];
   assert!(root.contains("use strict"), "lepus root should be JS text");
 
-  assert!(!template.manifest.is_empty());
-  assert!(
-    template
-      .manifest
-      .keys()
-      .any(|k| std::path::Path::new(k).extension() == Some("js".as_ref())),
-    "manifest keys should be JS paths, got {:?}",
-    template.manifest.keys().collect::<Vec<_>>()
-  );
-
   assert!(template.custom_sections.as_ref().unwrap().is_object());
   assert_eq!(
     style_rules(template.style_sheet.as_ref().unwrap()),
@@ -117,7 +107,6 @@ fn an_absent_section_leaves_its_part_empty() {
   let template = decode(&BundleSections::default()).unwrap();
   assert!(template.config.is_empty());
   assert!(template.lepus_code.is_empty());
-  assert!(template.manifest.is_empty());
   assert!(template.custom_sections.is_none());
   assert!(template.style_sheet.is_none());
   assert!(template.named_style_sheets.is_empty());
@@ -126,8 +115,8 @@ fn an_absent_section_leaves_its_part_empty() {
 #[test]
 fn rejects_a_truncated_string_map() {
   let mut sections = fixtures::sections("basic-class-selector");
-  let manifest = sections.manifest.as_mut().unwrap();
-  manifest.truncate(manifest.len() - 100);
+  let lepus_code = sections.lepus_code.as_mut().unwrap();
+  lepus_code.truncate(lepus_code.len() - 100);
   let err = decode(&sections).unwrap_err();
   assert!(matches!(err, DecodeError::UnexpectedEof { .. }), "{err}");
 }

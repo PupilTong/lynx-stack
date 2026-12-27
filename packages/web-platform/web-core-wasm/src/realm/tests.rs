@@ -60,7 +60,7 @@ fn sources(engine: &mut Engine) -> CardSources {
 #[test]
 fn a_bundle_answers_its_entry_and_writes_its_boot() {
   let mut engine = engine();
-  let mut sources = sources(&mut engine);
+  let sources = sources(&mut engine);
   let entry = "https://cards.example/basic-bindtap.web.bundle/root.js";
   let body = sources
     .main_thread_body(entry)
@@ -75,19 +75,8 @@ fn a_bundle_answers_its_entry_and_writes_its_boot() {
     .unwrap();
   assert!(boot.starts_with("const { lynx, "), "{boot}");
   assert!(boot.contains(&format!("__WebCoreWasmRunEntry(\"{entry}\");")));
-  assert!(boot.contains(
-    "__WebCoreWasmConnectBackground(background, data, \
-         \"https://cards.example/basic-bindtap.web.bundle#background-thread\", "
-  ));
+  assert!(boot.contains("__WebCoreWasmConnectBackground(background, data, undefined, "));
   assert!(boot.contains("pixelWidth: 600"));
-  let background = sources.take_background();
-  assert!(background.iter().any(
-    |(url, _)| url.as_str() == "https://cards.example/basic-bindtap.web.bundle#background-thread"
-  ));
-  assert!(background.iter().any(
-    |(url, _)| url.as_str() == "https://cards.example/basic-bindtap.web.bundle/app-service.js"
-  ));
-  assert_eq!(sources.take_background(), Vec::new());
 }
 
 #[test]
@@ -95,13 +84,9 @@ fn an_installed_container_answers_its_bodies_and_named_sheets() {
   let mut engine = engine();
   let mut sources = sources(&mut engine);
   let url = Url::parse("https://cdn.example/lazy.bundle?v=1").unwrap();
-  let background = sources
+  sources
     .install_container(&url, &fixtures::sections("css-custom-sections"))
     .expect("the container installs");
-  let mut urls = background.iter().map(|(at, _)| at.as_str());
-  let first = urls.next().expect("a background body");
-  assert!(first.starts_with("https://cdn.example/lazy.bundle"));
-  assert!(urls.all(|at| at.starts_with("https://cdn.example/lazy.bundle")));
   assert!(
     sources
       .main_thread_body("https://cdn.example/lazy.bundle/root.js?v=1")
@@ -113,10 +98,6 @@ fn an_installed_container_answers_its_bodies_and_named_sheets() {
       .is_some(),
     "the card's own bodies stay"
   );
-  assert!(sources.take_background().iter().all(|(at, _)| {
-    at.as_str()
-      .starts_with("https://cards.example/basic-bindtap.web.bundle")
-  }));
 }
 
 #[test]
@@ -131,7 +112,7 @@ fn a_container_with_a_broken_section_installs_nothing() {
   };
   for broken in [
     BundleSections {
-      manifest: truncated(&sections.manifest),
+      lepus_code: truncated(&sections.lepus_code),
       ..sections.clone()
     },
     BundleSections {

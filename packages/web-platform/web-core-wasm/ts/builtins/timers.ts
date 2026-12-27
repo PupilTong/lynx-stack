@@ -5,11 +5,8 @@
 import { clearTimer, setTimer } from 'web-core-wasm-internal:host';
 
 // The realm's half of `setTimeout`, `setInterval`, `clearTimeout`, and
-// `clearInterval`, preloaded as the `web-core-wasm:timers` ESM. Both realms
-// this engine builds register it: a view's main-thread realm imports it through
-// its boot module, and a worker realm through its own script, which is where
-// `web-core-wasm:bts` imports it for the BTS. A worker script that imports
-// neither it nor a module that does has no timer globals.
+// `clearInterval`, preloaded as the `web-core-wasm:timers` ESM, which the
+// main-thread runtime imports.
 //
 // These four are bare globals rather than named exports, because that is how
 // a card reaches them: a compiled main-thread chunk calls `setTimeout` as a

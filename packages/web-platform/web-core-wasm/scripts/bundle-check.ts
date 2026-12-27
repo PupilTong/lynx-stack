@@ -37,12 +37,24 @@ function encode(color: string): Uint8Array<ArrayBuffer> {
 const red = encode('red');
 const blue = encode('blue');
 
+const two = (extra: string): string =>
+  xml('red').replace(
+    '</lynx>',
+    `<script thread="background">globalThis.ran = 1</script>${extra}</lynx>`,
+  );
+
 const files: Record<string, string | Uint8Array> = {
   '/red.web.bundle': red,
   '/blue.web.bundle': blue,
   '/cut.web.bundle': red.subarray(0, red.length - 20),
   '/label.web.bundle': Uint8Array.from([...red, 8, 0, 0, 0, 0, 0, 0, 0]),
   '/card.xml': xml('red'),
+  '/two.xml': two(''),
+  '/named-script.xml': two(
+    '<script thread="background" src="https://cards.example/a.js"></script>',
+  ),
+  '/named-style.xml': two('<style src="https://cards.example/a.css"></style>'),
+  '/several.xml': two('<script thread="background">1</script>'),
   '/other.bin': 'neither a bundle nor a card',
   '/card.json': '{"styleInfo":{}}',
 };
@@ -53,14 +65,19 @@ const html = `<!doctype html><meta charset="utf-8"><body><script type="module">
 window.errors = []
 document.addEventListener('error', (event) => { if (event.detail) errors.push([event.target.id, event.detail.error.message, event.detail.release, event.detail.fileName]) }, true)
 window.loads = []
+window.revoked = []
+const { revokeObjectURL } = URL
+URL.revokeObjectURL = (url) => { revoked.push(url); revokeObjectURL.call(URL, url) }
+window.readable = (url) => fetch(url).then((response) => response.text(), () => undefined)
 document.addEventListener('load', (event) => { if (event.target.localName === 'lynx-view') loads.push(event.target.id) }, true)
 await import('/dist/client/index.js')
 const { loadBundle } = await import('/dist/runtime/resource-loader.js')
 const describe = (sections) => Object.fromEntries(Object.entries(sections).map(([name, value]) => [name, typeof value === 'string' ? JSON.parse(value) : value.constructor.name + ' ' + [...value].join()]).sort(([a], [b]) => a < b ? -1 : 1))
+window.manifests = new Map()
 window.load = (path, listener) => {
   const target = new EventTarget()
   if (listener) target.addEventListener('fetch', listener)
-  return loadBundle(target, location.origin + path).then(describe, (error) => error.name + ': ' + error.message)
+  return loadBundle(target, location.origin + path).then(({ sections, manifest }) => { manifests.set(path, manifest); return describe(sections) }, (error) => error.name + ': ' + error.message)
 }
 window.bytes = async (path) => (await fetch(path)).arrayBuffer()
 window.openCard = (id, url) => {
@@ -171,6 +188,41 @@ async function run(): Promise<void> {
     'Lynx XML is compiled to the sections of a bundle',
   );
 
+  // The background scripts are a blob URL each, made in the decode worker.
+  await evaluate(`load('/two.xml')`);
+  const paths = `Object.keys(manifests.get('/two.xml'))`;
+  const script = `manifests.get('/two.xml')['/app-service.js']`;
+  same(
+    await evaluate(paths),
+    ['/app-service.js'],
+    'a load gives the background scripts by path',
+  );
+  check(
+    (await evaluate<string>(`readable(${script})`)).includes(
+      'globalThis.ran = 1',
+    ),
+    'whose URL gives the script',
+  );
+  same(
+    await evaluate(`(URL.revokeObjectURL(${script}), readable(${script}))`),
+    undefined,
+    'and which the page can revoke',
+  );
+  for (
+    const path of ['/named-script.xml', '/named-style.xml', '/several.xml']
+  ) {
+    const before = await evaluate<number>(`revoked.length`);
+    same(
+      await evaluate(`load('${path}')`),
+      'Error: this card names a script or style sheet by URL, or has several scripts of one thread, which web-core-wasm does not support yet',
+      `${path} is refused`,
+    );
+    check(
+      (await evaluate<number>(`revoked.length`)) > before,
+      `and the script URLs of ${path} are revoked`,
+    );
+  }
+
   same(
     await evaluate(
       `Promise.all([
@@ -207,6 +259,19 @@ async function run(): Promise<void> {
     ),
     [true, false],
     'nothing of the broken bundle is drawn',
+  );
+  await evaluate(`openCard('gone', '/two.xml')`);
+  await waitFor(`loads.includes('gone')`, 'a view with a background script');
+  const kept = await evaluate<number>(`revoked.length`);
+  await evaluate(`document.getElementById('gone').remove()`);
+  await waitFor(
+    `revoked.length === ${String(kept + 1)}`,
+    'the script URL of a removed view to be revoked',
+  );
+  same(
+    await evaluate(`readable(revoked.at(-1))`),
+    undefined,
+    'a removed view leaves no script URL',
   );
   same(
     await evaluate(

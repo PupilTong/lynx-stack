@@ -570,28 +570,13 @@ interface WebCoreWasmNative {
   /** Disarms a timer, whether or not one is armed under that id. */
   clearTimer(id: number): void;
   /**
-   * The init data the view was given, as the string the host passed in —
-   * unread and unparsed — or `undefined` when it was given none. Answers
-   * once: the string is handed over, not kept.
+   * The init data the view was given, a copy of this realm's own, or
+   * `undefined` when it was given none. Answers once: the value is handed
+   * over, not kept.
    */
-  initData(): string | undefined;
+  initData(): unknown;
   /** The view's global props, handed over like `initData`. */
-  globalProps(): string | undefined;
-  /**
-   * The native modules of the view, as one
-   * record payload: a flat sequence of `<utf16Length>:<text>` fields, three
-   * per module — its `NativeModules` key, then its method names joined with
-   * commas, empty for a module that declared none, then what its BTS ES
-   * module `lynx:<name>` is: empty for none, `esm`
-   * for one the BTS loads when it is imported, `esm-before-entry` for one the
-   * BTS imports before its entry. The field says nothing of the module's MTS
-   * ES module, which this realm's boot imports by itself. Empty for a view
-   * built with no modules at all. This realm has no `NativeModules` and posts the record
-   * unread to its BTS Worker in `initialize`. Answers once, like `initData`,
-   * and `undefined` after that and in a `ShadowRealm` child, which is handed
-   * the page realm's table instead.
-   */
-  nativeModuleTable(): string | undefined;
+  globalProps(): unknown;
   /**
    * The specifiers, `lynx:<name>`, of the native modules whose MTS ES module
    * (`NativeModule::esm_mts`) the view flagged `import_before_entry`, in the
@@ -600,47 +585,10 @@ interface WebCoreWasmNative {
    * boot module carries the same list as literals; a `<frame>` card's boot
    * (`web-core-wasm:frame-boot`) reads it, handed down by `web-core-wasm:frame`, and
    * imports each one before the card's `root`. Answers once, like
-   * `nativeModuleTable`, and `undefined` after that and in a `ShadowRealm`
+   * `initData`, and `undefined` after that and in a `ShadowRealm`
    * child, which is handed the page realm's list instead.
    */
   nativeModuleEsmsBeforeEntry(): string | undefined;
-}
-
-/**
- * The native functions a worker realm gets instead of the document, under
- * `web-core-wasm-internal:worker`. Its `web-core-wasm-internal:host` carries only the
- * members every realm is opened with — `requestScriptFrame`, the timer pair,
- * the `Future` members, `fetchResource`, `resolveUrl`, `resolveModuleUrl`,
- * `loadModuleSync`, `requestModule`, `reportScriptError` and
- * `logScriptMessage` — and none of the document members, because a worker has
- * no tree to mutate.
- */
-interface WebCoreWasmWorkerNative {
-  /**
-   * Hands one message back to the realm that created us. Any value the host
-   * boundary carries: a primitive, or a structured clone of anything else.
-   * A value the engine's serializer refuses throws at this call.
-   */
-  postWorkerMessage(data: unknown): void;
-  /**
-   * Ends this worker once the running task returns. Queued messages and armed
-   * timers go with it.
-   */
-  closeWorker(): void;
-  /**
-   * The worker's `self.name`, as its constructor named it: empty when it
-   * named none. `web-core-wasm:worker` reads it in its last statement. Answers once:
-   * the string is handed over, not kept. The host takes the read as the
-   * whole of `web-core-wasm:worker` having run in this realm, and delivers a posted
-   * message only to a realm in which it has.
-   */
-  workerName(): string;
-  /**
-   * The runtime's shared object: one null-prototype object, the same
-   * reference in every worker realm of the group, so what one realm stores
-   * on it another reads as itself. It lives while any of those realms does.
-   */
-  sharedObject: Record<PropertyKey, unknown>;
 }
 
 declare module 'web-core-wasm-internal:host' {
@@ -675,39 +623,6 @@ declare module 'web-core-wasm-internal:host' {
    * the console method's name.
    */
   export function logScriptMessage(level: string, message: string): void;
-  /**
-   * Starts one worker over the script `url` names and answers the key its
-   * other members name it by.
-   *
-   * The host joins `url` to `baseUrl` — the realm's `__Card__`: the view's
-   * card URL (a container page's container URL), or else the page entry's
-   * response URL; in a frame's realm, the frame's card — by URL rules, and
-   * does not keep the base. A `url` that does not resolve starts nothing and
-   * answers `null`.
-   *
-   * `background` is `true` for a card's BTS alone (`web-core-wasm-internal`'s
-   * `__WebCoreWasmBackgroundWorker`): the host then hands the worker the view's
-   * native modules' BTS ES modules, which it answers a `lynx:<name>` import
-   * from. A worker started with `false` is a plain `Worker`, which has none,
-   * so each such import fails with a `TypeError` naming it.
-   *
-   * A `ShadowRealm` child of this realm has these three members too, over a
-   * side of its own: what its workers say is delivered to the child, a
-   * child is not freed while one of its workers runs (unless it closed
-   * itself with `closeRealm`), and freeing it ends the workers it has left.
-   */
-  export function createWorker(
-    url: string,
-    name: string,
-    baseUrl: string,
-    background: boolean,
-  ): number | null;
-  /**
-   * Posts one message to that worker. Any value the host boundary carries; a
-   * value the engine's serializer refuses throws at this call.
-   */
-  export function sendWorkerMessage(key: number, data: unknown): void;
-  export function terminateWorker(key: number): void;
   export const createDocument: WebCoreWasmNative['createDocument'];
   export const createPage: WebCoreWasmNative['createPage'];
   export const createElement: WebCoreWasmNative['createElement'];
@@ -773,10 +688,7 @@ declare module 'web-core-wasm-internal:host' {
    * One of the realm's load milestones. In a main-thread realm:
    * `vmExecuteStart` (the load begins, of the bundle at `url`),
    * `vmExecuteEnd` and `mtsRenderStart`; the load ends at the realm's next
-   * flush. In a worker realm: `loadCoreEnd`, `loadBackgroundStart` and
-   * `loadBackgroundEnd`, the last answering whether the mark completed
-   * entries this worker's observers are owed. Any other key does nothing
-   * and answers `false`.
+   * flush. Any other key does nothing and answers `false`.
    */
   export function markLoadTiming(
     key: string,
@@ -788,31 +700,8 @@ declare module 'web-core-wasm-internal:host' {
    * `__lynx_timing_flag` (`""` for none). The realm's next flush binds it.
    */
   export function openNativePipeline(origin: string, flag: string): void;
-  /**
-   * Main-thread realms: the worker under `key` is this realm's BTS, whose
-   * observers hear the pipelines this realm opens.
-   */
-  export function connectBackground(key: number): void;
-  /**
-   * Worker realms: the realm has a `lynx.performance` observer (`on` `1`),
-   * or no longer has one (`0`), one of its observers asked for `paint`
-   * entries (`paint` `1`) or none did (`0`), and one asked for `resource`
-   * entries (`resource` `1`) or none did (`0`). Nothing is sent to a worker
-   * without an observer, and no `paint` or `resource` entry to one without
-   * an observer of it. Asking for `resource` times every `fetchBundle` of
-   * the view.
-   */
-  export function observePerformance(
-    on: 0 | 1,
-    paint: 0 | 1,
-    resource: 0 | 1,
-  ): void;
-  /**
-   * Worker realms: every performance entry this worker is owed, as one
-   * record (`web-core-wasm:record`): per entry its pair count, then a key field and
-   * a value field per pair, the value `n<number>`, `b1`/`b0` or `s<text>`.
-   */
-  export function takePerformanceEntries(): string;
+  /** The card's background thread, as functions of the page (`ts/shared/background-calls.ts`). */
+  export function background(): import('../shared/background-calls.ts').BackgroundCalls;
   /**
    * The `NodeId` of the nested page (`page[part=page]`) the `frame` element
    * `frame` holds in its shadow root now, which belongs to the card rendered
@@ -849,7 +738,6 @@ declare module 'web-core-wasm-internal:host' {
   export const clearTimer: WebCoreWasmNative['clearTimer'];
   export const initData: WebCoreWasmNative['initData'];
   export const globalProps: WebCoreWasmNative['globalProps'];
-  export const nativeModuleTable: WebCoreWasmNative['nativeModuleTable'];
   export const nativeModuleEsmsBeforeEntry:
     WebCoreWasmNative['nativeModuleEsmsBeforeEntry'];
   /**
@@ -901,9 +789,8 @@ declare module 'web-core-wasm-internal:host' {
    *
    * Caching and the `module` object are none of its business: a relative
    * `url` is resolved by the host against the view's base URL by URL rules,
-   * an absolute one is taken as it is, and it answers the compiled source;
-   * `web-core-wasm:module` is Node's algorithm written over it. The source text never
-   * becomes a value in this realm.
+   * an absolute one is taken as it is, and it answers the compiled source. The
+   * source text never becomes a value in this realm.
    *
    * `parameters` is the parameter list the wrapper of a CommonJS file is
    * compiled with, verbatim; a JSON file is parsed instead, an ES module is
@@ -1033,153 +920,4 @@ interface LoadedModuleSource {
    * value. For `"module"`, the namespace object of the evaluated module.
    */
   readonly value: unknown;
-}
-
-/** One CommonJS, JSON or ES module, as `require.cache` holds it. */
-interface RequiredModule {
-  /** The URL that was required, which is this entry's key in the cache. */
-  readonly id: string;
-  /** The same URL: what the module is named by, not where it answered from. */
-  readonly filename: string;
-  /**
-   * What the body left here, or assigned over. JSON is the parsed value, and
-   * an ES module is its namespace object — or, when it exports that name,
-   * whatever `module.exports` is bound to.
-   */
-  exports: unknown;
-  /**
-   * True once the body has returned — from the start for JSON and for an ES
-   * module, which was evaluated by the load that answered it. A body that
-   * threw leaves no entry behind at all, so no cached module is ever `false`
-   * once its `require` has returned.
-   */
-  readonly loaded: boolean;
-}
-
-/**
- * Node's `require`, over the engine's own resource protocol. Loading is
- * synchronous: the call returns with the module evaluated, and no JavaScript
- * runs until the host answers — not this realm's promise jobs, and not a
- * realm sharing its thread.
- */
-interface Require {
-  /**
-   * The exports of the module `specifier` names, evaluated here if this realm
-   * has not evaluated it already. A specifier this engine cannot resolve —
-   * a bare name, or anything the normalizer refuses — is a `TypeError`
-   * carrying its message, where Node reports `MODULE_NOT_FOUND`.
-   */
-  (specifier: string): unknown;
-  /**
-   * The URL `specifier` names — the cache key. Loads nothing, and refuses
-   * what a `require` of the same specifier would, with the same `TypeError`.
-   */
-  resolve(specifier: string): string;
-  /**
-   * The realm's CommonJS cache, shared by every `require` in it. Deleting a
-   * key makes the next `require` load and evaluate that URL again.
-   */
-  readonly cache: Record<string, RequiredModule | undefined>;
-}
-
-declare module 'web-core-wasm-internal:worker' {
-  export const postWorkerMessage: WebCoreWasmWorkerNative['postWorkerMessage'];
-  export const closeWorker: WebCoreWasmWorkerNative['closeWorker'];
-  export const workerName: WebCoreWasmWorkerNative['workerName'];
-  export const sharedObject: WebCoreWasmWorkerNative['sharedObject'];
-}
-
-/**
- * The page's native modules as a realm reaches them. Every realm kind
- * declares this module with the same one member, the MTS realm included.
- * Which modules a realm's `NativeModules` names is not here: the MTS realm
- * reads the view's table from `web-core-wasm-internal:host` and posts it to its BTS
- * Worker in `initialize`. `web-core-wasm:native-modules` is the transport written
- * over `invokeNativeModule`.
- */
-declare module 'web-core-wasm-internal:native-modules' {
-  /**
-   * Hands one `NativeModules.<module>.<method>(...)` call to the page's
-   * module of that name, and returns at once: a module answers through the
-   * callbacks among its arguments, never through a result.
-   *
-   * `call` is this realm's own number for the call, which a callback's answer
-   * carries back. `args` is the argument list as JSON array text, with each
-   * function argument written as `null`; `callbacks` names those arguments by
-   * index, joined with commas and empty when there are none. The host mints
-   * one single-shot callback per index, and each is answered — or released
-   * unanswered — through `web-core-wasm:native-modules`'s
-   * `__WebCoreWasmNativeModuleCallback`, in the realm that made the call.
-   *
-   * A module the view does not carry is not an error here, and neither is a
-   * method its module did not declare: the call is dropped and its callbacks
-   * released.
-   */
-  export function invokeNativeModule(
-    call: number,
-    module: string,
-    method: string,
-    args: string,
-    callbacks: string,
-  ): void;
-}
-
-/**
- * The network connections of a worker realm, which `web-core-wasm:websocket` and
- * `web-core-wasm:event-source` are written over. Every worker realm declares it,
- * the BTS's included; the MTS realm and `ShadowRealm` children do not.
- *
- * A failure the standard names a `DOMException` is answered as that name
- * (`"SyntaxError"`, `"InvalidAccessError"`), never thrown; an argument of
- * the wrong type, or an id naming no connection where one is required,
- * throws. Each connection's events come back
- * through `__WebCoreWasmSocketEvent` or `__WebCoreWasmEventSourceEvent`, in a job of
- * the worker.
- */
-declare module 'web-core-wasm-internal:network' {
-  /**
-   * Opens a WebSocket connection to `url`, parsed against the view's base
-   * URL, offering `protocols` in order. Answers the connection's id, or
-   * `"SyntaxError"` for a URL that does not parse, a scheme other than
-   * `ws`, `wss`, `http` or `https`, a fragment, or a protocol that is not a
-   * token or is given twice.
-   */
-  export function openSocket(
-    url: string,
-    ...protocols: string[]
-  ): number | string;
-  /**
-   * Opens an event stream from `url`, parsed against the view's base URL.
-   * Answers the connection's id, or `"SyntaxError"` for a URL that does not
-   * parse.
-   */
-  export function openEventStream(
-    url: string,
-    withCredentials: boolean,
-  ): number | string;
-  /** The serialized absolute URL a connection was opened with (`ws:`/`wss:` for a socket). */
-  export function connectionUrl(id: number): string;
-  /**
-   * Sends `data` (text, or the bytes of a fixed-length `ArrayBuffer`) on
-   * socket `id` and answers its length in bytes, UTF-8 for text. A socket
-   * that is closing or closed sends nothing and still answers the length.
-   */
-  export function sendSocket(id: number, data: string | ArrayBuffer): number;
-  /**
-   * Checks `code` (an unsigned short, or `undefined`) and `reason`, then
-   * starts the closing handshake of socket `id` unless it is closing or
-   * closed. Answers `undefined`, `"InvalidAccessError"` for a code other
-   * than 1000 or 3000 to 4999, or `"SyntaxError"` for a reason longer than
-   * 123 UTF-8 bytes.
-   */
-  export function closeSocket(
-    id: number,
-    code: number | undefined,
-    reason: string,
-  ): string | undefined;
-  /**
-   * Ends connection `id` for this realm: the host drops it, and no event
-   * of it is delivered afterwards. An id already released is ignored.
-   */
-  export function releaseConnection(id: number): undefined;
 }
