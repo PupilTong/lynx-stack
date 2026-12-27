@@ -272,7 +272,7 @@ index b9d8bb70dcf3..95ebbffb6dc1 100644
      AlignmentBaseline, Appearance, BackfaceVisibility, BaselineShift, BaselineSource, BoxAlign,
      BoxCollapse, BoxDirection, BoxOrient, BoxPack, BreakBetween, BreakWithin, Clear, Contain,
 diff --git a/values/specified/box.rs b/values/specified/box.rs
-index 4bc72e88eb4e..2a15e5a89179 100644
+index 1701ae0d3027..d90a97453ffc 100644
 --- a/values/specified/box.rs
 +++ b/values/specified/box.rs
 @@ -1150,6 +1150,19 @@ impl ScrollSnapType {
@@ -354,7 +354,7 @@ index 4bc72e88eb4e..2a15e5a89179 100644
      /// Convert the value to a scrollable value if it's not already scrollable.
      /// This maps `visible` to `auto` and `clip` to `hidden`.
      #[inline]
-@@ -2868,3 +2919,31 @@ impl Parse for PositionProperty {
+@@ -2869,3 +2920,31 @@ impl Parse for PositionProperty {
          })
      }
  }

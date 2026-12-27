@@ -286,7 +286,7 @@ index 1e8e7ee498d5..e2e360d7a9a8 100644
      Svb,
      Svh,
 diff --git a/values/specified/box.rs b/values/specified/box.rs
-index 3be428f2e4a5..e1a589cc70a5 100644
+index fea4695f0db6..ad0658ceed51 100644
 --- a/values/specified/box.rs
 +++ b/values/specified/box.rs
 @@ -166,10 +166,17 @@ pub enum DisplayInside {

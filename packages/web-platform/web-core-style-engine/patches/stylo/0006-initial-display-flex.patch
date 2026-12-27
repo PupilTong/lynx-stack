@@ -49,7 +49,7 @@ index f83ee764b4a1..e39c8ba70f3e 100644
      }
  
 diff --git a/values/specified/box.rs b/values/specified/box.rs
-index e1a589cc70a5..4bc72e88eb4e 100644
+index ad0658ceed51..1701ae0d3027 100644
 --- a/values/specified/box.rs
 +++ b/values/specified/box.rs
 @@ -443,7 +443,22 @@ impl Display {

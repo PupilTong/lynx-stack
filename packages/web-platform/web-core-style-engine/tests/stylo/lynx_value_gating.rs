@@ -9,8 +9,9 @@
 
 use stylo::context::QuirksMode;
 use stylo::properties::declaration_block::parse_one_declaration_into;
-use stylo::properties::{PropertyId, SourcePropertyDeclaration};
+use stylo::properties::{PropertyDeclaration, PropertyId, SourcePropertyDeclaration};
 use stylo::stylesheets::{CssRuleType, Origin, UrlExtraData};
+use stylo::values::computed::DirectionProperty;
 use stylo_traits::ParsingMode;
 
 fn url_data() -> UrlExtraData {
@@ -155,12 +156,27 @@ fn css_wide_keywords_keep_their_standard_meaning() {
 }
 
 #[test]
-fn direction_follows_the_w3c_grammar() {
-  for value in ["ltr", "rtl"] {
+fn direction_accepts_the_w3c_keywords_and_lynx_rtl() {
+  for value in ["ltr", "rtl", "lynx-rtl", "LYNX-RTL"] {
     assert_accepts("direction", value);
   }
   assert_rejects("direction", "normal");
-  assert_rejects("direction", "lynx-rtl");
+  assert_rejects("direction", "lynx-ltr");
+}
+
+#[test]
+fn direction_lynx_rtl_computes_to_rtl() {
+  let parsed = |value| {
+    let mut declarations = parse_value("direction", value).expect("a value of the grammar");
+    let mut drain = declarations.drain();
+    drain.declarations.next().expect("one longhand")
+  };
+  let lynx = parsed("lynx-rtl");
+  assert!(matches!(
+    lynx,
+    PropertyDeclaration::Direction(DirectionProperty::Rtl)
+  ));
+  assert_eq!(lynx, parsed("rtl"));
 }
 
 #[test]

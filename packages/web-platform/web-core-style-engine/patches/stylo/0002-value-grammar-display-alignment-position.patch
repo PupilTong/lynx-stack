@@ -1,4 +1,5 @@
-Restrict the keywords of display, alignment, overflow, visibility and position.
+Set the keywords of display, alignment, overflow, visibility, position and
+direction.
 
 - `display` from author CSS: `none contents linear relative flex grid
   grid-lanes`. `block`, `flow` and `inline` parse only where chrome rules are
@@ -8,6 +9,8 @@ Restrict the keywords of display, alignment, overflow, visibility and position.
   `self-start`, `self-end`; the baseline values stay. A one-value
   `place-items`/`place-self` fails when the value is not valid on both axes.
 - `overflow`: no `auto`; `visibility`: no `collapse`; `position`: no `static`.
+- `direction`: `lynx-rtl` is another spelling of `rtl`, so it computes and
+  serializes to `rtl`, as web-core rewrites it.
 
 Why the experimental web runtime needs it: the layout host maps every computed
 `display` to one of its layout modes and has no mode for the values removed
@@ -534,7 +537,7 @@ index 1d727ce73f3c..43a3cb5f4bf7 100644
      f(&["legacy", "left", "right", "center"]);
  }
 diff --git a/values/specified/box.rs b/values/specified/box.rs
-index 49e6e77ba4be..3be428f2e4a5 100644
+index 49e6e77ba4be..fea4695f0db6 100644
 --- a/values/specified/box.rs
 +++ b/values/specified/box.rs
 @@ -122,16 +122,19 @@ impl Parse for ScrollbarInset {
@@ -1070,8 +1073,11 @@ index 49e6e77ba4be..3be428f2e4a5 100644
      Collapse,
  }
  
-@@ -2619,3 +2783,18 @@ pub enum DirectionProperty {
+@@ -2617,5 +2781,21 @@ pub enum BoxPack {
+ #[repr(u8)]
+ pub enum DirectionProperty {
      Ltr,
++    #[cfg_attr(feature = "lynx", parse(aliases = "lynx-rtl"))]
      Rtl,
  }
 +

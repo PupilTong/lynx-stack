@@ -10,7 +10,7 @@ use web_core_engine::lynx::page::PageConfig;
 use web_core_style_info::css_property::{
   CSSProperty, CSSPropertyEnum, ParsedDeclaration, ValueToken,
 };
-use web_core_style_info::css_tokenizer::token_types::{DIMENSION_TOKEN, NUMBER_TOKEN};
+use web_core_style_info::css_tokenizer::token_types::{DIMENSION_TOKEN, IDENT_TOKEN, NUMBER_TOKEN};
 use web_core_style_info::raw_style_info::{
   DeclarationBlock, OneSimpleSelector, OneSimpleSelectorType, RawStyleInfo, Rule, RulePrelude,
   RuleType, Selector,
@@ -244,6 +244,27 @@ fn opacity(page: &Page, node: NodeId) -> String {
     .document()
     .computed_style_text(node, "opacity", false)
     .expect("a computed value")
+}
+
+#[test]
+fn lynx_rtl_is_rtl_in_a_style_sheet_and_in_an_inline_style() {
+  let mut sections = fixtures::sections("basic-class-selector");
+  sections.style_info = Some(class_rule(
+    "basic",
+    &[(CSSPropertyEnum::Direction, IDENT_TOKEN, "lynx-rtl")],
+  ));
+  let (mut page, by_sheet) = shown_card(&sections);
+  let inline = page.el(ROOT, "view", "direction: lynx-rtl");
+  let neither = page.el(ROOT, "view", "");
+  page.flush().expect("the change");
+  let directions = [by_sheet, inline, neither].map(|node| {
+    page
+      .engine
+      .document()
+      .computed_style_text(node, "direction", false)
+      .expect("a computed value")
+  });
+  assert_eq!(directions, ["rtl", "rtl", "ltr"]);
 }
 
 #[test]
