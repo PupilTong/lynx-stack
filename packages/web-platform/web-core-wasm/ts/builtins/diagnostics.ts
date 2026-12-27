@@ -51,8 +51,8 @@ export const console = Object.fromEntries(
 );
 
 /**
- * `lynx.reportError(error, {level})`: reports `error` to the page as a
- * diagnostic at the level lynx-core accepts it at, spelled as the console
+ * `lynx.reportError(error, {level})`: reports `error`, the value itself, to
+ * the page as a diagnostic at the level lynx-core accepts it at, spelled as the console
  * method would spell it — `'warning'` is `"warn"`, `'fatal'` is `"fatal"`,
  * and `'error'`, a level lynx-core does not know and no level at all are
  * `"error"`.
@@ -67,6 +67,6 @@ export function reportError(
   const level = options?.level;
   reportScriptError(
     level === 'warning' ? 'warn' : level === 'fatal' ? 'fatal' : 'error',
-    printable(error),
+    error,
   );
 }

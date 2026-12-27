@@ -13,8 +13,8 @@
 import { beforeEach, describe, expect, it, rstest } from '@rstest/core';
 
 rstest.mockRequire('web-core-wasm-internal:host', () => ({
-  reportScriptError: (level: string, message: string): undefined => {
-    host.reported.push([level, message]);
+  reportScriptError: (level: string, error: unknown): undefined => {
+    host.reported.push([level, error]);
     return undefined;
   },
   logScriptMessage: (level: string, message: string): undefined => {
@@ -29,9 +29,9 @@ import {
   reportError,
 } from '../../ts/builtins/diagnostics.ts';
 
-/** Every `(level, message)` pair each member was handed, in order. */
+/** Every pair of arguments each member was handed, in order. */
 const host = {
-  reported: [] as [string, string][],
+  reported: [] as [string, unknown][],
   logged: [] as [string, string][],
 };
 
@@ -130,9 +130,13 @@ describe('reportError', () => {
     expect(host.logged).toEqual([]);
   });
 
-  it('reports an Error with its stack', () => {
+  it('hands over the reported value itself', () => {
     const error = new Error('render failed');
+    const other = { code: 7 };
     reportError(error);
-    expect(host.reported).toEqual([['error', error.stack]]);
+    reportError(other);
+    expect(host.reported).toHaveLength(2);
+    expect(host.reported[0]?.[1]).toBe(error);
+    expect(host.reported[1]?.[1]).toBe(other);
   });
 });

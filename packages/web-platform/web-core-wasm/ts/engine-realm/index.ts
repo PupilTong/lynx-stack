@@ -490,8 +490,7 @@ function receive(message: MainToEngine): void {
 
 addEventListener('unhandledrejection', (event) => {
   event.preventDefault();
-  const { message, stack } = describe(event.reason);
-  page.post({ type: 'scriptError', message, stack, fileName: 'lepus.js' });
+  page.post({ type: 'scriptError', error: event.reason });
 });
 
 // What a task of this realm threw and no entry caught: an engine error.

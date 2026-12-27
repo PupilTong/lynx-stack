@@ -41,7 +41,6 @@ import {
   createFrameDemand,
   createFutures,
   createTimers,
-  describe,
   type ModuleSources,
   loadModuleSync as loadFrom,
   natives,
@@ -81,8 +80,7 @@ function unsupported(member: string, feature: string): Error {
 
 /** Reports what a card's main-thread script threw, as web-core reports it. */
 export function reportThrown(error: unknown): void {
-  const { message, stack } = describe(error);
-  context.post({ type: 'scriptError', message, stack, fileName: 'lepus.js' });
+  context.post({ type: 'scriptError', error });
 }
 
 /** One flush, whose restyle finds every animation where it is by now. */
@@ -459,17 +457,13 @@ export function replaceStyleSheet(
   context.replaceStyleSheet(bundle, entry);
 }
 
-export function reportScriptError(level: string, message: string): void {
-  if (level === 'warn') {
-    natives.console.warn(message);
-    return;
-  }
-  context.post({
-    type: 'scriptError',
-    message,
-    stack: undefined,
-    fileName: 'lepus.js',
-  });
+export function reportScriptError(level: string, error: unknown): void {
+  if (level === 'warn') natives.console.warn(error);
+  else reportThrown(error);
+}
+
+export function setSourceMapRelease(release: string | undefined): void {
+  context.post({ type: 'sourceMapRelease', release });
 }
 
 export function logScriptMessage(level: string, message: string): void {

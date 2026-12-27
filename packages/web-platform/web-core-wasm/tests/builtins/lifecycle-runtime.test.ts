@@ -76,6 +76,7 @@ const preloadStyleSheet = rstest.fn();
 const adoptStyleSheet = rstest.fn();
 const replaceStyleSheet = rstest.fn();
 const reportedErrors = rstest.fn();
+const setSourceMapRelease = rstest.fn();
 const consoleMessages = rstest.fn();
 /** What the realm told its background thread, in order: the function's name and its arguments, as a Worker would get them. */
 const sent: [name: keyof BackgroundCalls, ...values: unknown[]][] = [];
@@ -103,6 +104,7 @@ const backgroundCalls: BackgroundCalls = {
 rstest.mockRequire('web-core-wasm-internal:host', () => ({
   requestScriptFrame,
   reportScriptError: reportedErrors,
+  setSourceMapRelease,
   logScriptMessage: consoleMessages,
   hasStyleSheet,
   preloadStyleSheet,
@@ -384,7 +386,8 @@ describe('main-thread lifecycle runtime', () => {
     );
     expect(mts.__LoadLepusChunk('throws', {})).toBe(true);
     expect(reportedErrors).toHaveBeenCalledTimes(1);
-    expect(reportedErrors.mock.calls[0]![1]).toContain('chunk failed');
+    expect(reportedErrors.mock.calls[0]![1])
+      .toMatchObject({ message: 'chunk failed' });
 
     // Found, and it does not compile: the host answers a SyntaxError, which
     // is a chunk that exists too.
@@ -560,7 +563,7 @@ describe('runtime events and diagnostics', () => {
       expect(order).toEqual(['first', 'second']);
       expect(reportedErrors).toHaveBeenCalledExactlyOnceWith(
         'error',
-        expect.stringContaining('engine listener failed'),
+        expect.objectContaining({ message: 'engine listener failed' }),
       );
       engine.removeEventListener(event.type, second);
       expect(engine.dispatchEvent({ ...event, defaultPrevented: false })).toBe(
@@ -600,7 +603,7 @@ describe('runtime events and diagnostics', () => {
       ]);
       expect(reportedErrors).toHaveBeenCalledExactlyOnceWith(
         'error',
-        expect.stringContaining('context listener failed'),
+        expect.objectContaining({ message: 'context listener failed' }),
       );
     } finally {
       jsContext.removeEventListener('isolated', first);
@@ -641,7 +644,7 @@ describe('runtime events and diagnostics', () => {
       expect(listener).toHaveBeenCalledTimes(1);
       expect(reportedErrors).toHaveBeenLastCalledWith(
         'error',
-        expect.stringContaining('global props hook failed'),
+        expect.objectContaining({ message: 'global props hook failed' }),
       );
       expect((mts.lynx.__globalProps['nested'] as { value: number }).value)
         .toBe(2);
@@ -724,8 +727,8 @@ describe('runtime events and diagnostics', () => {
       expect(sent).toEqual([['updateData', { raw: 9 }, '']]);
       expect(reportedErrors.mock.calls.slice(errors).map(call => call[1]))
         .toEqual([
-          expect.stringContaining('update processor failed'),
-          expect.stringContaining('update renderer failed'),
+          expect.objectContaining({ message: 'update processor failed' }),
+          expect.objectContaining({ message: 'update renderer failed' }),
         ]);
     } finally {
       engine.removeEventListener('__UpdatePage', update);
@@ -873,15 +876,25 @@ describe('runtime events and diagnostics', () => {
     ]);
   });
 
-  it('reports diagnostics to the host, with severity, values and Error stacks', () => {
+  it('gives the host the release the card names', () => {
+    setSourceMapRelease.mockClear();
+    mts._SetSourceMapRelease({ release: '1' });
+    mts._SetSourceMapRelease({});
+    mts._SetSourceMapRelease();
+    expect(setSourceMapRelease.mock.calls).toEqual([
+      ['1'],
+      [undefined],
+      [undefined],
+    ]);
+  });
+
+  it('reports diagnostics to the host, with severity and the values themselves', () => {
     reportedErrors.mockClear();
     consoleMessages.mockClear();
     const error = new Error('render failed');
     mts._ReportError(error, { level: 'warning' });
-    expect(reportedErrors).toHaveBeenLastCalledWith(
-      'warn',
-      expect.stringContaining('render failed'),
-    );
+    expect(reportedErrors.mock.lastCall?.[0]).toBe('warn');
+    expect(reportedErrors.mock.lastCall?.[1]).toBe(error);
     mts.lynx.reportError('still running', { level: 'fatal' });
     expect(reportedErrors).toHaveBeenLastCalledWith('fatal', 'still running');
     mts.console['log']?.('MTS', { value: 1 }, undefined);

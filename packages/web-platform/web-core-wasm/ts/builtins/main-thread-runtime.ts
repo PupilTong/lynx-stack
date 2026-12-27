@@ -65,6 +65,7 @@ import {
   preloadStyleSheet,
   adoptStyleSheet,
   replaceStyleSheet,
+  setSourceMapRelease,
   generatePipelineId,
   onPipelineStart,
   markPipelineTiming,
@@ -599,8 +600,8 @@ export function _AddEventListener() {
 // `lynx.reportError` below is `_ReportError` too.
 export { _ReportError, console };
 
-export function _SetSourceMapRelease() {
-  return undefined;
+export function _SetSourceMapRelease(errInfo?: { release?: string }): void {
+  setSourceMapRelease(errInfo?.release);
 }
 
 export function __OnLifecycleEvent(data: unknown) {

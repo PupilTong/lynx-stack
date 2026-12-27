@@ -510,16 +510,19 @@ export interface ErrorMessage {
 }
 
 /**
- * A card script reported an error, or threw one nothing caught. The card
- * goes on; the instance reports it with web-core's `error` event, naming
- * the file web-core names (`lepus.js` for the main-thread script,
- * `app-service.js` for the BTS).
+ * The main-thread script reported an error, or threw one nothing caught:
+ * `error` is the value itself. The card goes on; the instance reports it with
+ * web-core's `error` event.
  */
 export interface ScriptErrorMessage {
   type: 'scriptError';
-  message: string;
-  stack: string | undefined;
-  fileName: string;
+  error: unknown;
+}
+
+/** `_SetSourceMapRelease`: the `release` of the main-thread script's later `error` events. */
+export interface SourceMapReleaseMessage {
+  type: 'sourceMapRelease';
+  release: string | undefined;
 }
 
 /** `updateData` or `updateGlobalProps` number `id` is over; `failed` when the background script threw at it. */
@@ -640,6 +643,7 @@ export type EngineToMain =
   | ControlAnimationMessage
   | ErrorMessage
   | ScriptErrorMessage
+  | SourceMapReleaseMessage
   | UpdatedMessage
   | LoadBundleMessage
   | SwitchExposureMessage

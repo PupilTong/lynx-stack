@@ -617,7 +617,9 @@ declare module 'web-core-wasm-internal:host' {
    * `"fatal"` as `level`. The host sends it itself and relays it through no
    * other realm; nothing is thrown and nothing ends.
    */
-  export function reportScriptError(level: string, message: string): void;
+  export function reportScriptError(level: string, error: unknown): void;
+  /** The `release` the page names with every later error of this thread. */
+  export function setSourceMapRelease(release: string | undefined): void;
   /**
    * The same for console output, as `EngineEvent::ConsoleMessage`: `level` is
    * the console method's name.

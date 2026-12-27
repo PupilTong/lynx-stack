@@ -15,8 +15,8 @@
 //
 // - Three views created in one task, and one of them removed; they run on one
 //   instance, which holds their font once.
-// - A view removed at each of 25 instants of its boot, then another created:
-//   no error, no frame and no Worker left, and the realms are collected.
+// - A view removed at each of 25 instants of its boot, then another created: no
+//   error, frame or Worker left. What a script throws is the `error` event's.
 // - An engine is freed once: of a view that gets another card, that failed to
 //   start, and that was removed, with its frame, while it ran or booted.
 // - The instance's memory after 20 views, one after another, is no larger than
@@ -880,6 +880,52 @@ async function checkModules(): Promise<void> {
   await forget();
 }
 
+/** What the main-thread script reports and throws, as `error` events. */
+async function checkScriptErrors(): Promise<void> {
+  await open('script');
+  await evaluate(`(() => {
+    window.details = []
+    document.getElementById('script').addEventListener('error', ({ detail }) => details.push(detail))
+  })()`);
+  await inEngine(
+    `void (() => {
+      parent.given = ['reported', 'released', 'timer', 'promise', 'unset'].map((text) => new Error(text))
+      _ReportError(parent.given[0])
+      _SetSourceMapRelease({ release: '1' })
+      _ReportError(parent.given[1])
+      setTimeout(() => {
+        void Promise.reject(parent.given[3])
+        setTimeout(() => { _SetSourceMapRelease({}); _ReportError(parent.given[4]) }, 50)
+        throw parent.given[2]
+      })
+    })()`,
+    'script',
+  );
+  await waitFor(`details.length === 5`, 'the errors of a script');
+  same(
+    await evaluate(
+      `details.map(({ error, release, fileName, sourceMap }) => [error.message, given.includes(error), error.stack !== '' && typeof error.stack, String(release), fileName, sourceMap])`,
+    ),
+    [
+      ['reported', ''],
+      ['released', '1'],
+      ['timer', '1'],
+      ['promise', '1'],
+      ['unset', 'undefined'],
+    ].map(([message, release]) => [
+      message,
+      true,
+      'string',
+      release,
+      'lepus.js',
+      { offset: { line: 2, col: 0 } },
+    ]),
+    'each event has the error object itself and the release set before it',
+  );
+  await close('script');
+  await forget();
+}
+
 async function checkPolicy(): Promise<void> {
   await evaluate(
     `(() => { const frame = document.createElement('iframe'); frame.id = 'policy'; frame.style.cssText = 'width: 400px; height: 400px'; frame.src = '/policy'; document.body.append(frame) })()`,
@@ -1272,6 +1318,7 @@ await runCheckPage({
     await checkBothPost();
     await checkPictures();
     await checkModules();
+    await checkScriptErrors();
     await checkPolicy();
     await checkMarkupPage();
     await checkInspector();

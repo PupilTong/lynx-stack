@@ -113,7 +113,6 @@ import type {
   FontLoad,
   MainToEngine,
   ScreenMetrics,
-  ScriptErrorMessage,
   Viewport,
 } from './protocol.ts';
 
@@ -197,6 +196,8 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   readonly #pictures: PictureLoader;
   readonly #media: MediaElements;
   readonly #textFields: TextFields;
+  /** What the main-thread script last gave `_SetSourceMapRelease`. */
+  #release: string | undefined = '';
   readonly #transformVH: boolean;
   readonly #animations = new ElementAnimations();
   readonly #exported: ExportedAnimations;
@@ -586,14 +587,16 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#requests.clear();
   }
 
-  #reportScriptError(message: ScriptErrorMessage): void {
-    const error = new Error(message.message);
-    if (message.stack !== undefined) error.stack = message.stack;
-    this.#reportError(error, '', message.fileName);
+  #reportScriptError(error: unknown): void {
+    this.#reportError(error, this.#release, 'lepus.js');
   }
 
   /** web-core's `error` event. */
-  #reportError(error: Error, release: string, fileName: string): void {
+  #reportError(
+    error: unknown,
+    release: string | undefined,
+    fileName: string,
+  ): void {
     this.#shadowRoot.dispatchEvent(
       new CustomEvent('error', {
         detail: {
@@ -722,7 +725,10 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         return;
       }
       case 'scriptError':
-        this.#reportScriptError(message);
+        this.#reportScriptError(message.error);
+        return;
+      case 'sourceMapRelease':
+        this.#release = message.release;
         return;
       case 'loadBundle':
         this.#loadContainer(message.url);
@@ -737,13 +743,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
             );
           } else this.#animations.control(message);
         } catch (error) {
-          const { message: text, stack } = error as Error;
-          this.#reportScriptError({
-            type: 'scriptError',
-            message: text,
-            stack,
-            fileName: 'lepus.js',
-          });
+          this.#reportScriptError(error);
         }
         return;
       case 'elementRect':
