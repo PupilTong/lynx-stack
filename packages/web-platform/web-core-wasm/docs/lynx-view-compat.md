@@ -906,13 +906,10 @@ BTS Worker of its own. What differs:
   and the reason in the `error` event is the worker's text. What differs:
   - A card built as JSON (`.json` artifacts) fails: `Cannot post raw sections of
     <url>: it is a JSON artifact, which has no section bytes.`
-  - A Lynx XML card is compiled in the worker and shown. One that names a script
+  - A Lynx XML card is compiled in the worker and shown, and its scripts run, the
+    main-thread script beside a `<page>` included. One that names a script
     or a style sheet by URL, or has several scripts of one thread, fails with an
     error that says it is not supported yet.
-  - A Lynx XML card with a `<page>` and a main-thread script draws the page and
-    does not run the script: web-core names the script's chunk `main-thread`,
-    which is read here as the expression of a lazy bundle
-    (`src/bundle/function_body.rs`), so it ends in an `error` event.
   - A loaded card is not kept: each view loads its own.
   - `dist/decode-worker/` is a built copy of the worker. It leaves out web-core's
     client WebAssembly module, which decodes styles into browser CSS. The compiler

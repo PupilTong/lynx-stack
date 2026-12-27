@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 use crate::bundle::web::{DecodeError, WebTemplate};
 use crate::bundle::{FunctionBodyTable, SectionConflict};
+use serde_json::{Map, Value};
 use url::Url;
 use web_core_engine::lynx::page::{PageConfig, PreparsedStyleSheet};
 
@@ -26,8 +27,9 @@ use web_core_engine::lynx::page::{PageConfig, PreparsedStyleSheet};
 #[non_exhaustive]
 pub(crate) struct LoadedBundle {
   pub(crate) page_config: PageConfig,
+  pub(crate) config: Map<String, Value>,
   pub(crate) lepus_code: BTreeMap<String, String>,
-  pub(crate) custom_sections: Option<serde_json::Value>,
+  pub(crate) custom_sections: Option<Value>,
   pub(crate) named_style_sheets: BTreeMap<String, Arc<PreparsedStyleSheet>>,
 }
 
@@ -36,6 +38,7 @@ impl LoadedBundle {
     Self {
       named_style_sheets: template.named_style_sheets,
       page_config,
+      config: template.config,
       lepus_code: template.lepus_code,
       custom_sections: template.custom_sections,
     }
@@ -46,6 +49,7 @@ impl LoadedBundle {
     container: &Url,
   ) -> Result<FunctionBodyTable, SectionConflict> {
     WebTemplate {
+      config: self.config,
       lepus_code: self.lepus_code,
       custom_sections: self.custom_sections,
       ..WebTemplate::default()

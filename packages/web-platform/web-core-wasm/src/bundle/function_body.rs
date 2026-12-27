@@ -11,18 +11,16 @@
 //! declared around the function that holds the card's text, so that a card may
 //! declare the same names. The Lynx names are globals of the realm.
 //!
-//! A section's role is decided once, by [`lepus_chunk`] and
-//! [`section_chunk`], from its name alone; the writers below map a [`Chunk`]
-//! to its text.
+//! `root` and `main-thread` of a lazy bundle, one whose own configuration has
+//! `isLazy`, are expressions, whose value is the component's. A custom section
+//! named `*.json` is its text. Every other chunk is a program. web-core's
+//! decode worker also writes the expression form for a lazy bundle alone.
 //!
 //! [`FunctionBodyTable`] is every body the main-thread realm can load of a
 //! decoded template, under its URL (`section_url.rs`). The URLs, and the
 //! collisions refused, are `placement.rs`'s walk. The background scripts
 //! (`Manifest`) are not the engine's: the page hands them to the background
 //! thread's Worker.
-//!
-//! A lazy bundle's `root` is an expression, whose value is the component's, as
-//! web-core reads it; the root of any other container is a program.
 
 use serde_json::Value;
 use url::Url;
@@ -36,8 +34,7 @@ const CHUNK_SCOPE_OPEN: &str = "(function () { ";
 const CHUNK_SCOPE_CLOSE: &str = "\n})();";
 
 const ROOT: &str = "root";
-const MAIN_THREAD_SECTION: &str = "main-thread";
-const MAIN_THREAD_SUFFIX: &str = "__main-thread";
+const MAIN_THREAD: &str = "main-thread";
 
 const PROLOGUE: &str = concat!(
   "\"use strict\"; ",
@@ -45,46 +42,8 @@ const PROLOGUE: &str = concat!(
   "let window = void 0; ",
 );
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Chunk {
-  Root,
-  MainThread,
-  MainThreadCommonJs,
-  Lepus,
-  Json,
-  CommonJs,
-}
-
 pub(crate) fn bare(name: &str) -> &str {
   name.strip_prefix('/').unwrap_or(name)
-}
-
-fn main_thread_chunk(name: &str) -> Option<Chunk> {
-  if name.ends_with(MAIN_THREAD_SUFFIX) {
-    Some(Chunk::MainThreadCommonJs)
-  } else if name == MAIN_THREAD_SECTION {
-    Some(Chunk::MainThread)
-  } else {
-    None
-  }
-}
-
-pub(crate) fn lepus_chunk(name: &str) -> Chunk {
-  let name = bare(name);
-  main_thread_chunk(name).unwrap_or(if name == ROOT {
-    Chunk::Root
-  } else {
-    Chunk::Lepus
-  })
-}
-
-pub(crate) fn section_chunk(name: &str) -> Chunk {
-  let name = bare(name);
-  main_thread_chunk(name).unwrap_or(if json_path(name) {
-    Chunk::Json
-  } else {
-    Chunk::CommonJs
-  })
 }
 
 #[expect(
@@ -110,11 +69,14 @@ fn expression(body: &str) -> String {
   .concat()
 }
 
-fn function_source(chunk: Chunk, body: &str) -> String {
-  match chunk {
-    Chunk::Root | Chunk::Lepus | Chunk::MainThreadCommonJs | Chunk::CommonJs => program(body),
-    Chunk::MainThread => expression(body),
-    Chunk::Json => body.to_owned(),
+fn function_body(section: Section, name: &str, lazy: bool, body: &str) -> String {
+  let name = bare(name);
+  if section == Section::Custom && json_path(name) {
+    body.to_owned()
+  } else if lazy && matches!(name, ROOT | MAIN_THREAD) {
+    expression(body)
+  } else {
+    program(body)
   }
 }
 
@@ -130,10 +92,7 @@ impl WebTemplate {
     container: &Url,
   ) -> Result<FunctionBodyTable, SectionConflict> {
     let lazy = self.config.get("isLazy").and_then(Value::as_str) == Some("true");
-    let write = |section: Section, name: &str, body: &str| match section.chunk(name) {
-      Chunk::Root if lazy => expression(body),
-      chunk => function_source(chunk, body),
-    };
+    let write = |section: Section, name: &str, body: &str| function_body(section, name, lazy, body);
     let mut placement = Placement::default();
     placement.lepus_code(
       container,
@@ -158,15 +117,16 @@ impl WebTemplate {
 mod tests {
   use url::Url;
 
-  use super::{function_source, lepus_chunk, section_chunk};
+  use super::function_body;
+  use crate::bundle::placement::Section;
   use crate::bundle::web;
 
   fn main_thread_body(name: &str, body: &str) -> String {
-    function_source(lepus_chunk(name), body)
+    function_body(Section::Lepus, name, false, body)
   }
 
   fn section_body(path: &str, body: &str) -> String {
-    function_source(section_chunk(path), body)
+    function_body(Section::Custom, path, false, body)
   }
 
   #[test]
@@ -205,19 +165,40 @@ mod tests {
   }
 
   #[test]
-  fn the_root_of_a_lazy_bundle_is_its_value() {
-    let template = |lazy: &str| web::WebTemplate {
-      config: [("isLazy".to_owned(), lazy.into())].into_iter().collect(),
-      lepus_code: [("root".to_owned(), "(function () {})".to_owned())].into(),
-      ..web::WebTemplate::default()
+  fn root_and_main_thread_are_values_in_a_lazy_bundle_alone() {
+    let container = Url::parse("https://example.com/some.web.bundle").unwrap();
+    let ends = |config: Option<&str>| {
+      let template = web::WebTemplate {
+        config: config
+          .map(|lazy| ("isLazy".to_owned(), lazy.into()))
+          .into_iter()
+          .collect(),
+        lepus_code: ["chunk", "lib__main-thread", "main-thread", "root"]
+          .map(|name| (name.to_owned(), "text".to_owned()))
+          .into(),
+        ..web::WebTemplate::default()
+      };
+      let table = template.function_body_table(&container).unwrap();
+      table
+        .main_thread
+        .into_iter()
+        .map(|(url, body)| {
+          let name = url.path_segments().unwrap().next_back().unwrap().to_owned();
+          (name, body.ends_with("{ module.exports = text\n})();"))
+        })
+        .collect::<Vec<_>>()
     };
-    let container = Url::parse("https://example.com/lazy.web.bundle").unwrap();
-    let root = |lazy: &str| {
-      let table = template(lazy).function_body_table(&container).unwrap();
-      table.main_thread.into_iter().next().unwrap().1
+    let written = |value: bool| {
+      [
+        ("chunk.js".to_owned(), false),
+        ("lib__main-thread.js".to_owned(), false),
+        ("main-thread.js".to_owned(), value),
+        ("root.js".to_owned(), value),
+      ]
     };
-    assert!(root("true").ends_with("(function () { module.exports = (function () {})\n})();"));
-    assert!(root("false").ends_with("(function () { (function () {})\n})();"));
+    assert_eq!(ends(Some("true")), written(true));
+    assert_eq!(ends(Some("false")), written(false));
+    assert_eq!(ends(None), written(false));
   }
 
   #[test]
@@ -236,13 +217,8 @@ mod tests {
   }
 
   #[test]
-  fn a_main_thread_section_is_its_value_and_a_json_section_its_text() {
-    let main_thread = main_thread_body("main-thread", "(function (e) {})");
-    assert!(main_thread.ends_with("(function () { module.exports = (function (e) {})\n})();"));
-    let library = main_thread_body("lib__main-thread", "module.exports = 1;");
-    assert!(library.ends_with("(function () { module.exports = 1;\n})();"));
-    let chunk = main_thread_body("chunk", "f();");
-    assert!(chunk.ends_with("(function () { f();\n})();"));
+  fn a_json_custom_section_is_its_text_and_a_json_chunk_a_program() {
     assert_eq!(section_body("/data.json", "{\"a\":1}"), "{\"a\":1}");
+    assert!(main_thread_body("data.json", "f();").ends_with("(function () { f();\n})();"));
   }
 }

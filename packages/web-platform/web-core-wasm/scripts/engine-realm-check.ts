@@ -54,7 +54,7 @@
 // `input-filter` refuses them, 60 of each kind, and prints how many a frame
 // painted (`docs/text-field.md`).
 
-import { encode, encodeLynxXML, xmlToTasmJSON } from '@lynx-js/web-core/encode';
+import { encodeLynxXML } from '@lynx-js/web-core/encode';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -155,27 +155,9 @@ const broken = Uint8Array.from([
   ...[7],
 ]);
 
-/**
- * A `<page>` and a main-thread script as web-core lowers them, the script under
- * another name: one called `main-thread` is read as an expression here
- * (`docs/lynx-view-compat.md`).
- */
-function encodeMarkupPage(): Uint8Array {
-  const lowered = xmlToTasmJSON(
-    `<lynx engine-version="4.2"><page><view id="drawn" style="width: 30px; height: 20px"/></page><script thread="main">globalThis.ran = (globalThis.ran ?? 0) + 1</script></lynx>`,
-  );
-  if (!lowered.success) throw new Error(lowered.message);
-  const { lepusCode } = lowered.tasmJSON;
-  return encode({
-    ...lowered.tasmJSON,
-    lepusCode: {
-      root: lepusCode['root']!.replaceAll('"main-thread"', '"script"'),
-      script: lepusCode['main-thread']!,
-    },
-  });
-}
-
-const markupPage = encodeMarkupPage();
+const markupPage = encodeXml(
+  `<lynx engine-version="4.2"><page><view id="drawn" style="width: 30px; height: 20px"/></page><script thread="main">globalThis.ran = (globalThis.ran ?? 0) + 1</script></lynx>`,
+);
 
 const NONCE = 'bm9uY2U=';
 const POLICY =

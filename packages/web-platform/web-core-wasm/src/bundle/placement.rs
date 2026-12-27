@@ -18,7 +18,6 @@ use std::collections::BTreeMap;
 
 use url::Url;
 
-use crate::bundle::function_body::{Chunk, lepus_chunk, section_chunk};
 use crate::bundle::section_url::named_chunk_url;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,15 +39,6 @@ impl std::error::Error for SectionConflict {}
 pub(crate) enum Section {
   Lepus,
   Custom,
-}
-
-impl Section {
-  pub(crate) fn chunk(self, name: &str) -> Chunk {
-    match self {
-      Self::Lepus => lepus_chunk(name),
-      Self::Custom => section_chunk(name),
-    }
-  }
 }
 
 #[derive(Debug)]
