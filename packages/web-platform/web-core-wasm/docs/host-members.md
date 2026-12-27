@@ -1,13 +1,11 @@
-# Host members of the two script realms
+# Host members of the main-thread script realm
 
-Every member of the host modules the built-ins of
+Every member of the host module the built-ins of
 `ts/builtins` are written against
 (`ts/builtins/native.d.ts`), with what this runtime does for it. The main-thread
 script (MTS) realm is the global of the view's hidden frame, which calls the
-page's engine; its host modules are `ts/engine-realm/host/`. The BTS Worker runs one
-BTS realm per card, over a scope object of the card's ("The BTS global" below);
-its host modules are `ts/background/host/`. `host/contract.ts` in each program
-holds the modules' signatures equal to `native.d.ts` (`pnpm test:type`).
+page's engine; its host module is `ts/engine-realm/host/`, whose `contract.ts`
+holds the signatures equal to `native.d.ts` (`pnpm test:type`).
 
 Status values:
 
@@ -21,15 +19,11 @@ Status values:
 
 ## Counts
 
-| Module                                             | Realm | Implemented | Inert | Unsupported |
-| -------------------------------------------------- | ----- | ----------- | ----- | ----------- |
-| `web-core-wasm-internal:host` (`native.d.ts`, 82)  | MTS   | 68          | 7     | 7           |
-| `web-core-wasm-internal:host`, a worker realm's 20 | BTS   | 14          | 6     | 0           |
-| `web-core-wasm-internal:worker` (4)                | BTS   | 4           | 0     | 0           |
-| `web-core-wasm-internal:native-modules` (1)        | MTS   | 0           | 0     | 1           |
-| `web-core-wasm-internal:native-modules` (1)        | BTS   | 0           | 0     | 1           |
+| Implemented | Inert | Unsupported | All |
+| ----------- | ----- | ----------- | --- |
+| 64          | 6     | 4           | 74  |
 
-## `web-core-wasm-internal:host` in the MTS realm
+## `web-core-wasm-internal:host`
 
 ### The tree (wasm exports of the same name)
 
@@ -71,154 +65,86 @@ Status values:
 | `adoptStyleSheet`   | implemented: `adoptStyleSheet`, which mounts the named sheet the URL names (the bundle's own is already mounted). A `shadowRoot` argument, a frame's in the shared modules, is unsupported.            |
 | `preloadStyleSheet` | inert: a container's sheets are in memory once it is installed, so there is nothing to request ahead.                                                                                                  |
 
-### Scripts, timers, frames, workers
+### Scripts, timers, frames, the background thread
 
-| Member                                             | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `loadModuleSync`                                   | implemented: an engine name answers the built-in's namespace (`kind: "module"`); a URL is resolved against the page's base URL and answered with the script a `requestModule` delivery lends, else from the installed containers' main-thread function bodies (`mainThreadBody`), compiled with `new Function(parameters, body)` and named by the URL that answered (`sourceURL`); `navigator`, `postMessage` and `window` are added to `parameters` and passed nothing, so card code reads them as `undefined`; a `.json` path is parsed. Anything else throws: this runtime loads nothing synchronously from the network. |
-| `requestModule`                                    | implemented: a future settled at once when an installed container has a body at the URL, else one the main thread's answer settles ("Loads" below). A failure's text is `cannot load '<url>': <reason>`. An engine name throws.                                                                                                                                                                                                                                                                                                                                                                                             |
-| `waitFuture`, `takeFuture`, `settleFuture`         | implemented (`createFutures`): a future may stay pending. `settleFuture` delivers through `__WebCoreWasmSettleFuture` in a task after the one that settled it. `waitFuture` answers at once, `true` for a settled future and `false` for a pending one ("Loads" below).                                                                                                                                                                                                                                                                                                                                                     |
-| `fetchResource`                                    | implemented: `installContainer`, over the main thread's answer ("Loads" below). `true` in the same call for a URL already fetched.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `resolveUrl`, `resolveModuleUrl`                   | implemented: `URL` against the page's base URL (`document.baseURI`); a bare name other than a built-in throws.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `setTimer`, `clearTimer`                           | implemented: the browser's `setTimeout` / `setInterval` / `clearTimeout`, read before `web-core-wasm:timers` replaces the globals; the browser applies HTML's conversion and clamp.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `requestScriptFrame`                               | implemented: the page's `requestAnimationFrame` (`ts/engine-realm/page-clock.ts`), calling `__WebCoreWasmBeginFrame`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `reportScriptError`                                | implemented: `warn` to the console; `error` and `fatal` to the main thread, where the instance dispatches web-core's `error` event with file name `lepus.js`. Nothing ends.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `logScriptMessage`                                 | implemented: the realm's console method of that name. A card's `console` does not come here: it is the realm's own (`ts/shared/diagnostics.ts`), so its arguments are not made into text.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `createWorker`                                     | implemented for the card's BTS alone (`web-core-wasm:bts`, `background` `true`): key 1, over the `MessagePort` to the BTS Worker. A `Worker` a card constructs is unsupported.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `sendWorkerMessage`                                | implemented: the port, as a structured clone (a refused value throws `DataCloneError` at the call).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `terminateWorker`                                  | implemented: `terminate` on the port releases the card in its BTS Worker ("The BTS global" below), and the instance leaves that Worker, which ends with its last card.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `initData`, `globalProps`, `initialProcessor`      | implemented: the element's init data and global props as JSON text, and an empty processor name, each handed over once.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `nativeModuleTable`, `nativeModuleEsmsBeforeEntry` | implemented: no module (`undefined`). The BTS Worker makes its `NativeModules` itself ("Native modules" below), and there are no native-module ES modules.                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Member                                        | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loadModuleSync`                              | implemented: an engine name answers the built-in's namespace (`kind: "module"`); a URL is resolved against the page's base URL and answered from the installed containers' main-thread function bodies (`mainThreadBody`), compiled with `new Function(parameters, body)` and named by the URL that answered (`sourceURL`); `navigator`, `postMessage` and `window` are added to `parameters` and passed nothing, so card code reads them as `undefined`; a `.json` path is parsed. Anything else throws: this runtime loads nothing synchronously from the network. |
+| `waitFuture`, `takeFuture`, `settleFuture`    | implemented (`createFutures`): a future may stay pending. `settleFuture` delivers through `__WebCoreWasmSettleFuture` in a task after the one that settled it. `waitFuture` answers at once, `true` for a settled future and `false` for a pending one ("Loads" below).                                                                                                                                                                                                                                                                                              |
+| `fetchResource`                               | implemented: `installContainer`, over the main thread's answer ("Loads" below). `true` in the same call for a URL already fetched.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `resolveUrl`                                  | implemented: `URL` against the page's base URL (`document.baseURI`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `setTimer`, `clearTimer`                      | implemented: the browser's `setTimeout` / `setInterval` / `clearTimeout`, read before `web-core-wasm:timers` replaces the globals; the browser applies HTML's conversion and clamp.                                                                                                                                                                                                                                                                                                                                                                                  |
+| `requestScriptFrame`                          | implemented: the page's `requestAnimationFrame` (`ts/engine-realm/page-clock.ts`), calling `__WebCoreWasmBeginFrame`.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `reportScriptError`                           | implemented: `warn` to the console; `error` and `fatal` to the main thread, where the instance dispatches web-core's `error` event with file name `lepus.js`. Nothing ends.                                                                                                                                                                                                                                                                                                                                                                                          |
+| `logScriptMessage`                            | implemented: the realm's console method of that name. A card's `console` does not come here: it is the realm's own (`ts/shared/diagnostics.ts`), so its arguments are not made into text.                                                                                                                                                                                                                                                                                                                                                                            |
+| `background`                                  | implemented: the card's background thread as functions of the page ("The background thread" below). A `Worker` a card constructs is unsupported.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `initData`, `globalProps`, `initialProcessor` | implemented: the element's init data and global props as JSON text, and an empty processor name, each handed over once.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `nativeModuleEsmsBeforeEntry`                 | implemented: `undefined`, since there are no native-module ES modules.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ### Timing
 
-| Member                                                                                                       | Status                                                                                            |
-| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `generatePipelineId`                                                                                         | implemented: a counter.                                                                           |
-| `onPipelineStart`, `markPipelineTiming`, `bindPipelineTimingFlag`, `openNativePipeline`, `connectBackground` | inert: no performance observer exists in this runtime.                                            |
-| `markLoadTiming`                                                                                             | inert: answers `false`, as with no observer owed an entry.                                        |
-| `observePerformance`, `takePerformanceEntries`                                                               | unsupported in the MTS realm: they are worker-realm members, which no main-thread built-in calls. |
+| Member                                                                                  | Status                                                     |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `generatePipelineId`                                                                    | implemented: a counter.                                    |
+| `onPipelineStart`, `markPipelineTiming`, `bindPipelineTimingFlag`, `openNativePipeline` | inert: no performance observer exists in this runtime.     |
+| `markLoadTiming`                                                                        | inert: answers `false`, as with no observer owed an entry. |
 
 ### Canvas
 
 `canvasDetach` and `canvasTransferControl`, which `web-core-wasm:element` imports, are
 unsupported.
 
-## `web-core-wasm-internal:native-modules` in the MTS realm
+## The background thread
 
-`invokeNativeModule`: unsupported. The realm has no `NativeModules`
-(`web-core-wasm:runtime` exports `undefined`), so nothing it runs calls it.
-
-## `web-core-wasm-internal:host` in the BTS realm
-
-The members every worker realm is opened with, and the timing members the
-BTS runtime imports.
-
-| Member                                                                                                                              | Status                                                                                                                                                                                                                                                                                           |
-| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `requestScriptFrame`                                                                                                                | implemented: the Worker's `requestAnimationFrame`; in a `SharedWorker`, which has none, the page's, asked for with `requestAnimationFrame` and answered with `animationFrame` on the card's port.                                                                                                |
-| `setTimer`, `clearTimer`                                                                                                            | implemented: the browser's timers, read before `web-core-wasm:timers` replaces them. The host keeps the ids of a card's armed timers and clears them when the card ends.                                                                                                                         |
-| `loadModuleSync`                                                                                                                    | implemented: the background function bodies the engine sent on the port before boot (`takeBackgroundBodies`: the BTS boot at the container's `#background-thread`, the manifest paths, the custom sections) and those of each container installed later, compiled or parsed as in the MTS realm. |
-| `requestModule`, `waitFuture`, `takeFuture`, `settleFuture`                                                                         | implemented as in the MTS realm; `evaluateEntry` requests the entry before it runs it.                                                                                                                                                                                                           |
-| `resolveUrl`, `resolveModuleUrl`                                                                                                    | implemented: `URL` against the page's base URL.                                                                                                                                                                                                                                                  |
-| `reportScriptError`                                                                                                                 | implemented: to the main thread, web-core's `error` event with file name `app-service.js`.                                                                                                                                                                                                       |
-| `logScriptMessage`                                                                                                                  | implemented: the Worker's console. A card's `console` does not come here, as in the main-thread realm.                                                                                                                                                                                           |
-| `generatePipelineId`                                                                                                                | implemented: a counter.                                                                                                                                                                                                                                                                          |
-| `onPipelineStart`, `markPipelineTiming`, `bindPipelineTimingFlag`, `markLoadTiming`, `observePerformance`, `takePerformanceEntries` | inert: no observer; `markLoadTiming` answers `false` and `takePerformanceEntries` the empty record.                                                                                                                                                                                              |
-| `fetchResource`                                                                                                                     | implemented: asked of the engine ("Loads" below). `true` in the same call for a URL whose container the port has delivered.                                                                                                                                                                      |
-
-## `web-core-wasm-internal:worker` in the BTS realm
-
-| Member              | Status                                                                                                                                            |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `postWorkerMessage` | implemented: the port, wrapped as `message`; the engine side delivers it to the MTS realm's `Worker` (`__WebCoreWasmDispatchWorkerEvent`).        |
-| `closeWorker`       | implemented: the card stops delivering and the engine side's `Worker` hears `closed`. No card code reaches it: a bare `close()` is the browser's. |
-| `workerName`        | implemented: `lynx-bg`, once; the read marks the worker scope installed, and port messages wait for it.                                           |
-| `sharedObject`      | implemented: one null-prototype object for the Worker, the same for every card in it, as web-core has it.                                         |
-
-## `web-core-wasm-internal:native-modules` in the BTS realm
-
-`invokeNativeModule`: unsupported, and nothing calls it: the module table the
-MTS realm posts is empty.
-
-### Native modules
-
-`NativeModules` is filled in the BTS Worker, as web-core fills it in its
-background Worker (`createNativeModules.ts:20-101` upstream), by
-`ts/background/modules.ts`: `bridge` and `LynxExposureModule`, beside the
-shared built-ins' `IntersectionObserverModule`, then one entry per URL of
-`nativeModulesMap`, imported here. A call to the page is a `moduleCall`
-message, answered by a `moduleAnswer` with what the element's
-`onNativeModulesCall` gave; both carry the value itself, by structured clone,
-and the callback stays in this Worker. The shared `callNativeModule`, whose
-arguments are JSON text, is not used. `ts/background/bts.ts`, this package's
-`web-core-wasm:bts`, starts the imports as the realm is evaluated and holds the entry
-until they are done.
-
-The modules of `napiModulesMap` are built beside them (`createNapiLoader.ts`
-upstream). Their loader is `globalThis['napiLoaderOnRT' + id]` from just before
-the entry runs until the realm is disposed; `id` is `lynx.getNativeApp().id`,
-which this package adds: the number of cards this Worker started before it,
-so `'0'` for the first. `load(name)` answers the module. A call reaches
-`onNapiModulesCall(name, data, <module>, element, dispatchNapiModules)`, which
-answers `{data, transfer}`; `dispatchNapiModules(data)` is a `napiModuleEvent`
-message to every listener the card's modules added.
-
-## `web-core-wasm-internal:network` in the BTS realm
-
-Not provided. `web-core-wasm:websocket` and `web-core-wasm:event-source`, the only modules
-that import it, are replaced (`ts/background/host/network.ts`): the BTS's
-`WebSocket` and `EventSource` are the browser's own, as in web-core. A relative
-URL therefore resolves against the Worker's script, as web-core's does, and an
-uncaught error of a listener is reported by the Worker's `error` event.
+`background` (above) answers the card's background thread as functions
+(`ts/shared/background-calls.ts`). The thread is web-core's Worker, which has a
+host of its own: no built-in of `ts/builtins` runs there. The page speaks to it
+through the endpoints of `@lynx-js/web-core/endpoints`, over one `Rpc` per card
+(`ts/runtime/background-thread.ts`). What the Worker asks is answered by
+`ts/runtime/background-handlers.ts`, which calls the realm's functions
+(`RealmCalls` in `ts/runtime/protocol.ts`) directly, since both are on the page's
+thread.
 
 ## Card features this excludes
 
-A card that uses one of these fails at the call, with the member's error, and
-goes on otherwise: a synchronous load of a URL outside every installed container (`lynx.loadScript`,
-`lynx.requireModule`, `require`); native-module ES modules (`lynx:<name>`); canvas; a
-`Worker` a card constructs; `lynx.performance` observers.
+A main-thread script that uses one of these fails at the call, with the member's error, and
+goes on otherwise: a synchronous load of a URL outside every installed container (`lynx.loadScript`);
+native-module ES modules (`lynx:<name>`); canvas.
 
 ## Loads
 
-What a card loads is fetched for its element, whose `fetch` event is dispatched
-first (`ts/runtime/resource-loader.ts`): a bundle by the document's decode worker,
-which takes it apart, a script on the main thread. A realm posts `loadBundle` for
-the one and `load` for the other, and `bundleLoaded` or `loaded` answers. The
-card's own bundle is loaded in the same way and its sections go to the engine with
-`start`.
+A bundle a card loads is fetched for its element, whose `fetch` event is dispatched
+first (`ts/runtime/resource-loader.ts`), by the document's decode worker, which
+takes it apart. The card's own bundle is loaded in the same way, and its sections
+go to the engine with `start`.
 
 - **The decode worker** (`ts/decode-worker/`) is `@lynx-js/web-core/decode-worker`,
   started by the document's first load and shared by its views. The page waits for
   its `ready`, answers each `heartbreak`, and posts one `load` per bundle, with the
   response of a `fetch` listener if one answered. `StyleInfo`,
-  `CustomSectionsStyleInfo`, `LepusCode` and `Manifest` are asked for as the bytes
-  the bundle has (`rawSections`), `CustomSections` always comes so, and
-  `Configurations` comes decoded and goes on as JSON text. The sections are
-  collected and given on after `done`; an `error` gives none of them. The worker
-  names a load by its URL alone, so a second load of a URL waits for the end of
-  the first. No bundle is kept after its load.
-- **A bundle** (`fetchResource`) is always asked for and installed by the
-  engine. The BTS asks it with `fetch` on the port. `installContainer`
-  decodes the sections and keeps the main-thread bodies and the named style
-  sheets by URL; the background bodies go to the BTS as `container`; only
-  then does either realm's future settle, so a script that goes on finds the
-  container's sections in both realms, whichever realm asked. Overlapping
-  fetches of a URL share one request. A fetched URL answers `true` from then
-  on, for the life of the view. The card's own URL counts as fetched from the
-  start, so a card that fetches itself makes no request; web-core answers it
-  from the map its template manager also loaded the card into
-  (`TemplateManager.ts:65-75`), whose key is the URL as it was written, where
-  the resolved URL is compared here. A failure is not remembered. A file
-  that is no bundle is a failed load.
-- **A script** (`requestModule`, a split chunk) is asked for by the realm
-  that runs it. It is compiled in its delivery and not kept here; `web-core-wasm:module`
-  keeps the module.
+  `CustomSectionsStyleInfo` and `LepusCode` are asked for as the bytes
+  the bundle has (`rawSections`), `CustomSections` always comes so,
+  `Configurations` comes decoded and goes on as JSON text, and `Manifest` comes as
+  a blob URL per path, which the engine is not given. The sections are
+  collected and given on after `done`; an `error` gives none of them and revokes
+  the blob URLs. The worker names a load by its URL alone, so a second load of a
+  URL waits for the end of the first. No bundle is kept after its load.
+- **A container** (`fetchResource` here; `lynx.fetchBundle` and
+  `lynx.QueryComponent` in the background thread) is fetched and installed once per
+  view, whichever thread asks (`ts/runtime/containers.ts`). The realm asks with
+  `loadBundle` and `bundleLoaded` answers. `RealmCalls.installContainer` gives the
+  engine the sections, which keeps the main-thread bodies and the named style
+  sheets by URL, and `updateBTSChunk` gives the Worker the blob URLs under the name
+  the script used; only then is either thread answered. A fetched URL answers `true`
+  from then on, for the life of the view. The card's own URL counts as fetched from
+  the start. A failure is not remembered. A file that is no bundle is a failed load.
+- **A background script** is loaded by the Worker, from its blob URL or, a split
+  chunk, from its own URL.
+- **The blob URLs** belong to the view and are revoked when it has been disposed.
 
 **A synchronous `wait` on a pending load answers the timeout at once.** The
-answer is a message, which arrives only after the running job ends: the main
-thread cannot block on a fetch, and the BTS does not block on another thread
-(no `Atomics`), so no wait could see it arrive.
+answer arrives only after the running job ends, since the main thread cannot
+block on a fetch, so no wait could see it arrive.
 `waitFuture` therefore answers `false`, the contract's timeout, whatever timeout
 it was given; `lynx.fetchBundle(url).wait(n)` is then native Lynx's timeout record:
 `code: -2`, `ResponsePromise wait timeout after n seconds for url: <url>`. As
@@ -229,33 +155,3 @@ before therefore shows its fallback.
 
 A relative URL resolves against `document.baseURI`, as web-core resolves what
 its page fetches.
-
-## The BTS global
-
-Two globals take part.
-
-- **A card's scope object** is what the shared built-ins and this package's
-  host see as `globalThis`. `scripts/build-programs.ts` writes them as one
-  function of it, `evaluateCard` (`dist/background/card.js`), and the Worker
-  (`ts/background/index.ts`) calls that function once per card. So the module
-  variables of `ts/builtins` and of `ts/background/host/`, and what
-  `web-core-wasm:worker` and `web-core-wasm:timers` write on their global (`postMessage`,
-  `close`, `console`, `onmessage`, the timers), are the card's. The object
-  starts with the browser's functions the host reads. It is an ordinary
-  object, so `installEventTarget` gives it `EventTarget.prototype`.
-- **The Worker's own global** is what a card body sees, since `new Function`
-  compiles there: its free names, its `globalThis` and `self`. What belongs to
-  a card reaches a body as a parameter (`CHUNK_BINDINGS`). The host puts on it
-  what web-core's cards find there: `nativeConsole` (once),
-  `globDynamicComponentEntry`, `bundleSupportLoadScript`, the first card's
-  `SystemInfo`, and each card's `napiLoaderOnRT<id>`.
-
-`web-core-wasm:worker`'s `reportError` rejects a promise, which the browser reports
-on the Worker's global, where nothing names a card. `ts/background/bts.ts`
-replaces it, and the reporter of `web-core-wasm:event-target`, with the host's
-`reportThrown`.
-
-A card ends in its Worker with `terminate` from its engine, or with
-`dispose` from the instance where the engine cannot send it. The
-host then clears the card's timers and frame, removes its shared-data
-observers, deletes its NAPI loader and closes its ports and its task channel.
