@@ -26,10 +26,12 @@
 //! exports the main-thread realm's host members (`ts/engine-realm/host/`) wrap, one
 //! per member; `text_field.rs` what a text field's control reports;
 //! `dispatch.rs` the steps of an event dispatch the program drives;
-//! `animation.rs` the checks of an `Element.animate()` the browser runs.
+//! `animation.rs` the checks of an `Element.animate()` the browser runs;
+//! `inspect.rs` what an inspector of the card reads and the sheets it writes.
 
 mod animation;
 mod dispatch;
+mod inspect;
 mod members;
 mod scroll;
 mod text_field;

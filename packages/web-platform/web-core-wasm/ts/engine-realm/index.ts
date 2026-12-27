@@ -444,6 +444,20 @@ const calls: RealmCalls = {
     whileLive((realm) => {
       realm.replaceEntrySheet(styleInfo);
     }),
+  createInspectorSheet: (css) =>
+    whileLive((realm) => realm.createInspectorSheet(css)),
+  replaceInspectorSheet: (sheet, css) =>
+    whileLive((realm) => {
+      realm.replaceInspectorSheet(sheet, css);
+    }),
+  removeInspectorSheet: (sheet) =>
+    whileLive((realm) => {
+      realm.removeInspectorSheet(sheet);
+    }),
+  setInlineStyleText: (node, css) =>
+    whileLive((realm) => {
+      realm.setInlineStyleText(node, css);
+    }),
   evaluateComponent: (url, name) =>
     whileLive((realm) => {
       realm.evaluateComponent(url, name);

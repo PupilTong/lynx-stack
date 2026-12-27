@@ -684,6 +684,14 @@ export interface RealmCalls {
   installContainer(url: string, bundle: BundleSections): void;
   /** Puts the sheet of a `StyleInfo` section at the place of the card's own and flushes; throws when the bytes are none, and then changes nothing. */
   replaceEntrySheet(styleInfo: Uint8Array): void;
+  /** Mounts a style sheet an inspector wrote after the card's own, flushes, and answers its number; nothing once the card is over. */
+  createInspectorSheet(css: string): number | undefined;
+  /** Replaces the text of an inspector sheet at its place and flushes; throws for a number that names none. */
+  replaceInspectorSheet(sheet: number, css: string): void;
+  /** Removes an inspector sheet and flushes; throws for a number that names none. */
+  removeInspectorSheet(sheet: number): void;
+  /** Replaces the whole inline style of an element, named by its node number, and flushes; throws for a number that names none. */
+  setInlineStyleText(node: number, css: string): void;
   /** Runs the main-thread root of the installed container at `url`, the component a script named by `name`; throws what it throws. */
   evaluateComponent(url: string, name: string): void;
   /** The realm's disposal, over when it returns. */

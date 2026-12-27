@@ -43,7 +43,8 @@
 //! The names the components listen for are the view's to listen for on the
 //! main thread, whether or not a card listens: they go out as `EnableEvent`
 //! of the view itself (`ops::NONE`). `:active` and `:hover`: `pointer_state.rs`.
-//! Pictures, web views, sounds: `picture.rs`, `player.rs`; animations: `animation.rs`.
+//! Pictures, web views, sounds: `picture.rs`, `player.rs`; animations: `animation.rs`;
+//! what an inspector asks: `inspect.rs`.
 //!
 //! A bundle is decoded by `crate::bundle`: its configuration
 //! selects the UA sheet, its style sheet is mounted, and its scripts, custom
@@ -56,6 +57,7 @@ mod animation;
 mod attributes;
 mod bundle;
 mod ids;
+mod inspect;
 mod kind;
 mod picture;
 mod platform;
@@ -97,6 +99,8 @@ pub(crate) use self::animation::ProgressTimelines;
 use self::attributes::INERT;
 pub(crate) use self::bundle::{BundleError, LoadedBundle};
 use self::ids::WireIds;
+use self::inspect::InspectorSheets;
+pub(crate) use self::inspect::node_type;
 use self::kind::kind_of;
 use self::picture::Pictures;
 use self::platform::{Changes, Output, PlatformTree, Reconciled, has_node, is_left_out};
@@ -170,6 +174,7 @@ pub(crate) struct Engine {
   viewport: Viewport,
   config: PageConfig,
   entry_sheet: Option<MountedSheet>,
+  inspector_sheets: InspectorSheets,
   base_url: Option<Url>,
   writer: OpWriter,
   ids: WireIds,
@@ -214,6 +219,7 @@ impl Engine {
       listened: FxHashMap::default(),
       styles: SentStyles::default(),
       entry_sheet: None,
+      inspector_sheets: InspectorSheets::default(),
       base_url: None,
       text: TextState::default(),
       fields: TextFields::default(),

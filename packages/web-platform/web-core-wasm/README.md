@@ -12,6 +12,10 @@ whose globals the Lynx names are, and its background script in the Worker of
 The CSS hot update of `@lynx-js/css-extract-webpack-plugin` replaces the style sheet
 of a shown card (`ts/runtime/entry-style.ts`), not that of a lazy bundle.
 
+The engine answers what an inspector of a card asks (`src/binding/inspect.rs`)
+and takes its edits (`RealmCalls` in `ts/runtime/protocol.ts`). The inspector is
+not built yet.
+
 - `docs/lynx-view-compat.md`: the interface against web-core's.
 - `docs/ui-ops.md`: the format of the ops.
 - `docs/host-members.md`: what the main-thread script realm asks of its host.

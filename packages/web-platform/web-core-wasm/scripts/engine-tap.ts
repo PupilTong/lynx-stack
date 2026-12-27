@@ -22,7 +22,8 @@
 // argument is its pointer) to its record's `exports`, so a check can count,
 // replace or break the calls of one view. A record has the number of its
 // `instance`, `pointer`, and `freed`, how often its engine was freed, and the
-// `engine` itself, for the layout of a node that has no element.
+// `engine` itself, for the layout of a node that has no element, and `calls`,
+// what the page calls of the card's realm (`RealmCalls`).
 //
 // `inEngine` evaluates an expression in the engine's realm.
 
@@ -90,7 +91,7 @@ WebAssembly.instantiate = async (...given) => {
 const appendChild = Node.prototype.appendChild
 Node.prototype.appendChild = function (child) {
   if (child instanceof HTMLIFrameElement && child.srcdoc.includes('/dist/engine-realm/')) {
-    const record = { view: this.host, frame: child, engine: undefined, sent: [], received: [], ticks: 0, adopted: [], exports: undefined, instance: undefined, pointer: undefined, freed: 0, deliver: undefined, deliverToEngine: undefined }
+    const record = { view: this.host, frame: child, engine: undefined, sent: [], received: [], ticks: 0, adopted: [], exports: undefined, instance: undefined, pointer: undefined, freed: 0, deliver: undefined, deliverToEngine: undefined, calls: undefined }
     engines.push(record)
     child.addEventListener('load', () => tapEngine(record, child.contentWindow), { capture: true, once: true })
   }
@@ -116,6 +117,7 @@ function tapEngine(record, realm) {
         }
       },
     })
+    record.calls = calls
     record.deliverToEngine = (message) => {
       record.sent.push(message)
       window.engineSent?.(record, message)

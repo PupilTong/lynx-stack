@@ -39,7 +39,7 @@ macro_rules! member {
   };
 }
 
-fn node(function: &str, value: f64, index: usize) -> Result<NodeId, JsError> {
+pub(super) fn node(function: &str, value: f64, index: usize) -> Result<NodeId, JsError> {
   host(parse_node_id_f64(function, value, index))
 }
 

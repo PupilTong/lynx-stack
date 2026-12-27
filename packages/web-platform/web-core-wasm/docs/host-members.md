@@ -112,6 +112,30 @@ A main-thread script that uses one of these fails at the call, with the member's
 goes on otherwise: a synchronous load of a URL outside every installed container (`lynx.loadScript`);
 native-module ES modules (`lynx:<name>`); canvas.
 
+## What an inspector asks
+
+These exports of the engine (`src/binding/inspect.rs`) are no host members: no
+built-in calls them. They are for an inspector on the page, which is not built
+yet. It names a node by the node number the members above use.
+
+| Export                                                                  | Answer                                                                                                             |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `nodeOf`                                                                | the node of a wire number; `wireId` is the other direction                                                         |
+| `nodeType`, `nodeText`                                                  | the DOM's `nodeType` (11 for a shadow root); the text of a text node                                               |
+| `childNodeIds`, `shadowRoot`, `shadowHost`                              | every child with the text nodes; the two directions between a host and its shadow root                             |
+| `boxModel`                                                              | the content, padding, border and margin quads and the size, 34 numbers; it throws for a node without a box         |
+| `matchedStyles`                                                         | the inline declarations and the matched rules, one flat list of strings, which `ts/shared/matched-styles.ts` reads |
+| `createInspectorSheet`, `replaceInspectorSheet`, `removeInspectorSheet` | a style sheet of CSS text, named by a number                                                                       |
+
+The text a card shows is mostly no text node: `raw-text` is an element with a
+`text` attribute. The text nodes are those of a text field's shadow tree.
+
+An edit changes the page, so it goes through the engine's program:
+`RealmCalls.createInspectorSheet`, `replaceInspectorSheet`,
+`removeInspectorSheet` and `setInlineStyleText`, which sets the `style`
+attribute, each flush after the change. An inspector sheet stands after the
+sheets mounted before it and before the injected style.
+
 ## Loads
 
 A bundle a card loads is fetched for its element, whose `fetch` event is dispatched

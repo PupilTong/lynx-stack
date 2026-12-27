@@ -49,6 +49,9 @@
 //   updates with different keys both threads have the same global props.
 // - A Lynx XML card with a `<page>` and a main-thread script: web-core's
 //   lowering loads the script with `__LoadLepusChunk(name)`.
+// - What an inspector reads of the engine (`src/binding/inspect.rs`), and its
+//   edits through `RealmCalls`: a sheet and an inline style reach the drawn
+//   element without a flush of the card's, and a removed sheet leaves it.
 //
 // With `--measure` it also types characters into a field whose
 // `input-filter` refuses them, 60 of each kind, and prints how many a frame
@@ -69,6 +72,7 @@ import {
   waitFor,
 } from './chrome-check.ts';
 import { ENGINE_TAP, inEngine } from './engine-tap.ts';
+import { readMatchedStyles } from '../ts/shared/matched-styles.ts';
 
 const CARD = 'web-core-wasm-page';
 const packages = path.resolve(
@@ -1000,6 +1004,124 @@ async function checkMarkupPage(): Promise<void> {
   await close('markup');
 }
 
+async function checkInspector(): Promise<void> {
+  await open('inspected');
+  await inEngine(
+    `void (() => {
+      const page = __GetPageElement()
+      const box = __CreateView(0)
+      __SetID(box, 'box')
+      __SetClasses(box, 'box')
+      __SetInlineStyles(box, 'position: absolute; width: 40px; height: 30px')
+      const field = __CreateElement('x-input', 0)
+      __AppendElement(page, box)
+      __AppendElement(page, field)
+      __FlushElementTree()
+    })()`,
+    'inspected',
+  );
+  await waitFor(
+    `document.getElementById('inspected').shadowRoot.querySelector('#box') !== null`,
+    'the inspected box is drawn',
+  );
+  await evaluate(`void (() => {
+    const { engine, calls } = engineOf('inspected')
+    window.inspected = { engine, calls }
+    inspected.drawn = () => {
+      const element = document.getElementById('inspected').shadowRoot.querySelector('#box')
+      return [element.getBoundingClientRect().width, getComputedStyle(element).opacity].join(' ')
+    }
+    const page = engine.createPage()
+    const [box, field] = Array.from(engine.childNodeIds(page)).slice(-2)
+    Object.assign(inspected, { page, box, field })
+  })()`);
+  same(
+    await evaluate(`(() => {
+      const { engine, page, box, field } = inspected
+      const root = engine.shadowRoot(field)
+      const texts = []
+      const walk = (node) => { if (engine.nodeType(node) === 3) texts.push(typeof engine.nodeText(node)); engine.childNodeIds(node).forEach(walk) }
+      walk(root)
+      return [
+        engine.nodeOf(engine.wireId(box)) === box,
+        engine.nodeOf(4294967294) === undefined,
+        [engine.parentNode(page), page, root].map((node) => engine.nodeType(node)),
+        engine.shadowHost(root) === field,
+        engine.shadowRoot(box) === undefined,
+        engine.nodeText(box) === undefined,
+        texts.length > 0 && texts.every((type) => type === 'string'),
+      ]
+    })()`),
+    [true, true, [9, 1, 11], true, true, true, true],
+    'an inspector finds the nodes of the card, those of a shadow tree included',
+  );
+  same(
+    await evaluate(`(() => {
+      const { engine, box } = inspected
+      const model = engine.boxModel(box)
+      const thrown = (run) => { try { run(); return 'nothing' } catch (error) { return error.message } }
+      const gone = engine.createElement('view')
+      engine.dropElement(gone)
+      return [model.length, ...model.slice(-2), thrown(() => engine.nodeType(gone)), thrown(() => engine.removeInspectorSheet(7))]
+    })()`),
+    [
+      34,
+      40,
+      30,
+      'Engine.nodeType received a stale node id',
+      'no inspector sheet has the number 7',
+    ],
+    'the box model is 34 numbers, and what names nothing throws',
+  );
+
+  const sheet = await evaluate<number>(
+    `inspected.sheet = inspected.calls.createInspectorSheet('.other {} .box { opacity: 0.5; width: 60px !important }')`,
+  );
+  await waitFor(
+    `inspected.drawn() === '60 0.5'`,
+    'a sheet of the inspector is drawn',
+  );
+  const { inline, rules } = readMatchedStyles(
+    await evaluate<string[]>(`inspected.engine.matchedStyles(inspected.box)`),
+  );
+  same(
+    inline.map(({ name, value }) => `${name}: ${value}`),
+    ['position: absolute', 'width: 40px', 'height: 30px'],
+    'the matched styles have the inline declarations',
+  );
+  same(rules.at(-1), {
+    origin: 'author',
+    sheet: { number: sheet, index: 1 },
+    selectors: [{ text: '.box', matches: true }],
+    declarations: [
+      { name: 'opacity', value: '0.5', important: false },
+      { name: 'width', value: '60px', important: true },
+    ],
+  }, 'and the rule of the sheet last, by its number and index');
+  check(
+    rules[0]?.origin === 'user-agent' && rules[0].sheet === undefined,
+    'and a rule of the engine without a sheet first',
+  );
+
+  await evaluate(
+    `inspected.calls.replaceInspectorSheet(inspected.sheet, '.box { opacity: 0.25 }')`,
+  );
+  await waitFor(`inspected.drawn() === '40 0.25'`, 'its other text is drawn');
+  await evaluate(
+    `inspected.calls.setInlineStyleText(inspected.box, 'position: absolute;  width: 50px !important')`,
+  );
+  await waitFor(`inspected.drawn() === '50 0.25'`, 'an inline style is drawn');
+  same(
+    await evaluate(`inspected.engine.getAttribute(inspected.box, 'style')`),
+    'position: absolute;  width: 50px !important',
+    'and read as it was written',
+  );
+  await evaluate(`inspected.calls.removeInspectorSheet(inspected.sheet)`);
+  await waitFor(`inspected.drawn() === '50 1'`, 'a removed sheet is gone');
+  same(await evaluate(`errors`), [], 'no error of the inspected view');
+  await close('inspected');
+}
+
 /** Types what the filter refuses and counts the edits a frame painted. */
 async function measureRefused(): Promise<void> {
   await open('refused');
@@ -1157,6 +1279,7 @@ await runCheckPage({
     await checkModules();
     await checkPolicy();
     await checkMarkupPage();
+    await checkInspector();
     if (process.argv.includes('--measure')) await measureRefused();
   },
 });

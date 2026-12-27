@@ -185,7 +185,7 @@ fn wide_and_translucent() -> Vec<u8> {
   )
 }
 
-fn shown_card(sections: &BundleSections) -> (Page, NodeId) {
+pub(super) fn shown_card(sections: &BundleSections) -> (Page, NodeId) {
   let mut page = Page::new("");
   page.engine.load_bundle(sections).expect("decodes");
   let view = page.el(ROOT, "view", "");

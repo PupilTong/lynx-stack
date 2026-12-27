@@ -149,6 +149,10 @@ export const calls: RealmCalls = {
   },
   installContainer: host.installContainer,
   replaceEntrySheet: host.replaceEntrySheet,
+  createInspectorSheet: host.createInspectorSheet,
+  replaceInspectorSheet: host.replaceInspectorSheet,
+  removeInspectorSheet: host.removeInspectorSheet,
+  setInlineStyleText: host.setInlineStyleText,
   evaluateComponent(url, name) {
     host.call(() => {
       runtime('__WebCoreWasmEvaluateComponent')(url, name);
