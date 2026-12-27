@@ -13,6 +13,7 @@ members = [
   "packages/web-platform/web-core-engine",
   "packages/web-platform/web-core-layout",
   "packages/web-platform/web-core-style-engine",
+  "packages/web-platform/web-core-style-info",
   "packages/web-platform/web-core-wasm",
   "packages/web-platform/web-elements",
 ]
