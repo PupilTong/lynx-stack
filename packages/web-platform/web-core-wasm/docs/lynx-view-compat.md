@@ -702,6 +702,11 @@ page has only what the engine draws, so the card is read from the engine
   mark at its full width, and the runtime has the browser draw it so
   (`text-spacing-trim: space-all`): the same text is 288 px wide. A line with
   such punctuation is therefore wider than web-core's and can break elsewhere.
+- **Text that is cut.** `text-maxline` clamps the wrapped paragraph, with the
+  value 1 too, and text cut by it or by `text-maxlength` ends in a marker only
+  under `text-overflow: ellipsis`. web-core draws the marker without it, and
+  lays a text with `text-maxline` 1 out on one line that does not wrap, unless the
+  text has an `inline-truncation` or `tail-color-convert="false"`.
 - **Text fields** (`x-input`, `x-textarea` and their `-ng` names). The field
   is a box of the engine and the browser's control lies over it, down to its
   border ([`docs/text-field.md`](text-field.md), which also lists how what is
@@ -727,6 +732,17 @@ page has only what the engine draws, so the card is read from the engine
     name.
   - `caret-color` has no effect: this workspace's stylo build does not have the
     property. The caret has the text's colour.
+- **Not supported:** the page configuration `enableCSSSelector: false`, whose
+  style sheet web-core applies by class name in the main thread, and the unit
+  `ppx`, whose declaration is dropped.
+- **`setNativeProps({ text })` on a `text`** replaces all its contents. web-core
+  sets the first raw text and keeps nested texts.
+- **Deprecated linear properties.** `linear-gravity`, `linear-cross-gravity` and
+  `linear-layout-gravity` have no effect, where web-core still applies them.
+  `justify-content`, `align-items` and `align-self` say the same.
+- **`justify-content`: `start` and `end`** follow the writing mode in a flex
+  container, as css-align-3 says, and so differ from `flex-start` and
+  `flex-end` under a reversed `flex-direction`.
 - **Overlays** (`overlay`, `x-overlay-ng`). An overlay covers the
   `<lynx-view-exp>`, where web-core's covers the browser window. The two are the same for a view that fills the window. In a
   smaller view the overlay has the view's rectangle: it is above everything

@@ -64,3 +64,7 @@ The `check:*` scripts open the built package in an installed Google Chrome
 (`--chrome <path>` or the variable `CHROME` names another), and `check` runs
 all of them. The Rust tests and the checks read the cards of
 `@lynx-js/web-core-wasm-fixtures`, which the build compiles.
+
+`@lynx-js/web-core-wasm-e2e` (`packages/web-platform/web-core-wasm-e2e`) runs
+`web-core-e2e`'s Playwright suite against the built package, and against web-core for the
+expected images. Its README says how.
