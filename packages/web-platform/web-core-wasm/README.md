@@ -1,0 +1,39 @@
+# @lynx-js/web-core-wasm
+
+An experimental browser runtime for Lynx cards, behind a `<lynx-view>` element
+with the interface of `@lynx-js/web-core`. An engine compiled to WebAssembly
+(`src/`, over `web-core-engine`) reads the card's `.web.bundle`, computes style
+and layout, and sends UI ops. The page's code (`ts/`) applies them to plain HTML
+elements. The card's main-thread script runs in a hidden frame of the view, its
+background script in a Worker. The package is private and not published.
+
+- `docs/lynx-view-compat.md`: the interface against web-core's.
+- `docs/ui-ops.md`: the format of the ops.
+- `docs/host-members.md`: what the script realms ask of their host.
+- `docs/text-field.md`: text fields.
+
+## Build
+
+From the repository root:
+
+```sh
+pnpm turbo build --filter @lynx-js/web-core-wasm
+```
+
+`build:wasm` writes `binary/engine`, `build` writes `dist`. When a change of the
+engine's exports makes `build:wasm` fail, copy `binary/engine/web_core_wasm.d.ts`
+to `ts/engine/`.
+
+## Test
+
+```sh
+cargo test -p web-core-wasm --all-features
+pnpm --filter @lynx-js/web-core-wasm test:type
+pnpm --filter @lynx-js/web-core-wasm test
+pnpm --filter @lynx-js/web-core-wasm test:builtins
+pnpm --filter @lynx-js/web-core-wasm check:runtime
+```
+
+The `check:*` scripts open the built package in an installed Google Chrome
+(`--chrome <path>` names another). The Rust tests and the checks read the cards
+of `@lynx-js/web-core-wasm-fixtures`, which the build compiles.

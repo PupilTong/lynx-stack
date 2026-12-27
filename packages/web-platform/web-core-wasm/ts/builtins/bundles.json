@@ -1,0 +1,44 @@
+{
+  "bundles": {
+    "web-core-wasm:core": [
+      "web-core-wasm:event-target",
+      "web-core-wasm:cross-thread-context",
+      "web-core-wasm:record",
+      "web-core-wasm:diagnostics",
+      "web-core-wasm:future",
+      "web-core-wasm:timers",
+      "web-core-wasm:abort",
+      "web-core-wasm:animation-frame",
+      "web-core-wasm:system-info",
+      "web-core-wasm:performance",
+      "web-core-wasm:section-url",
+      "web-core-wasm:bundle-fetch",
+      "web-core-wasm:module",
+      "web-core-wasm:selector-query",
+      "web-core-wasm:intersection-observer-module",
+      "web-core-wasm:lynx-modules",
+      "web-core-wasm:global-event-emitter"
+    ],
+    "web-core-wasm:main-thread": [
+      "web-core-wasm:runtime",
+      "web-core-wasm:element",
+      "web-core-wasm-internal",
+      "web-core-wasm:frame-boot",
+      "web-core-wasm:frame",
+      "web-core-wasm:intersection-observer"
+    ],
+    "web-core-wasm:worker-thread": [
+      "web-core-wasm:worker",
+      "web-core-wasm:websocket",
+      "web-core-wasm:event-source",
+      "web-core-wasm:native-modules"
+    ],
+    "web-core-wasm:background-thread": [
+      "web-core-wasm:bts-runtime",
+      "web-core-wasm:bts"
+    ]
+  },
+  "unbundled": {
+    "web-core-wasm:native-modules": ["main"]
+  }
+}

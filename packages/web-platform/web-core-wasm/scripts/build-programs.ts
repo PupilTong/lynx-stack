@@ -1,0 +1,278 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+//
+// Bundles the package's three programs with esbuild: the engine's
+// (`ts/engine-realm/index.ts` to `dist/engine-realm/`), a classic script a
+// view's hidden frame runs; the BTS Worker's (`ts/background/index.ts` to
+// `dist/background/`); and the Worker's that compiles the engine's functions
+// (`ts/warm-up/index.ts` to `dist/warm-up/`).
+//
+// The first two carry the built-ins of `ts/builtins` their realm runs: each
+// engine name (`web-core-wasm:runtime`) resolves to the source file the
+// directory's `tsconfig.json` maps it to, so this script holds no second list.
+// Which modules a program carries, and in which order they evaluate, is
+// `bundles.json`'s: the engine's gets the `core` and `main-thread` bundles and
+// what the main thread registers unbundled (`web-core-wasm:native-modules`),
+// the BTS the `core`, `worker-thread` and `background-thread` bundles. The
+// script writes that list as one module, `web-core-wasm:builtins`, which
+// imports each module in that order and names its namespace.
+//
+// The host modules the built-ins import (`web-core-wasm-internal:host` and the
+// rest) resolve to this package's TypeScript for that realm
+// (`ts/engine-realm/host/`, `ts/background/host/`). A built-in whose behaviour
+// here is the browser's own rather than the shared module's is replaced the
+// same way, by its engine name; the replacement importing that name gets the
+// shared module. The wasm-bindgen glue is a part of the sample's program; the
+// engine's gets its engine from the page, which loads the glue as a file of its
+// own (`ts/runtime/engine-instance.ts`).
+//
+// The two import their realm dynamically, after the startup data has arrived.
+// The output is not split into chunks, so the realm is a part of the program's
+// one file, which esbuild evaluates at that import: a program is one request,
+// and the built-ins are evaluated when the card needs them.
+//
+// A BTS Worker holds several cards, and the browser evaluates a module once per
+// Worker. So a card's program (`ts/background/card.ts`: the built-ins and this
+// package's host for one card) is written as one function of its global,
+// `evaluateCard(globalThis)`, in `card.js`, which the Worker's entry imports as
+// `web-core-wasm:card` and calls per card (`ts/background/index.ts`). esbuild's
+// `iife` output is that function's body: each module's variables are locals of
+// it, a dynamic import inside the program is a lazily evaluated part of it, and
+// the parameter is what the sources write as `globalThis`. The text is not
+// otherwise read or changed. The page's import of the glue is corrected here
+// too: `tsc` puts a call around the argument of an `import()` that is no
+// literal (`rewriteRelativeImportExtensions`), and rspack reads `webpackIgnore`
+// only in front of the argument itself. The sample's card is Lynx XML that
+// `@lynx-js/web-core/encode` makes a `.web.bundle`.
+
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { encodeLynxXML } from '@lynx-js/web-core/encode';
+import { build, type BuildOptions, type Plugin } from 'esbuild';
+import ts from 'typescript';
+
+const crate = fileURLToPath(new URL('..', import.meta.url));
+const sources = path.join(crate, 'ts/builtins');
+
+interface Bundles {
+  bundles: Record<string, string[]>;
+  unbundled: Record<string, string[]>;
+}
+
+const layout = JSON.parse(
+  readFileSync(path.join(sources, 'bundles.json'), 'utf8'),
+) as Bundles;
+
+/** The `paths` of the built-ins' `tsconfig.json`. */
+function sourcePaths(): Map<string, string> {
+  const file = path.join(sources, 'tsconfig.json');
+  const { config } = ts.readConfigFile(
+    file,
+    (name) => ts.sys.readFile(name),
+  ) as {
+    config: { compilerOptions: { paths: Record<string, string[]> } };
+  };
+  const paths = new Map<string, string>();
+  for (const [name, [target]] of Object.entries(config.compilerOptions.paths)) {
+    if (target !== undefined) paths.set(name, path.join(sources, target));
+  }
+  return paths;
+}
+
+const builtinPaths = sourcePaths();
+
+interface Program {
+  /** One module; a classic script; or one function of the global, named so, when its module state is one call's. */
+  as: 'module' | 'script' | { perCard: string };
+  entry: string;
+  /** The output, from the crate's directory. */
+  outfile: string;
+  bundles: string[];
+  thread: string;
+  hosts: Record<string, string>;
+}
+
+function builtinsModule(program: Program): string {
+  const bundles: Record<string, string[]> = {};
+  for (const name of program.bundles) {
+    const members = layout.bundles[name];
+    if (members === undefined) {
+      throw new Error(`bundles.json has no bundle ${name}`);
+    }
+    bundles[name] = members;
+  }
+  const unbundled = Object.entries(layout.unbundled)
+    .filter(([, threads]) => threads.includes(program.thread))
+    .map(([name]) => name);
+  const names = [...Object.values(bundles).flat(), ...unbundled];
+  const imports = names.map((name, index) =>
+    `import * as m${String(index)} from ${JSON.stringify(name)};`
+  );
+  const entries = names.map((name, index) =>
+    `  ${JSON.stringify(name)}: m${String(index)},`
+  );
+  return [
+    ...imports,
+    `export const modules = {\n${entries.join('\n')}\n};`,
+    `export const bundles = ${JSON.stringify(bundles)};`,
+    '',
+  ].join('\n');
+}
+
+function resolver(program: Program): Plugin {
+  return {
+    name: 'web-core-wasm-builtins',
+    setup(setup) {
+      setup.onResolve(
+        { filter: /^web-core-wasm:builtins$/ },
+        () => ({ path: 'builtins', namespace: 'web-core-wasm' }),
+      );
+      setup.onLoad({ filter: /.*/, namespace: 'web-core-wasm' }, () => ({
+        contents: builtinsModule(program),
+        loader: 'js',
+        resolveDir: crate,
+      }));
+      setup.onResolve(
+        { filter: /^web-core-wasm:card$/ },
+        () => ({ path: './card.js', external: true }),
+      );
+      setup.onResolve(
+        { filter: /^web-core-wasm(-internal)?(:.*)?$/ },
+        (args) => {
+          const host = program.hosts[args.path];
+          if (
+            host !== undefined && path.join(crate, host) !== args.importer
+          ) return { path: path.join(crate, host) };
+          const builtin = builtinPaths.get(args.path);
+          if (builtin !== undefined) return { path: builtin };
+          return {
+            errors: [{
+              text:
+                `${args.path} is neither a built-in nor a host module of this program`,
+            }],
+          };
+        },
+      );
+      setup.onResolve(
+        { filter: /\/engine\/web_core_wasm\.js$/ },
+        () => ({ path: path.join(crate, 'dist/engine/web_core_wasm.js') }),
+      );
+      setup.onLoad({ filter: /\.xml$/ }, ({ path: file }) => {
+        const encoded = encodeLynxXML(readFileSync(file, 'utf8'));
+        if (!encoded.success) throw new Error(`${file}: ${encoded.message}`);
+        return { contents: encoded.buffer, loader: 'binary' };
+      });
+    },
+  };
+}
+
+const programs: Program[] = [
+  {
+    entry: 'ts/engine-realm/index.ts',
+    as: 'script',
+    outfile: 'dist/engine-realm/index.js',
+    bundles: ['web-core-wasm:core', 'web-core-wasm:main-thread'],
+    thread: 'main',
+    hosts: {
+      'web-core-wasm:diagnostics': 'ts/shared/diagnostics.ts',
+      'web-core-wasm:frame': 'ts/engine-realm/frame.ts',
+      'web-core-wasm-internal:host': 'ts/engine-realm/host/host.ts',
+      'web-core-wasm-internal:native-modules':
+        'ts/engine-realm/host/native-modules.ts',
+    },
+  },
+  {
+    entry: 'ts/background/index.ts',
+    as: 'module',
+    outfile: 'dist/background/index.js',
+    bundles: [],
+    thread: 'worker',
+    hosts: {},
+  },
+  {
+    entry: 'ts/background/card.ts',
+    as: { perCard: 'evaluateCard' },
+    outfile: 'dist/background/card.js',
+    bundles: [
+      'web-core-wasm:core',
+      'web-core-wasm:worker-thread',
+      'web-core-wasm:background-thread',
+    ],
+    thread: 'worker',
+    hosts: {
+      'web-core-wasm:bts': 'ts/background/bts.ts',
+      'web-core-wasm:diagnostics': 'ts/shared/diagnostics.ts',
+      'web-core-wasm:event-source': 'ts/background/host/network.ts',
+      'web-core-wasm:websocket': 'ts/background/host/network.ts',
+      'web-core-wasm-internal:host': 'ts/background/host/host.ts',
+      'web-core-wasm-internal:worker': 'ts/background/host/worker.ts',
+      'web-core-wasm-internal:native-modules':
+        'ts/background/host/native-modules.ts',
+    },
+  },
+  {
+    entry: 'ts/warm-up/index.ts',
+    as: 'module',
+    outfile: 'dist/warm-up/index.js',
+    bundles: [],
+    thread: 'worker',
+    hosts: {},
+  },
+];
+
+function output({ entry, outfile, as }: Program): BuildOptions {
+  const files = { entryPoints: [entry], outfile };
+  if (as === 'module') return { ...files, format: 'esm' };
+  if (as === 'script') return { ...files, format: 'iife' };
+  return {
+    ...files,
+    format: 'iife',
+    globalName: 'card',
+    banner: { js: `export function ${as.perCard}(globalThis) {` },
+    footer: { js: 'return card;\n}' },
+  };
+}
+
+for (const program of programs) {
+  const result = await build({
+    absWorkingDir: crate,
+    ...output(program),
+    bundle: true,
+    platform: 'browser',
+    target: 'chrome135',
+    define: { LAYOUT_OUTPUT: 'true' },
+    keepNames: true,
+    logLevel: 'warning',
+    loader: { '.ttf': 'binary' },
+    metafile: true,
+    plugins: [resolver(program)],
+  });
+  console.log(
+    `${program.outfile}: ${
+      String(result.metafile.outputs[program.outfile]?.bytes)
+    } bytes of JavaScript`,
+  );
+}
+
+const importer = path.join(crate, 'dist/runtime/engine-instance.js');
+const emitted = readFileSync(importer, 'utf8');
+const direct = emitted.replace(
+  /import\(__rewriteRelativeImportExtension\(([^]*?)\)\);/,
+  'import($1);',
+);
+if (direct === emitted) {
+  throw new Error(
+    `${importer}: the import of the glue is not what tsc writes for it`,
+  );
+}
+writeFileSync(importer, direct);
+
+// The font in the sample's program, whose licence asks for its text beside a
+// copy.
+copyFileSync(
+  path.resolve(crate, '../web-core-layout/tests/fixtures/Ahem.LICENSE.md'),
+  path.join(crate, 'dist/warm-up/Ahem.LICENSE.md'),
+);
