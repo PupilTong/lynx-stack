@@ -50,8 +50,7 @@
     "check:scroll": "node scripts/scroll-check.ts",
     "check:text-control": "node scripts/text-control-check.ts",
     "check:web-view": "node scripts/web-view-check.ts",
-    "test": "node --test scripts/ops.test.ts scripts/microtask-delivery.test.ts scripts/font-file.test.ts",
-    "test:builtins": "rstest run",
+    "test": "rstest run",
     "test:type": "tsc -b"
   },
   "dependencies": {

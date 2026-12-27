@@ -6,7 +6,7 @@
 // the applier check sends to Chrome and the reader tests corrupt. The
 // product's writer is the engine's Rust `OpWriter`; the byte agreement
 // between the two formats is pinned by `tests/data/ops-v3.bin`, which the
-// Rust writer produces and `ops.test.ts` decodes. This file is not part of
+// Rust writer produces and `tests/runtime/ops.test.ts` decodes. This file is not part of
 // the package's `dist`.
 
 import {

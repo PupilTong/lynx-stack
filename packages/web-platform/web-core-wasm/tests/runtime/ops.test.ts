@@ -4,14 +4,11 @@
 //
 // The TypeScript reader against the Rust writer's fixture, the skip rule, and
 // every malformed-buffer case.
-//
-//   node --test scripts/ops.test.ts
 
-import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+
+import { expect, test } from '@rstest/core';
 
 import {
   LAYOUT_CONTAINED,
@@ -24,19 +21,16 @@ import {
   type UiOpDecodeReason,
   UiOpFlush,
   type UiOpVisitor,
-} from '../ts/ops.ts';
+} from '../../ts/ops.ts';
 import type {
   ExportedEffect,
   ExportedTimeline,
-} from '../ts/runtime/exported-animations.ts';
-import type { ScrollOp } from '../ts/scroll/ops.ts';
-import type { StickyRect } from '../ts/scroll/sticky.ts';
-import { Encoder, kindNames } from './encoder.ts';
+} from '../../ts/runtime/exported-animations.ts';
+import type { ScrollOp } from '../../ts/scroll/ops.ts';
+import type { StickyRect } from '../../ts/scroll/sticky.ts';
+import { Encoder, kindNames } from '../../scripts/encoder.ts';
 
-const data = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '../tests/data',
-);
+const data = path.resolve(import.meta.dirname, '../data');
 
 function quote(text: string): string {
   return JSON.stringify(text);
@@ -250,33 +244,29 @@ function fixture(): ArrayBuffer {
 test('the Rust writer fixture decodes to the op list the Rust reader dumps', () => {
   const expected = readFileSync(path.join(data, 'ops-v3.txt'), 'utf8').trimEnd()
     .split('\n');
-  assert.deepEqual(dump(fixture()), expected);
-  assert.equal(expected.length, 55);
-  assert.equal(
-    expected[14],
+  expect(dump(fixture())).toStrictEqual(expected);
+  expect(expected.length).toBe(55);
+  expect(expected[14]).toBe(
     'set-layout 1 x=10.5 y=-4 w=200 h=120.25 padding=1,2,3,4 border=5,6,7,8',
   );
-  assert.equal(
-    expected[15],
+  expect(expected[15]).toBe(
     'set-layout 2 x=10.5 y=-4 w=200 h=120.25 padding=1,2,3,4 border=5,6,7,8 fixed extent=300,960.5',
   );
-  assert.equal(expected[21], 'insert view 4 before=none');
-  assert.equal(
-    expected[48],
+  expect(expected[21]).toBe('insert view 4 before=none');
+  expect(expected[48]).toBe(
     'set-layout 1 x=10.5 y=-4 w=200 h=120.25 padding=1,2,3,4 border=5,6,7,8 contained',
   );
-  assert.equal(
-    expected[50],
+  expect(expected[50]).toBe(
     'set-loose-text 2 "Hello wörld\\n" [at=5 held=1 breaks=true] [at=11 held=0 breaks=false]',
   );
-  assert.equal(expected[54], 'finish 1');
+  expect(expected[54]).toBe('finish 1');
 });
 
 test('strings are decoded once per flush', () => {
   const flush = new UiOpFlush(fixture());
-  assert.equal(flush.string(0), 'id');
-  assert.equal(flush.string(0), flush.string(0));
-  assert.equal(flush.stringCount, 33);
+  expect(flush.string(0)).toBe('id');
+  expect(flush.string(0)).toBe(flush.string(0));
+  expect(flush.stringCount).toBe(33);
 });
 
 test('the TypeScript encoder agrees with the reader', () => {
@@ -317,7 +307,7 @@ test('the TypeScript encoder agrees with the reader', () => {
     .setFieldSelection(5, 1, 2, 3, 4)
     .setFieldFocus(5, false)
     .finish(true);
-  assert.deepEqual(dump(buffer), [
+  expect(dump(buffer)).toStrictEqual([
     'flush 0',
     'create 3 box',
     'set-text 3 | baseline=12 [x=1 w=2 "ab" style=""]',
@@ -330,35 +320,34 @@ test('the TypeScript encoder agrees with the reader', () => {
     'set-field-focus 5 false',
     'finish 1',
   ]);
-  assert.equal(new UiOpFlush(encoder.finish()).sequence, 1);
+  expect(new UiOpFlush(encoder.finish()).sequence).toBe(1);
 });
 
 test('a set of animations is read whole or refused', () => {
-  assert.deepEqual(dump(new Encoder().raw(34, [1, 0]).finish()), [
+  expect(dump(new Encoder().raw(34, [1, 0]).finish())).toStrictEqual([
     'flush 0',
     'set-animations 1',
     'finish 0',
   ]);
   for (const operands of [[1, 1], [1, 1, 9], [1, 1, 0, 0, 0]]) {
-    assert.throws(
-      () => dump(new Encoder().raw(34, operands).finish()),
-      (error) =>
-        error instanceof UiOpDecodeError && error.reason === 'malformed-op',
-    );
+    rejects(new Encoder().raw(34, operands).finish(), 'malformed-op');
   }
 });
 
 test('unknown opcodes are skipped and trailing operands ignored', () => {
   const buffer = new Encoder().raw(200, [1, 2, 3]).raw(4, [9, 99]).finish();
-  assert.deepEqual(dump(buffer), ['flush 0', 'destroy 9', 'finish 0']);
+  expect(dump(buffer)).toStrictEqual(['flush 0', 'destroy 9', 'finish 0']);
 });
 
 function rejects(buffer: ArrayBuffer, reason: UiOpDecodeReason): void {
-  assert.throws(
-    () => dump(buffer),
-    (error: unknown) =>
-      error instanceof UiOpDecodeError && error.reason === reason,
-  );
+  let thrown: unknown;
+  try {
+    dump(buffer);
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBeInstanceOf(UiOpDecodeError);
+  expect((thrown as UiOpDecodeError).reason).toBe(reason);
 }
 
 function edited(

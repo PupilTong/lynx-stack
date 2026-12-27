@@ -56,7 +56,6 @@ to `ts/engine/`.
 cargo test -p web-core-wasm --all-features
 pnpm --filter @lynx-js/web-core-wasm test:type
 pnpm --filter @lynx-js/web-core-wasm test
-pnpm --filter @lynx-js/web-core-wasm test:builtins
 pnpm --filter @lynx-js/web-core-wasm check:runtime
 pnpm --filter @lynx-js/web-core-wasm check:cdp
 pnpm --filter @lynx-js/web-core-wasm check:gesture

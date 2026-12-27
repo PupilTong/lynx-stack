@@ -6,22 +6,22 @@
 // repository's fonts: the first font alone, table by table; the refusal of the
 // formats the engine cannot read; whether a font has a `wght` axis, over
 // tables written here; and the checked-in `missing-font.ttf`, which is what
-// `missing-font.ts` writes.
+// `scripts/missing-font.ts` writes.
 
-import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { test } from 'node:test';
 
-import { hasWeightAxis, sharedFontFile } from '../ts/runtime/font-file.ts';
-import { missingFont, missingFontPath } from './missing-font.ts';
+import { expect, test } from '@rstest/core';
+
+import { hasWeightAxis, sharedFontFile } from '../../ts/runtime/font-file.ts';
+import { missingFont, missingFontPath } from '../../scripts/missing-font.ts';
 
 const font = (name: string): Uint8Array<ArrayBuffer> =>
   new Uint8Array(
     readFileSync(
       path.join(
         import.meta.dirname,
-        '../../web-core-engine/tests/fixtures',
+        '../../../web-core-engine/tests/fixtures',
         name,
       ),
     ),
@@ -70,21 +70,19 @@ function collection(fonts: Uint8Array<ArrayBuffer>[]): ArrayBuffer {
 test('a collection gives its first font as a file of its own', () => {
   const [ahem, roboto] = [font('Ahem.ttf'), font('Roboto-Regular.ttf')];
   const own = sharedFontFile(collection([ahem, roboto]));
-  assert.deepEqual(tables(own), tables(ahem.buffer));
-  assert.ok(own.byteLength < ahem.length + 4 * tables(own).size);
+  expect(tables(own)).toStrictEqual(tables(ahem.buffer));
+  expect(own.byteLength).toBeLessThan(ahem.length + 4 * tables(own).size);
 });
 
 test('a single font is used as it is', () => {
   const { buffer } = font('Ahem.ttf');
-  assert.equal(sharedFontFile(buffer), buffer);
+  expect(sharedFontFile(buffer)).toBe(buffer);
 });
 
 test('a WOFF or WOFF2 file is refused', () => {
   for (const signature of ['wOFF', 'wOF2']) {
-    assert.throws(
-      () => sharedFontFile(new TextEncoder().encode(signature).buffer),
-      /reads no WOFF or WOFF2 file/,
-    );
+    expect(() => sharedFontFile(new TextEncoder().encode(signature).buffer))
+      .toThrow(/reads no WOFF or WOFF2 file/);
   }
 });
 
@@ -106,15 +104,14 @@ test('a wght axis is found in the fvar table alone', () => {
     });
     return file.buffer;
   };
-  assert.equal(hasWeightAxis(font('Roboto-Regular.ttf').buffer), false);
-  assert.equal(hasWeightAxis(variable('wdth')), false);
-  assert.equal(hasWeightAxis(variable('wdth', 'wght')), true);
-  assert.equal(hasWeightAxis(new ArrayBuffer(2)), false);
+  expect(hasWeightAxis(font('Roboto-Regular.ttf').buffer)).toBe(false);
+  expect(hasWeightAxis(variable('wdth'))).toBe(false);
+  expect(hasWeightAxis(variable('wdth', 'wght'))).toBe(true);
+  expect(hasWeightAxis(new ArrayBuffer(2))).toBe(false);
 });
 
 test('the font for characters without a font is the one its script writes', () => {
-  assert.deepEqual(
-    missingFont(),
+  expect(missingFont()).toStrictEqual(
     new Uint8Array(readFileSync(missingFontPath)),
   );
 });

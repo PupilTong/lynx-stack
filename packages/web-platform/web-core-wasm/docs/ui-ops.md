@@ -1095,6 +1095,6 @@ operands (for SetText: line and run counts that do not fit the record), and a
 `tests/data/ops-v3.bin` is a flush with every op, written by the Rust writer
 (`WEB_CORE_WASM_UPDATE_FIXTURES=1 cargo test -p web-core-wasm` rewrites it
 and its dump `ops-v3.txt`; a plain run fails when the writer no longer
-produces it). `scripts/ops.test.ts` decodes it with the TypeScript reader and
+produces it). `tests/runtime/ops.test.ts` decodes it with the TypeScript reader and
 compares the result with `ops-v3.txt`. The same variable rewrites
 `tests/data/forwarded-base.json` ("Forwarded values").

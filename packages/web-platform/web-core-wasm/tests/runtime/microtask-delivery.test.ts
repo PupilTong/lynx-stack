@@ -5,16 +5,15 @@
 // The delivery rule between a view and its engine
 // (`ts/runtime/microtask-delivery.ts`), without a browser.
 
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import { expect, test } from '@rstest/core';
 
-import { deliverInMicrotasks } from '../ts/runtime/microtask-delivery.ts';
+import { deliverInMicrotasks } from '../../ts/runtime/microtask-delivery.ts';
 
 test('messages arrive in order, not inside the call that posts them, and before the next task', async () => {
   const log: string[] = [];
   let inside = 0;
   const handling = (what: string, run: () => void): void => {
-    assert.equal(inside, 0, `${what} is handled inside another`);
+    expect(inside, `${what} is handled inside another`).toBe(0);
     inside += 1;
     log.push(what);
     run();
@@ -38,7 +37,7 @@ test('messages arrive in order, not inside the call that posts them, and before 
   toEngine('two');
   log.push('posted');
   await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.deepEqual(log, [
+  expect(log).toStrictEqual([
     'posted',
     'engine one',
     'engine two',

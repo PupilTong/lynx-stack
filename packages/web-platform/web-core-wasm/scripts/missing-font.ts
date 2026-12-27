@@ -5,7 +5,7 @@
 // Writes `src/engine/missing-font.ttf`, the font text without a font is set in:
 // `node scripts/missing-font.ts`, after a change here. The file is checked in
 // because the engine includes it (`src/engine/text.rs`), also in its native
-// tests, and `font-file.test.ts` compares it with what this script makes.
+// tests, and `tests/runtime/font-file.test.ts` compares it with what this script makes.
 //
 // Every character that shows something has one glyph, the outline of a box, 1
 // em wide, the width a CJK font gives a character. A space is as wide and shows

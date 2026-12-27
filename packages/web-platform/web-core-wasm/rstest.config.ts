@@ -5,7 +5,7 @@
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
-  name: 'web-core-wasm/builtins',
+  name: 'web-platform/web-core-wasm',
   include: ['tests/{builtins,cdp,runtime}/*.test.ts'],
   // `LAYOUT_OUTPUT` is false, as unless a program defines it; a test of the other build stubs the global.
   unstubGlobals: true,
