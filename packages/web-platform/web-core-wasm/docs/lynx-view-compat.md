@@ -397,12 +397,28 @@ BTS Worker of its own. What differs:
   (`LynxUIText.m:627-646`). Android does the same for a nested text that has an
   event listener or an event property and answers the outer text for another
   (`ShadowNode.java:277-282`, `UITextUtils.java:103-128`).
+- **The Lynx names of main-thread code** are globals of the hidden frame, as in
+  web-core (`createMainThreadGlobalAPIs.ts`): the Element PAPI, `lynx`,
+  `SystemInfo`, `__globalProps`, `__OnLifecycleEvent`, `__LoadLepusChunk`,
+  `__QueryComponent`, `_AddEventListener`, `_ReportError`,
+  `_SetSourceMapRelease` and `_I18nResourceTranslation`. They are assigned
+  before the card's first line runs, and a function the card puts in the place of
+  one is what later bare calls use. What differs:
+  - `__Card__` (the card's URL), `NativeModules` (`undefined`),
+    `__LoadStyleSheet` and `__AdoptStyleSheet` are there too; in web-core reading
+    one is a `ReferenceError`.
+  - `__globalProps` is assigned again at `updateGlobalProps`, so code that has
+    already run reads the new props. In web-core it stays the first object.
+  - `__QueryComponent` reports a component that cannot be loaded with the
+    element's `error` event; in web-core that is an unhandled rejection. Neither
+    calls the callback.
 - **`navigator`, `postMessage` and `window` in main-thread code** read as
-  `undefined`, as in web-core. web-core declares them in the body
-  (`decode.worker.ts:27-28`: the first two with `const`, `window` with
-  `let`); here they are parameters of it. An assignment to `window` stays in
-  the body in both; one to `navigator` or `postMessage` throws a `TypeError`
-  in web-core and stays in the body here.
+  `undefined`, as in web-core, whose wrapper declares them the same way
+  (`markupResource.ts`): an assignment to `window` stays in the body, and one to
+  `navigator` or `postMessage` throws a `TypeError`. The wrapper here is this
+  runtime's own (`src/bundle/function_body.rs`) and declares them around the
+  function that holds the card's text, so a card that declares one of them at its
+  top level runs here; in web-core that is a syntax error.
 - **`console` in card code** is the console of the realm the code runs in,
   the view's hidden frame or the BTS Worker, and an argument reaches it as the
   value the card passed, as in web-core (`createChunkLoading.ts:129-132`).

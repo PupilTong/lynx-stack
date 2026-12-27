@@ -65,7 +65,10 @@ fn a_bundle_answers_its_entry_and_writes_its_boot() {
   let body = sources
     .main_thread_body(entry)
     .expect("the entry is a main-thread body");
-  assert!(body.starts_with("\"use strict\"; this.rebind("), "{body}");
+  assert!(
+    body.starts_with("\"use strict\"; const navigator = void 0"),
+    "{body}"
+  );
   let boot = sources
     .boot_text(Screen {
       ratio: 2.0,

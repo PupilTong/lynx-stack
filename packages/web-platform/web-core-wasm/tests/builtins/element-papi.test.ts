@@ -920,7 +920,7 @@ describe('installation', () => {
         '__WebCoreWasmComputedStyleMap',
         'CSSStyleValue',
         // Not a PAPI member: the lifecycle export the boot module
-        // constructs, which `MTS_CHUNK_PREAMBLE` does not import.
+        // constructs, which is no name a card has.
         'Document',
         // Nor these four: `web-core-wasm:frame-boot` chooses a frame realm's page
         // root, stops its exposure and waits for its last exposure records

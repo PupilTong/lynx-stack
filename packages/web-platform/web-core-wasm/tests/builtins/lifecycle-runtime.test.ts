@@ -116,12 +116,9 @@ rstest.mockRequire('web-core-wasm-internal:host', () => ({
   loadModuleSync: (url: string, parameters: string) =>
     loadModuleSync(url, parameters),
   settleFuture: () => undefined,
-  // No suite here fetches anything or waits; the runtime only needs these to
-  // exist, because `lynx.fetchBundle` and the `Future` class close over them
-  // as each evaluates.
-  fetchResource: () => {
-    throw new Error('no fetch in this suite');
-  },
+  // Every container is held: nothing here is fetched or waited for.
+  fetchResource: () => true,
+  resolveUrl: (url: string) => url,
   waitFuture: () => {
     throw new Error('no wait in this suite');
   },
@@ -143,19 +140,11 @@ rstest.mockRequire('web-core-wasm:performance', () => performance);
 
 /** What the mock host serves a load from, by the URL it is asked for. */
 const hostFiles = new Map<string, string>();
-/** The bodies among them, as the namespace of the module each one is. */
-const hostModules = new Map<string, object>();
 /** Every load, as the URL and the parameter list it was asked for. */
 const moduleLoads: [string, string][] = [];
 
 function loadModuleSync(url: string, parameters: string) {
   moduleLoads.push([url, parameters]);
-  // An ES module the engine compiled, linked
-  // and evaluated, answered as its namespace object.
-  const namespace = hostModules.get(url);
-  if (namespace !== undefined) {
-    return { url, kind: 'module' as const, value: namespace };
-  }
   const text = hostFiles.get(url);
   if (text === undefined) throw new Error(`cannot load '${url}'`);
   if (url.split(/[?#]/)[0]!.endsWith('.json')) {
@@ -200,15 +189,24 @@ beforeEach(() => {
 });
 
 describe('main-thread lifecycle runtime', () => {
-  it('puts the Element PAPI and lynx on the main-thread realm\'s global', () => {
+  it('assigns the Element PAPI and the Lynx names to the main-thread realm\'s global', () => {
     const global = globalThis as unknown as Record<string, unknown>;
-    expect(global['__FlushElementTree']).toBe(flushElementTree);
-    expect(global['lynx']).toBe(mts.lynx);
-    expect(mts.mainThreadGlobals()).toEqual({
+    const names = {
       __FlushElementTree: flushElementTree,
       lynx: mts.lynx,
-    });
-    for (const name of ['__FlushElementTree', 'lynx']) {
+      NativeModules: undefined,
+      _AddEventListener: mts._AddEventListener,
+      _ReportError: mts._ReportError,
+      _SetSourceMapRelease: mts._SetSourceMapRelease,
+      __OnLifecycleEvent: mts.__OnLifecycleEvent,
+      __LoadLepusChunk: mts.__LoadLepusChunk,
+      __LoadStyleSheet: mts.__LoadStyleSheet,
+      __AdoptStyleSheet: mts.__AdoptStyleSheet,
+      __QueryComponent: mts.__QueryComponent,
+    };
+    expect(mts.mainThreadGlobals()).toEqual(names);
+    for (const [name, value] of Object.entries(names)) {
+      expect(global[name], name).toBe(value);
       expect(Object.getOwnPropertyDescriptor(globalThis, name)).toMatchObject({
         writable: true,
         enumerable: true,
@@ -303,12 +301,11 @@ describe('main-thread lifecycle runtime', () => {
     scope.__webCoreWasmChunkRan = (...bindings: unknown[]) => {
       ran.push(bindings);
     };
-    // A chunk the host answers as a script, which no container's writer
-    // wrote: its bindings are the parameters of the body the host compiled,
-    // and its `var` is local to the call.
+    // What a chunk names is a global of the realm, and its `var` is local to
+    // the call.
     hostFiles.set(
       worklet,
-      '__webCoreWasmChunkRan(__Card__, lynx, __LoadStyleSheet, __WebCoreWasmQueryNodes);'
+      '__webCoreWasmChunkRan(__Card__, lynx, __LoadStyleSheet, __FlushElementTree);'
         + ' var chunkLocal = 1;',
     );
     hostFiles.set(escaped, '__webCoreWasmChunkRan();');
@@ -331,28 +328,14 @@ describe('main-thread lifecycle runtime', () => {
       mts.__Card__,
       mts.lynx,
       mts.__LoadStyleSheet,
-      queryNodes,
+      flushElementTree,
     ]);
     expect('chunkLocal' in scope).toBe(false);
-    // Every binding `MTS_CHUNK_PREAMBLE` imports is a parameter, PAPI included.
-    const parameters = moduleLoads[0]![1].split(', ');
-    expect(parameters).toEqual(expect.arrayContaining([
-      '__WebCoreWasmQueryNodes',
-      '__Card__',
-      'lynx',
-      'console',
-      'SystemInfo',
-      '__globalProps',
-      'NativeModules',
-      '_AddEventListener',
-      '_ReportError',
-      '_SetSourceMapRelease',
-      '__OnLifecycleEvent',
-      '__LoadLepusChunk',
-      '__LoadStyleSheet',
-      '__AdoptStyleSheet',
-    ]));
-    expect(new Set(parameters).size).toBe(parameters.length);
+    expect(moduleLoads.map(([, parameters]) => parameters)).toEqual([
+      '',
+      '',
+      '',
+    ]);
     expect(reportedErrors).not.toHaveBeenCalled();
 
     // A chunk of another component is neither loaded nor run.
@@ -360,41 +343,6 @@ describe('main-thread lifecycle runtime', () => {
     expect(mts.__LoadLepusChunk('worklet', { dynamicComponentEntry: 'absent' }))
       .toBe(false);
     expect(moduleLoads).toEqual([]);
-  });
-
-  it('calls a chunk answered as a module through its default export on every call', () => {
-    moduleLoads.length = 0;
-    reportedErrors.mockClear();
-    const url = 'https://example.test/page/main.js/compiled.js?version=2#entry';
-    const receivers: unknown[] = [];
-    // The engine's answer for a module: its namespace, evaluated once, whose
-    // default export is the chunk's script, called with no receiver.
-    hostModules.set(url, {
-      default: function(this: unknown, ...rest: unknown[]) {
-        receivers.push(this);
-        expect(rest).toEqual([]);
-      },
-    });
-    expect(mts.__LoadLepusChunk('compiled', {})).toBe(true);
-    expect(mts.__LoadLepusChunk('compiled', {})).toBe(true);
-    expect(receivers).toEqual([undefined, undefined]);
-    expect(moduleLoads.map(([loaded]) => loaded)).toEqual([url, url]);
-    expect(reportedErrors).not.toHaveBeenCalled();
-
-    // A default export that throws, or one that is not callable, is
-    // reported, and the chunk was found.
-    hostModules.set(url, {
-      default() {
-        throw Error('module chunk failed');
-      },
-    });
-    expect(mts.__LoadLepusChunk('compiled', {})).toBe(true);
-    expect(reportedErrors).toHaveBeenCalledTimes(1);
-    expect(reportedErrors.mock.calls[0]![1]).toContain('module chunk failed');
-    hostModules.set(url, { default: 1 });
-    expect(mts.__LoadLepusChunk('compiled', {})).toBe(true);
-    expect(reportedErrors).toHaveBeenCalledTimes(2);
-    hostModules.delete(url);
   });
 
   it('answers a chunk the host cannot load with false, and a chunk that fails with true', () => {
@@ -974,17 +922,12 @@ describe('a frame\'s realm', () => {
   });
 });
 
-// A view whose card bodies are function bodies: boot hands the runtime the
-// parameter list the host wrote, and the runtime loads the entry and each
-// section synchronously as a function of it, never importing one.
-describe('a realm of function bodies', () => {
+describe('the names a card reads', () => {
   let runtime: typeof mtsRuntime;
-  const PARAMETERS = '__Card__, lynx, __globalProps';
-  const REBIND = `this.rebind(function () { [${PARAMETERS}] = arguments; });`;
-  const scope = globalThis as unknown as {
-    __webCoreWasmEntrySeen?: () => unknown[];
-    __webCoreWasmSectionRuns?: number;
-    __webCoreWasmChunkRuns?: (() => unknown[])[];
+  const global = globalThis as unknown as Record<string, unknown>;
+  const card = 'app:///function/card.web.bundle';
+  const updateProps = (props: Record<string, unknown>) => {
+    runtime.__WebCoreWasmUpdateGlobalProps(props);
   };
 
   beforeAll(async () => {
@@ -993,71 +936,94 @@ describe('a realm of function bodies', () => {
     runtime.__WebCoreWasmInitializeMTS({
       initData: {},
       globalProps: { theme: 'light' },
-      entryParameters: PARAMETERS,
+      systemInfo: { pixelRatio: 3 },
     });
   });
 
-  it('names the parameters it was handed, and settles the entry\'s wait once the card is named', async () => {
-    expect(runtime.__WebCoreWasmEntryParameters()).toBe(PARAMETERS);
+  it('are there before the entry runs, and the entry\'s wait settles once the card is named', async () => {
+    expect(global['SystemInfo']).toBe(runtime.SystemInfo);
+    expect(global['SystemInfo']).toMatchObject({ pixelRatio: 3 });
+    expect(global['__globalProps']).toBe(runtime.__globalProps);
     const answered = runtime.__WebCoreWasmEntryAnswered();
-    runtime.__WebCoreWasmInitEntry('app:///function/card.web.bundle');
+    runtime.__WebCoreWasmInitEntry(card);
     await answered;
+    expect(global['__Card__']).toBe(card);
   });
 
-  it('runs the entry as a function of those parameters, and rebinds what it replaces later', () => {
-    hostFiles.set(
-      'app:///function/card.web.bundle/root.js',
-      `${REBIND} globalThis.__webCoreWasmEntrySeen = () => [__Card__, __globalProps, this];`,
-    );
-    runtime.__WebCoreWasmRunEntry('app:///function/card.web.bundle/root.js');
-    expect(moduleLoads.at(-1)).toEqual([
-      'app:///function/card.web.bundle/root.js',
-      PARAMETERS,
-    ]);
-    const seen = scope.__webCoreWasmEntrySeen!;
-    expect(seen()[0]).toBe('app:///function/card.web.bundle');
-    expect(seen()[1]).toBe(runtime.__globalProps);
-    expect((seen()[2] as { rebind?: unknown }).rebind).toBeTypeOf('function');
-    runtime.__WebCoreWasmUpdateGlobalProps({ theme: 'dark' });
-    expect(seen()[1]).toBe(runtime.__globalProps);
-    expect((seen()[1] as { theme: string }).theme).toBe('dark');
-    delete scope.__webCoreWasmEntrySeen;
-  });
-
-  it('runs a named chunk as it runs the entry, again on every call', () => {
-    const url = 'app:///function/card.web.bundle/worklet.js';
+  it('are read again by code that already ran: new global props, and a function the card replaced', () => {
+    const url = `${card}/root.js`;
     hostFiles.set(
       url,
-      `${REBIND} (globalThis.__webCoreWasmChunkRuns ??= []).push(() => [__Card__, __globalProps, this]);`,
+      `globalThis.cardReads = () => [__Card__, __globalProps, SystemInfo];
+      globalThis.cardFlushes = () => __FlushElementTree();`,
     );
-    moduleLoads.length = 0;
-    expect(runtime.__LoadLepusChunk('worklet', {})).toBe(true);
-    expect(runtime.__LoadLepusChunk('worklet', {})).toBe(true);
-    expect(moduleLoads).toEqual([[url, PARAMETERS], [url, PARAMETERS]]);
-    const runs = scope.__webCoreWasmChunkRuns!;
-    expect(runs).toHaveLength(2);
-    expect(runs[0]!()[0]).toBe('app:///function/card.web.bundle');
-    expect((runs[0]!()[2] as { rebind?: unknown }).rebind).toBeTypeOf(
-      'function',
-    );
-    runtime.__WebCoreWasmUpdateGlobalProps({ theme: 'chunk' });
-    for (const run of runs) expect(run()[1]).toBe(runtime.__globalProps);
-    delete scope.__webCoreWasmChunkRuns;
+    runtime.__WebCoreWasmRunEntry(url);
+    expect(moduleLoads.at(-1)).toEqual([url, '']);
+    const reads = global['cardReads'] as () => unknown[];
+    expect(reads()).toEqual([card, { theme: 'light' }, runtime.SystemInfo]);
+    updateProps({ theme: 'dark' });
+    expect(reads()[1]).toBe(runtime.__globalProps);
+    expect(reads()[1]).toEqual({ theme: 'dark' });
+
+    const replacement = rstest.fn();
+    global['__FlushElementTree'] = replacement;
+    try {
+      (global['cardFlushes'] as () => void)();
+      expect(replacement).toHaveBeenCalledTimes(1);
+    } finally {
+      global['__FlushElementTree'] = flushElementTree;
+      delete global['cardReads'];
+      delete global['cardFlushes'];
+    }
   });
 
-  it('loads a section once per URL, with module, exports and the parameters', () => {
+  it('loads a section once per URL, with module and exports', () => {
+    const url = `${card}/main-thread.js`;
     hostFiles.set(
-      'app:///function/card.web.bundle/main-thread.js',
-      `${REBIND} module.exports =
-      {runs: globalThis.__webCoreWasmSectionRuns = (globalThis.__webCoreWasmSectionRuns ?? 0) + 1};`,
+      url,
+      `module.exports = { runs: globalThis.sectionRuns = (globalThis.sectionRuns ?? 0) + 1 };`,
     );
     const first = runtime.lynx.loadScript('main-thread', {});
     expect(runtime.lynx.loadScript('/main-thread', {})).toBe(first);
     expect(first).toEqual({ runs: 1 });
-    expect(moduleLoads.at(-1)).toEqual([
-      'app:///function/card.web.bundle/main-thread.js',
-      `module, exports, ${PARAMETERS}`,
-    ]);
-    delete scope.__webCoreWasmSectionRuns;
+    expect(moduleLoads.at(-1)).toEqual([url, 'module, exports']);
+    delete global['sectionRuns'];
+  });
+
+  it('__QueryComponent answers null, and the component\'s value in a later job, evaluated once', async () => {
+    const url = 'https://cdn.test/component.bundle';
+    hostFiles.set(
+      `${url}/root.js`,
+      'module.exports = { runs: globalThis.componentRuns = (globalThis.componentRuns ?? 0) + 1 };',
+    );
+    const callback = rstest.fn();
+    const process = rstest.fn((value: unknown, name: string) => ({
+      value,
+      name,
+    }));
+    global['processEvalResult'] = process;
+    try {
+      expect(runtime.__QueryComponent(url, callback)).toBeNull();
+      expect(callback).not.toHaveBeenCalled();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const evalResult = { value: { runs: 1 }, name: url };
+      expect(callback).toHaveBeenCalledExactlyOnceWith({
+        code: 0,
+        data: { url, evalResult },
+      });
+      // The background thread's query of the same component finds it made.
+      expect(runtime.__WebCoreWasmEvaluateComponent(url, url))
+        .toEqual(evalResult);
+      expect(process).toHaveBeenCalledTimes(1);
+
+      reportedErrors.mockClear();
+      runtime.__QueryComponent('https://cdn.test/no-root.bundle', callback);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(reportedErrors).toHaveBeenCalledTimes(1);
+    } finally {
+      delete global['processEvalResult'];
+      delete global['componentRuns'];
+    }
   });
 });

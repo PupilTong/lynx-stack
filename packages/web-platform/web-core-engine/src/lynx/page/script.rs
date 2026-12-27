@@ -2,13 +2,11 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! The script contract a card's realm is written against: the names a card's
-//! chunks are given, and the text of the main-thread boot module.
+//! The text of the main-thread boot module.
 //!
-//! The runtime's built-in TypeScript exports the names, and the bundle decoder
-//! writes them as the parameters of the function a chunk's body becomes. The
-//! boot module hands the realm the same list, and the realm passes the values,
-//! so both read it here.
+//! The names a card's scripts use are globals of its realm, which the runtime's
+//! built-in TypeScript assigns; this text runs before any of them is read by
+//! the card.
 //!
 //! The browser's own engine loads no ES module here: a module's text is a
 //! `CommonJS` body, so the boot module takes its imports from `require` and
@@ -23,76 +21,6 @@ use crate::lynx::page::config::PageConfig;
 const HOST_MODULE_SPECIFIER: &str = "web-core-wasm-internal:host";
 
 const MAIN_THREAD_BUNDLE_SPECIFIER: &str = "web-core-wasm:main-thread";
-
-const MTS_CHUNK_IMPORTS: &[&str] = &[
-  "__Card__",
-  "lynx",
-  "console",
-  "SystemInfo",
-  "__globalProps",
-  "NativeModules",
-  "_AddEventListener",
-  "_ReportError",
-  "_SetSourceMapRelease",
-  "__OnLifecycleEvent",
-  "__LoadLepusChunk",
-  "__LoadStyleSheet",
-  "__AdoptStyleSheet",
-  "__CreatePage",
-  "__CreateElement",
-  "__CreateWrapperElement",
-  "__CreateText",
-  "__CreateImage",
-  "__CreateView",
-  "__CreateScrollView",
-  "__CreateRawText",
-  "__CreateList",
-  "__CreateFrame",
-  "__AppendElement",
-  "__InsertElementBefore",
-  "__RemoveElement",
-  "__ReplaceElement",
-  "__ReplaceElements",
-  "__SwapElement",
-  "__SetClasses",
-  "__SetID",
-  "__GetID",
-  "__GetTag",
-  "__GetChildren",
-  "__GetAttributeByName",
-  "__GetAttributeNames",
-  "__GetElementUniqueID",
-  "__SetDataset",
-  "__GetDataset",
-  "__AddDataset",
-  "__SetInlineStyles",
-  "__AddInlineStyle",
-  "__SetCSSId",
-  "__SetAttribute",
-  "__UpdateListCallbacks",
-  "__AddEvent",
-  "__GetEvent",
-  "__GetEvents",
-  "__SetEvents",
-  "__AddEventListener",
-  "__RemoveEventListener",
-  "__StopPropagation",
-  "__StopImmediatePropagation",
-  "__CreateEvent",
-  "__DispatchEvent",
-  "__GetPageElement",
-  "__QuerySelector",
-  "__QuerySelectorAll",
-  "__InvokeUIMethod",
-  "__GetComputedStyleByKey",
-  "__ElementAnimate",
-  "__FlushElementTree",
-];
-
-#[must_use]
-pub fn import_names() -> String {
-  MTS_CHUNK_IMPORTS.join(", ")
-}
 
 #[derive(Clone, Copy, Debug)]
 pub struct BootModule<'a> {
@@ -155,7 +83,6 @@ pub fn boot_module(inputs: &BootModule<'_>) -> String {
   } = inputs;
   let entry = string_literal(entry);
   let background_entry = background_entry.map_or_else(|| "undefined".to_owned(), string_literal);
-  let entry_parameters = string_literal(&import_names());
   let imports = boot_imports();
   let worker_class = dynamic_require(&string_literal(MAIN_THREAD_BUNDLE_SPECIFIER));
   format!(
@@ -179,7 +106,6 @@ exports.document = new Document(config);
 __WebCoreWasmInitializeMTS({{
   enableJSDataProcessor: config.enableJSDataProcessor,
   systemInfo: {{pixelRatio: {pixel_ratio}, pixelWidth: {pixel_width}, pixelHeight: {pixel_height}}},
-  entryParameters: {entry_parameters},
 }});
 // React's entry clears lynx.__initData during initialization. The host's
 // first-screen argument belongs to boot, independently of that mutable slot.
@@ -234,7 +160,6 @@ mod tests {
       background_entry: None,
     });
     assert!(body.starts_with("const { lynx, "), "{body}");
-    assert!(body.contains("entryParameters: \"__Card__, lynx, "));
     assert!(body.contains(
       "try { await __WebCoreWasmEntryAnswered(); __WebCoreWasmRunEntry(\"app:///root.js\"); }"
     ));

@@ -4,9 +4,9 @@
 // What the two builds share: the version the cards are compiled for, and the
 // place of web-core's end-to-end cards, which are compiled here from their own
 // sources. ReactLynx picks its form of a lazy bundle by the engine version:
-// from 3.9 on a card calls `lynx.fetchBundle`, which this runtime has, and
-// below it `__QueryComponent`, which it does not have. `web-core-e2e` builds
-// its cards without a version, so its own `dist/` is not used.
+// from 3.9 on a card calls `lynx.fetchBundle`, and below it
+// `__QueryComponent`. `web-core-e2e` builds its cards without a version, so
+// its own `dist/` is not used.
 import path from 'node:path';
 
 export const engineVersion = '4.1.0';

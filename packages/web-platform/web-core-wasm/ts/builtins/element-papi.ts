@@ -6269,6 +6269,6 @@ export function __FlushElementTree(
 }
 
 // The host calls this export once per dispatch, with the whole path. It is
-// deliberately not part of `MTS_CHUNK_PREAMBLE`'s PAPI imports; it is the
+// deliberately not one of the names a card has (`mainThreadGlobals`); it is the
 // module-namespace return path from Rust into the realm.
 export { dispatchHostEvent as __WebCoreWasmDispatchEvent };

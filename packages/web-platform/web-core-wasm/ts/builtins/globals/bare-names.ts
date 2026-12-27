@@ -75,6 +75,26 @@ NativeModules;
 // @ts-expect-error
 SystemInfo;
 // @ts-expect-error
+__globalProps;
+// @ts-expect-error
+__Card__;
+// @ts-expect-error
+_AddEventListener;
+// @ts-expect-error
+_ReportError;
+// @ts-expect-error
+_SetSourceMapRelease;
+// @ts-expect-error
+__OnLifecycleEvent;
+// @ts-expect-error
+__LoadLepusChunk;
+// @ts-expect-error
+__LoadStyleSheet;
+// @ts-expect-error
+__AdoptStyleSheet;
+// @ts-expect-error
+__QueryComponent;
+// @ts-expect-error
 globDynamicComponentEntry;
 // @ts-expect-error
 bundleSupportLoadScript;

@@ -7,11 +7,10 @@
 //
 // It is the page's own boot, in the page's order, minus the `Document`: the
 // child shares the page realm's document, and its page is the nested page
-// the `frame` element built in its shadow root. Like the page's, it loads
-// the card's `root` — an import, or in a view of function bodies a
-// synchronous load — after the native modules' MTS ES modules the view
-// flagged to be imported before an entry, so a card behaves the same in a
-// frame as it does as a page. A wrapped function cannot answer a promise, so
+// the `frame` element built in its shadow root. Like the page's, it runs
+// the card's `root`, loaded synchronously, after the native modules' MTS ES
+// modules the view flagged to be imported before an entry, so a card behaves
+// the same in a frame as it does as a page. A wrapped function cannot answer a promise, so
 // `boot` reports its end through the parent's `done`, as `dispose` does.
 //
 // Every `await` is a turn in which the parent can let go of the card. Boot
@@ -107,10 +106,8 @@ let frameSrc = '';
  * they name the URLs the container's installer registered under the same
  * string. `src` is the frame's `src` as written, which the frame's `load`
  * names. `beforeEntry` is the record of the `lynx:<name>` MTS ES modules the view
- * flagged to be imported before an entry. `entryParameters` is the parent's
- * (`__WebCoreWasmEntryParameters`): defined when the view's card bodies are
- * function bodies, in which case the `root` is loaded synchronously as one
- * rather than imported.
+ * flagged to be imported before an entry; the `root` is loaded synchronously
+ * after them.
  *
  * Boot returns at its first `await`; the rest runs as the imports settle.
  */
@@ -122,7 +119,6 @@ export function boot(
   globalPropsJson: string,
   systemInfoJson: string,
   beforeEntry: string,
-  entryParameters: string | undefined,
   done: (booted: boolean) => void,
 ): void {
   frameSrc = src;
@@ -134,7 +130,6 @@ export function boot(
     globalPropsJson,
     systemInfoJson,
     beforeEntry,
-    entryParameters,
   )
     .then(booted => {
       done(booted);
@@ -147,10 +142,10 @@ export function boot(
 /**
  * `boot`'s steps, answering what `done` is told.
  *
- * The flagged modules and then the card's `root` are imported one after
- * another inside one `try`, as the page's boot imports them: they are app
- * code, so what one throws is reported as the page's entry's is, the rest are
- * not imported, and boot goes on to connect the BTS and render what was
+ * The flagged modules are imported one after another and then the card's
+ * `root` is run, inside one `try`, as the page's boot runs its entry: they are
+ * app code, so what one throws is reported as the page's entry's is, the rest
+ * do not run, and boot goes on to connect the BTS and render what was
  * built, as the page's boot renders a page whose entry threw. Between the
  * imports and the BTS, the frame's `load` is dispatched at the nested page
  * ([`dispatchLoad`]); what that dispatch throws is reported here — a
@@ -170,7 +165,6 @@ async function run(
   globalPropsJson: string,
   systemInfoJson: string,
   beforeEntry: string,
-  entryParameters: string | undefined,
 ): Promise<boolean> {
   try {
     // Refused past eight frames deep, so a card that embeds itself stops.
@@ -182,7 +176,6 @@ async function run(
       systemInfo: JSON.parse(systemInfoJson),
       enableJSDataProcessor: false,
       nativeModuleEsmsBeforeEntry: beforeEntry,
-      entryParameters,
     });
     // The card's `root` may clear `lynx.__initData`; boot keeps its own copy.
     let data = lynx.__initData;
@@ -197,13 +190,11 @@ async function run(
     // this realm's first flush after the render below.
     markLoadTiming('vmExecuteStart', url);
     try {
-      const root = sectionURL('root', url);
-      for (const specifier of [...splitRecord(beforeEntry), root]) {
-        if (specifier === root && entryParameters !== undefined) {
-          __WebCoreWasmRunEntry(root);
-        } else await import(specifier);
+      for (const specifier of splitRecord(beforeEntry)) {
+        await import(specifier);
         if (disposed) break;
       }
+      if (!disposed) __WebCoreWasmRunEntry(sectionURL('root', url));
     } catch (error) {
       // Raised again as a rejection nothing handles, as the page's boot
       // raises its entry's: the checkpoint of the entry that ran this

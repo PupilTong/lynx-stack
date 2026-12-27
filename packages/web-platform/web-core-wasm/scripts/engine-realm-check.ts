@@ -42,6 +42,10 @@
 // - A page whose Content-Security-Policy allows scripts by a nonce and
 //   WebAssembly, and no `eval`: the card is drawn, and a syntax error in a
 //   card's script is reported as on a page without a policy.
+// - The names of a card's main-thread script, with and without such a policy:
+//   the Lynx names are globals of its frame, one that is replaced is what bare
+//   calls use, and new global props reach code that has already run;
+//   `navigator` and `postMessage` are constants without a value.
 //
 // With `--measure` it also types characters into a field whose
 // `input-filter` refuses them, 60 of each kind, and prints how many a frame
@@ -82,11 +86,57 @@ if (!existsSync(bundle)) {
   );
 }
 
-const encoded = encodeLynxXML(
+function encode(xml: string): Uint8Array {
+  const encoded = encodeLynxXML(xml);
+  if (!encoded.success) throw new Error(encoded.message);
+  return encoded.buffer;
+}
+
+const bad = encode(
   '<lynx engine-version="4.2"><script thread="main">let = = 1</script></lynx>',
 );
-if (!encoded.success) throw new Error(encoded.message);
-const bad = encoded.buffer;
+
+/** The Lynx names a card has as globals, but for the Element PAPI. */
+const LYNX_NAMES = [
+  '__globalProps',
+  'SystemInfo',
+  'lynx',
+  '__OnLifecycleEvent',
+  '__LoadLepusChunk',
+  '_AddEventListener',
+  '_ReportError',
+  '_SetSourceMapRelease',
+  '_I18nResourceTranslation',
+  '__QueryComponent',
+  '__LoadStyleSheet',
+  '__AdoptStyleSheet',
+  '__Card__',
+];
+
+/** A card that keeps what its own code reads, for `checkNames`. */
+const names = encode(`<lynx engine-version="4.2"><script thread="main">
+const thrown = (run) => { try { run(); return 'nothing' } catch (error) { return error.name } }
+globalThis.atStart = {
+  absent: ${
+  JSON.stringify(LYNX_NAMES)
+}.filter((name) => globalThis[name] === undefined),
+  same: lynx === globalThis.lynx && SystemInfo === globalThis.SystemInfo && __Card__ === globalThis.__Card__,
+  modules: typeof NativeModules,
+  undefinedNames: [typeof navigator, typeof postMessage, typeof window],
+  navigator: thrown(() => { navigator = 1 }),
+  postMessage: thrown(() => { postMessage = 1 }),
+  window: thrown(() => { window = 1 }),
+  receiver: typeof this,
+}
+globalThis.props = () => __globalProps
+const createView = __CreateView
+globalThis.created = 0
+globalThis.__CreateView = (...values) => { created += 1; return createView(...values) }
+globalThis.renderPage = () => {
+  const page = __CreatePage('0', 0)
+  __AppendElement(page, __CreateView(0))
+}
+</script></lynx>`);
 /** The header of `bad`, then a section of scripts (3) with one byte of content. */
 const broken = Uint8Array.from([
   ...bad.subarray(0, 12),
@@ -860,9 +910,52 @@ async function checkPolicy(): Promise<void> {
   const [free, bound] = [await reported('window'), await reported(inside)];
   console.log(`a script that does not parse: ${JSON.stringify(free)}`);
   same(bound, free, 'a syntax error is reported the same under the policy');
+  await checkNames('window', 'without a policy');
+  await checkNames(inside, 'under a policy');
   await evaluate(`document.getElementById('policy').remove()`);
   await close('bad');
   await forget();
+}
+
+/** What the code of the `names` card reads, in the page `page`. */
+async function checkNames(page: string, what: string): Promise<void> {
+  await evaluate(`void (() => {
+    const view = ${page}.openCard('names', '/names.web.bundle')
+    view.globalProps = { first: 1 }
+  })()`);
+  await waitFor(
+    `${page}.loads.includes('names') || ${page}.errors.some(([id]) => id === 'names')`,
+    `${what}: the card that reads its names`,
+  );
+  const view = `${page}.document.getElementById('names')`;
+  const frame = `${view}.shadowRoot.querySelector('iframe').contentWindow`;
+  same(
+    await evaluate(`${frame}.atStart`),
+    {
+      absent: [],
+      same: true,
+      modules: 'undefined',
+      undefinedNames: ['undefined', 'undefined', 'undefined'],
+      navigator: 'TypeError',
+      postMessage: 'TypeError',
+      window: 'nothing',
+      receiver: 'undefined',
+    },
+    `${what}: the names at the first line of a card`,
+  );
+  same(
+    await evaluate(`${frame}.created`),
+    1,
+    `${what}: a bare call uses the function the card replaced`,
+  );
+  same(
+    await evaluate(
+      `(async () => { await ${view}.updateGlobalProps({ second: 2 }); return ${frame}.props() })()`,
+    ),
+    { first: 1, second: 2 },
+    `${what}: code that has already run reads the new global props`,
+  );
+  await evaluate(`${view}.remove()`);
 }
 
 /** Types what the filter refuses and counts the edits a frame painted. */
@@ -985,6 +1078,9 @@ await runCheckPage({
     if (url.pathname === '/card.web.bundle') return { file: bundle };
     if (url.pathname === '/bad.web.bundle') {
       return { text: bad, type: 'application/octet-stream' };
+    }
+    if (url.pathname === '/names.web.bundle') {
+      return { text: names, type: 'application/octet-stream' };
     }
     if (url.pathname === '/broken.web.bundle') {
       return { text: broken, type: 'application/octet-stream' };

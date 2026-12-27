@@ -57,7 +57,6 @@ import { Future } from 'web-core-wasm:future';
 // module.
 import {
   SystemInfo,
-  __WebCoreWasmEntryParameters,
   __WebCoreWasmNativeModuleEsmsBeforeEntry,
 } from 'web-core-wasm:runtime';
 
@@ -74,7 +73,6 @@ type Boot = (
   globalProps: string,
   systemInfo: string,
   beforeEntry: string,
-  entryParameters: string | undefined,
   done: (booted: boolean) => void,
 ) => void;
 
@@ -348,8 +346,7 @@ function load(frameId: number, state: FrameState, src: string): void {
  * it is what the card booted with. `src` as written goes along, for the `url`
  * of the frame's `load`. The card gets this realm's record of MTS ES modules to
  * import before its `root`: a frame's card has the view's modules, as native's
- * nested view inherits its parent's. It gets this realm's entry parameters too, so a card of a view
- * whose bodies are function bodies loads its `root` as one.
+ * nested view inherits its parent's.
  */
 function startFrame(
   state: FrameState,
@@ -397,7 +394,6 @@ function startFrame(
       globalProps,
       JSON.stringify(SystemInfo),
       __WebCoreWasmNativeModuleEsmsBeforeEntry(),
-      __WebCoreWasmEntryParameters(),
       booted,
     );
   }).catch(error => {

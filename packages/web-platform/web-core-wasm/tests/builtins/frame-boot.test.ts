@@ -37,9 +37,6 @@ let afterRecords: (() => void) | undefined;
 /** The callback `__WebCoreWasmCloseFrames` was handed, if any. */
 let framesClosed: (() => void) | undefined;
 
-/** The `entryParameters` the stand-in `__WebCoreWasmInitializeMTS` was handed last. */
-let initializedParameters: string | undefined;
-
 /** Whether the stand-in `__WebCoreWasmCloseFrames` calls its callback at once. */
 let framesCloseAtOnce = true;
 
@@ -65,11 +62,8 @@ let otherRealms: () => void = () => undefined;
  */
 let invited = true;
 
-/**
- * The card's `root`, which the stand-in `sectionURL`'s module runs: what it
- * answers is awaited at the module's top level.
- */
-let root: () => unknown = () => undefined;
+/** The card's `root`, which the stand-in `__WebCoreWasmRunEntry` runs. */
+let root: () => void = () => undefined;
 
 /** How many `data:` modules were written, which keeps each URL fresh. */
 let written = 0;
@@ -104,16 +98,11 @@ function beforeEntry(...specifiers: string[]): string {
 
 const hooks = globalThis as unknown as {
   __frameBootCalls: unknown[][];
-  __frameBootRoot: (url: string) => unknown;
   __frameBootWait: () => unknown;
 };
 hooks.__frameBootCalls = calls;
 // What a stand-in module that waits awaits.
 hooks.__frameBootWait = () => undefined;
-hooks.__frameBootRoot = (url: string) => {
-  calls.push(['root', url]);
-  return root();
-};
 
 /** `web-core-wasm:element`'s detail kind for a synthetic event this realm dispatched. */
 const DETAIL_DISPATCHED = 9;
@@ -148,14 +137,13 @@ rstest.mockRequire('web-core-wasm:runtime', () => ({
     calls.push(['initEntry', url]);
   },
   __WebCoreWasmInitializeMTS(
-    options: { nativeModuleEsmsBeforeEntry?: string; entryParameters?: string },
+    options: { nativeModuleEsmsBeforeEntry?: string },
   ) {
     calls.push(['initializeMTS', options.nativeModuleEsmsBeforeEntry]);
-    initializedParameters = options.entryParameters;
   },
-  // The function-body form's root: loaded synchronously, never imported.
   __WebCoreWasmRunEntry(url: string) {
-    calls.push(['runEntry', url.startsWith('data:') ? 'root' : url]);
+    calls.push(['root', url]);
+    root();
   },
   __WebCoreWasmProcessInitData(data: unknown) {
     return data;
@@ -276,15 +264,13 @@ rstest.mockRequire('web-core-wasm-internal:host', () => ({
 
 rstest.mockRequire('web-core-wasm:section-url', () => ({
   bundleStyleSheetURL: (url: string) => `${url}/style-info.css`,
-  // The card's `root`: a module that hands its `url` to the suite's `root`
-  // and awaits what that answers.
-  sectionURL: (name: string, url: string) =>
-    name === 'root'
-      ? dataModule(`await globalThis.__frameBootRoot(${JSON.stringify(url)});`)
-      : `${url}/${name}.js`,
+  sectionURL: (name: string, url: string) => `${url}/${name}.js`,
 }));
 
 const CARD = 'app:///child.web.bundle';
+
+/** The URL of the card's `root`. */
+const ROOT = `${CARD}/root.js`;
 
 /** The frame's `src` as written, which resolved to [`CARD`]. */
 const SRC = 'child.web.bundle';
@@ -303,7 +289,6 @@ beforeEach(async () => {
   switchFails = undefined;
   afterRecords = undefined;
   framesClosed = undefined;
-  initializedParameters = undefined;
   framesCloseAtOnce = true;
   framePageFails = undefined;
   dispatchFails = undefined;
@@ -323,7 +308,7 @@ beforeEach(async () => {
  * before-entry record, and answers what its `done` was told. `done` also
  * records its call, as `["booted", ok]`.
  */
-function booting(before = '', entryParameters?: string): Promise<boolean> {
+function booting(before = ''): Promise<boolean> {
   return new Promise(resolve => {
     frameBoot.boot(
       7,
@@ -333,7 +318,6 @@ function booting(before = '', entryParameters?: string): Promise<boolean> {
       '{}',
       '{}',
       before,
-      entryParameters,
       (ok: boolean) => {
         calls.push(['booted', ok]);
         resolve(ok);
@@ -380,7 +364,7 @@ describe('boot', () => {
       ['usePageRoot', PAGE],
       ['initializeMTS', ''],
       ['initEntry', CARD],
-      ['root', CARD],
+      ['root', ROOT],
       // Bubbling and composed, stamped at `__CreateEvent`, with web-core's
       // success detail naming `src` as written.
       ['dispatchEvent', PAGE, 'load', true, true, TIMELINE, LOADED],
@@ -388,30 +372,6 @@ describe('boot', () => {
       ['renderPage'],
       ['booted', true],
     ]);
-  });
-
-  it('runs the root as a function body, in the same turn, in a view of function bodies', async () => {
-    const record = beforeEntry(flagged('First'));
-    expect(await booting(record, '__Card__, lynx')).toBe(true);
-    expect(initializedParameters).toBe('__Card__, lynx');
-    expect(calls.slice(1, 5)).toEqual([
-      ['initializeMTS', record],
-      ['initEntry', CARD],
-      ['flagged', 'First'],
-      ['runEntry', 'root'],
-    ]);
-    expect(calls.some(([kind]) => kind === 'root')).toBe(false);
-    expect(calls.at(-1)).toEqual(['booted', true]);
-  });
-
-  it('returns before the root loads, and calls done once it has', async () => {
-    const booted = booting();
-    // The card's `__Card__` is named before the root's body runs.
-    expect(calls).toEqual([['usePageRoot', PAGE], ['initializeMTS', ''], [
-      'initEntry',
-      CARD,
-    ]]);
-    expect(await booted).toBe(true);
   });
 
   it('imports the flagged modules one after another before the root, and hands the record on', async () => {
@@ -422,12 +382,12 @@ describe('boot', () => {
       ['initEntry', CARD],
       ['flagged', 'First'],
       ['flagged', 'Second'],
-      ['root', CARD],
+      ['root', ROOT],
     ]);
     expect(calls.at(-1)).toEqual(['booted', true]);
   });
 
-  it('raises a flagged module\'s throw as the root\'s, imports no root, and still renders', async () => {
+  it('raises a flagged module\'s throw as the root\'s, runs no root, and still renders', async () => {
     catchRaised();
     expect(
       await booting(
@@ -444,22 +404,6 @@ describe('boot', () => {
     ]);
   });
 
-  it('waits for a root that awaits at its top level', async () => {
-    const { promise, resolve } = Promise.withResolvers<void>();
-    root = () => promise;
-    const booted = booting();
-    await settle();
-    expect(calls.at(-1)).toEqual(['root', CARD]);
-    resolve();
-    expect(await booted).toBe(true);
-    expect(calls.slice(4)).toEqual([
-      ['dispatchEvent', PAGE, 'load', true, true, TIMELINE, LOADED],
-      ['connectBackground'],
-      ['renderPage'],
-      ['booted', true],
-    ]);
-  });
-
   it('dispatches it for a root that threw, after raising the throw again for the realm to report', async () => {
     catchRaised();
     root = () => {
@@ -467,7 +411,7 @@ describe('boot', () => {
     };
     expect(await booting()).toBe(true);
     expect(calls.slice(3, 6)).toEqual([
-      ['root', CARD],
+      ['root', ROOT],
       ['raised', 'the root threw'],
       ['dispatchEvent', PAGE, 'load', true, true, TIMELINE, LOADED],
     ]);
@@ -515,24 +459,13 @@ describe('boot', () => {
     ]);
   });
 
-  it('stops when the card is let go of while its root loads: no load, no BTS, no render', async () => {
-    const { promise, resolve } = Promise.withResolvers<void>();
-    root = () => promise;
-    const booted = booting();
-    await settle();
-    // The parent lets go while boot awaits: `dispose` waits for no boot.
-    frameBoot.dispose(done);
-    expect(calls.slice(-5)).toEqual([
-      ['switchExposure', false, true],
-      ['closeFrames'],
-      ['disposeBackground'],
-      ['closeRealm'],
-      ['done'],
-    ]);
-    resolve();
-    expect(await booted).toBe(false);
+  it('stops when the card is let go of while its root runs: no load, no BTS, no render', async () => {
+    root = () => {
+      frameBoot.dispose(done);
+    };
+    expect(await booting()).toBe(false);
     expect(calls.slice(3)).toEqual([
-      ['root', CARD],
+      ['root', ROOT],
       ['switchExposure', false, true],
       ['closeFrames'],
       ['disposeBackground'],
@@ -542,7 +475,7 @@ describe('boot', () => {
     ]);
   });
 
-  it('imports no root for a card let go of while a flagged module loads', async () => {
+  it('runs no root for a card let go of while a flagged module loads', async () => {
     const { promise, resolve } = Promise.withResolvers<void>();
     hooks.__frameBootWait = () => promise;
     const record = beforeEntry(
@@ -608,7 +541,7 @@ describe('boot', () => {
 
   it('reports a done of its own that throws across the boundary', async () => {
     const { promise, resolve } = Promise.withResolvers<void>();
-    frameBoot.boot(7, CARD, SRC, '{}', '{}', '{}', '', undefined, () => {
+    frameBoot.boot(7, CARD, SRC, '{}', '{}', '{}', '', () => {
       resolve();
       throw new TypeError('the parent is gone');
     });

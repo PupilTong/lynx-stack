@@ -86,12 +86,10 @@ const BEFORE_ENTRY = '9:lynx:Echo';
  * The page realm's entry parameters, which a view of function bodies has:
  * the card is handed them as they are.
  */
-const ENTRY_PARAMETERS = '__Card__, lynx';
 
 rstest.mockRequire('web-core-wasm:runtime', () => ({
   SystemInfo: { platform: 'web', pixelRatio: 2 },
   __WebCoreWasmNativeModuleEsmsBeforeEntry: () => BEFORE_ENTRY,
-  __WebCoreWasmEntryParameters: () => ENTRY_PARAMETERS,
 }));
 
 /**
@@ -244,7 +242,6 @@ describe('frameSourceChanged', () => {
         '{}',
         SYSTEM_INFO,
         BEFORE_ENTRY,
-        ENTRY_PARAMETERS,
       ],
     ]);
 
@@ -283,7 +280,6 @@ describe('frameSourceChanged', () => {
       '{}',
       SYSTEM_INFO,
       BEFORE_ENTRY,
-      ENTRY_PARAMETERS,
     ]);
   });
 
@@ -309,7 +305,6 @@ describe('frameSourceChanged', () => {
         '{}',
         SYSTEM_INFO,
         BEFORE_ENTRY,
-        ENTRY_PARAMETERS,
       ],
     ]);
   });
@@ -354,7 +349,6 @@ describe('frameSourceChanged', () => {
         '{}',
         SYSTEM_INFO,
         BEFORE_ENTRY,
-        ENTRY_PARAMETERS,
       ],
     ]);
 
@@ -398,7 +392,6 @@ describe('frameSourceChanged', () => {
       '{}',
       SYSTEM_INFO,
       BEFORE_ENTRY,
-      ENTRY_PARAMETERS,
     ]);
   });
 
@@ -475,7 +468,6 @@ describe('connection', () => {
       '{}',
       SYSTEM_INFO,
       BEFORE_ENTRY,
-      ENTRY_PARAMETERS,
     ]);
   });
 
@@ -583,7 +575,6 @@ describe('the last exposure list', () => {
         '{}',
         SYSTEM_INFO,
         BEFORE_ENTRY,
-        ENTRY_PARAMETERS,
       ],
     ]);
   });
@@ -620,7 +611,6 @@ describe('the last exposure list', () => {
         '{}',
         SYSTEM_INFO,
         BEFORE_ENTRY,
-        ENTRY_PARAMETERS,
       ],
     ]);
   });
@@ -701,7 +691,6 @@ describe('data and global-props', () => {
         '{"theme":"dark"}',
         SYSTEM_INFO,
         BEFORE_ENTRY,
-        ENTRY_PARAMETERS,
       ],
     ]);
     expect(updates()).toEqual([]);
@@ -726,7 +715,6 @@ describe('data and global-props', () => {
             '{}',
             SYSTEM_INFO,
             BEFORE_ENTRY,
-            ENTRY_PARAMETERS,
           ]
           : [
             'boot',
@@ -737,7 +725,6 @@ describe('data and global-props', () => {
             json,
             SYSTEM_INFO,
             BEFORE_ENTRY,
-            ENTRY_PARAMETERS,
           ];
       }
 

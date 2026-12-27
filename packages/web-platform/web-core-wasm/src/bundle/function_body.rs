@@ -6,9 +6,10 @@
 //! function body: the form of a card body the browser's own engine runs,
 //! which loads no ES module.
 //!
-//! The names a function body is given are `web_core_engine::lynx::page::script`'s
-//! `MTS_CHUNK_IMPORTS`, the list the boot module hands the realm, so the text
-//! here depends on no JavaScript engine and compiles on every target.
+//! A body is in strict mode, and reads `navigator`, `postMessage` and `window`
+//! as `undefined`, as under web-core's wrapper (`markupResource.ts`). They are
+//! declared around the function that holds the card's text, so that a card may
+//! declare the same names. The Lynx names are globals of the realm.
 //!
 //! A section's role is decided once, by [`lepus_chunk`] and
 //! [`section_chunk`], from its name alone; the writers below map a [`Chunk`]
@@ -23,11 +24,8 @@
 //! A lazy bundle's `root` is an expression, whose value is the component's, as
 //! web-core reads it; the root of any other container is a program.
 
-use std::sync::LazyLock;
-
 use serde_json::Value;
 use url::Url;
-use web_core_engine::lynx::page::script::import_names;
 
 use crate::bundle::placement::{Placement, Section, SectionConflict};
 use crate::bundle::section_url::named_chunk_url;
@@ -41,14 +39,11 @@ const ROOT: &str = "root";
 const MAIN_THREAD_SECTION: &str = "main-thread";
 const MAIN_THREAD_SUFFIX: &str = "__main-thread";
 
-const STRICT: &str = "\"use strict\"; ";
-
-static MTS_REBINDING: LazyLock<String> = LazyLock::new(|| {
-  format!(
-    "this.rebind(function () {{ [{}] = arguments; }}); ",
-    import_names()
-  )
-});
+const PROLOGUE: &str = concat!(
+  "\"use strict\"; ",
+  "const navigator = void 0, postMessage = void 0; ",
+  "let window = void 0; ",
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Chunk {
@@ -100,25 +95,13 @@ fn json_path(name: &str) -> bool {
   name.ends_with(".json")
 }
 
-fn function_body_source(body: &str) -> String {
-  [STRICT, CHUNK_SCOPE_OPEN, body, CHUNK_SCOPE_CLOSE].concat()
+fn program(body: &str) -> String {
+  [PROLOGUE, CHUNK_SCOPE_OPEN, body, CHUNK_SCOPE_CLOSE].concat()
 }
 
-fn mts_function_source(body: &str) -> String {
+fn expression(body: &str) -> String {
   [
-    STRICT,
-    &MTS_REBINDING,
-    CHUNK_SCOPE_OPEN,
-    body,
-    CHUNK_SCOPE_CLOSE,
-  ]
-  .concat()
-}
-
-fn main_thread_function_source(body: &str) -> String {
-  [
-    STRICT,
-    &MTS_REBINDING,
+    PROLOGUE,
     CHUNK_SCOPE_OPEN,
     "module.exports = ",
     body,
@@ -129,9 +112,8 @@ fn main_thread_function_source(body: &str) -> String {
 
 fn function_source(chunk: Chunk, body: &str) -> String {
   match chunk {
-    Chunk::Root | Chunk::Lepus | Chunk::MainThreadCommonJs => mts_function_source(body),
-    Chunk::MainThread => main_thread_function_source(body),
-    Chunk::CommonJs => function_body_source(body),
+    Chunk::Root | Chunk::Lepus | Chunk::MainThreadCommonJs | Chunk::CommonJs => program(body),
+    Chunk::MainThread => expression(body),
     Chunk::Json => body.to_owned(),
   }
 }
@@ -149,7 +131,7 @@ impl WebTemplate {
   ) -> Result<FunctionBodyTable, SectionConflict> {
     let lazy = self.config.get("isLazy").and_then(Value::as_str) == Some("true");
     let write = |section: Section, name: &str, body: &str| match section.chunk(name) {
-      Chunk::Root if lazy => main_thread_function_source(body),
+      Chunk::Root if lazy => expression(body),
       chunk => function_source(chunk, body),
     };
     let mut placement = Placement::default();
@@ -176,10 +158,7 @@ impl WebTemplate {
 mod tests {
   use url::Url;
 
-  use super::{
-    CHUNK_SCOPE_CLOSE, CHUNK_SCOPE_OPEN, MTS_REBINDING, STRICT, function_source, lepus_chunk,
-    section_chunk,
-  };
+  use super::{function_source, lepus_chunk, section_chunk};
   use crate::bundle::web;
 
   fn main_thread_body(name: &str, body: &str) -> String {
@@ -195,20 +174,15 @@ mod tests {
     let template =
       web::decode(&crate::fixtures::sections("basic-bindtap")).expect("the fixture decodes");
     let root = &template.lepus_code["root"];
-    let rebinding = format!(
-      "this.rebind(function () {{ [{}] = arguments; }}); ",
-      web_core_engine::lynx::page::script::import_names()
-    );
-    assert_eq!(*MTS_REBINDING, rebinding);
-    assert!(rebinding.starts_with("this.rebind(function () { [__Card__, lynx, "));
+    let prologue =
+      "\"use strict\"; const navigator = void 0, postMessage = void 0; let window = void 0; ";
     assert_eq!(
       main_thread_body("root", root),
-      format!("\"use strict\"; {rebinding}(function () {{ {root}\n}})();")
+      format!("{prologue}(function () {{ {root}\n}})();")
     );
-
     assert_eq!(
       section_body("utils", "f();"),
-      [STRICT, CHUNK_SCOPE_OPEN, "f();", CHUNK_SCOPE_CLOSE].concat()
+      format!("{prologue}(function () {{ f();\n}})();")
     );
   }
 
@@ -267,7 +241,6 @@ mod tests {
     assert!(main_thread.ends_with("(function () { module.exports = (function (e) {})\n})();"));
     let library = main_thread_body("lib__main-thread", "module.exports = 1;");
     assert!(library.ends_with("(function () { module.exports = 1;\n})();"));
-    assert!(library.contains("this.rebind("));
     let chunk = main_thread_body("chunk", "f();");
     assert!(chunk.ends_with("(function () { f();\n})();"));
     assert_eq!(section_body("/data.json", "{\"a\":1}"), "{\"a\":1}");

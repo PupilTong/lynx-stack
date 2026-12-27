@@ -5,8 +5,9 @@ with the interface of `@lynx-js/web-core`. The decode worker of
 `@lynx-js/web-core` fetches the card's `.web.bundle` and takes it apart. An engine
 compiled to WebAssembly (`src/`, over `web-core-engine`) reads the sections,
 computes style and layout, and sends UI ops. The page's code (`ts/`) applies them to plain HTML
-elements. The card's main-thread script runs in a hidden frame of the view, its
-background script in the Worker of `@lynx-js/web-core`, on `@lynx-js/lynx-core`. The package is private and not published.
+elements. The card's main-thread script runs in a hidden frame of the view,
+whose globals the Lynx names are, and its background script in the Worker of
+`@lynx-js/web-core`, on `@lynx-js/lynx-core`. The package is private and not published.
 
 - `docs/lynx-view-compat.md`: the interface against web-core's.
 - `docs/ui-ops.md`: the format of the ops.

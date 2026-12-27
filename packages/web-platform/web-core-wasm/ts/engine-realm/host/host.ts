@@ -1047,18 +1047,11 @@ export function resolveUrl(url: string): string {
   return resolveAgainst(url, context.baseUrl);
 }
 
-/**
- * What main-thread code reads as `undefined`, as in web-core
- * (`decode.worker.ts:27-28`): parameters no caller passes a value for, so
- * the realm's own globals of these names stay as they are.
- */
-const UNDEFINED_NAMES = 'navigator, postMessage, window';
-
 export function loadModuleSync(
   url: string,
   parameters: string,
 ): LoadedModuleSource {
-  return loadFrom(url, `${parameters}, ${UNDEFINED_NAMES}`, sources);
+  return loadFrom(url, parameters, sources);
 }
 
 export function waitFuture(id: number, timeoutMs: number): boolean {

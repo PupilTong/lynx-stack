@@ -2,8 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The `web-core-wasm:runtime` compatibility ESM, whose names each transformed
-// MTS entry imports from `web-core-wasm:main-thread`, the bundle that holds it.
+// The `web-core-wasm:runtime` module: the Lynx names of a card's main-thread
+// script, and what the page calls of the realm.
 //
 // `NativeModules` is `undefined` here, as it is on native's main thread and in
 // web-core. `lynx.module(name)`, which native's main thread has off by default
@@ -16,11 +16,10 @@
 // (`ts/shared/background-calls.ts`), behind the host member `background()`, and
 // what it asks of this realm arrives as calls of the exports below.
 //
-// A card's entry receives these bindings through the import declarations
-// the engine prepends to its body (`MTS_CHUNK_PREAMBLE`), and any other
-// entry through its own imports. Of them, only the Element PAPI and `lynx`
-// are also put on the realm's global object (`mainThreadGlobals`), where
-// web-core and native have them and ReactLynx 0.130 reads them.
+// Card code has the names as globals of its realm, as in web-core
+// (`mainThreadGlobals`): each is assigned once, before any card code runs. A
+// bare name is looked up at each read, so `__globalProps`, assigned again at an
+// update, and a function the card replaces reach code that has already run.
 //
 // A `frame`'s card runs this same module in a `ShadowRealm` child of the
 // page realm, so what the host's startup members give the page, the child
@@ -45,9 +44,8 @@ import {
   __WebCoreWasmSwitchExposure,
   type ExposureRecord,
 } from 'web-core-wasm:element';
-// The whole PAPI as one namespace, for `CHUNK_BINDINGS`: the export names
-// are this module's only source of truth for what `MTS_CHUNK_PREAMBLE`
-// imports.
+// The whole PAPI as one namespace: the export names are this module's only
+// list of what `mainThreadGlobals` assigns.
 import * as elementPAPI from 'web-core-wasm:element';
 import 'web-core-wasm:timers';
 import 'web-core-wasm:abort';
@@ -73,6 +71,7 @@ import {
   markLoadTiming,
   openNativePipeline,
   background,
+  resolveUrl,
 } from 'web-core-wasm-internal:host';
 import { createPipelineHooks } from 'web-core-wasm:performance';
 import {
@@ -146,18 +145,13 @@ const scope = globalThis as Record<string, unknown>;
 export let __Card__: string;
 
 /**
- * Names the card: the host calls this with the card URL before completing the
- * module boot imports the entry as, so `__Card__` is set before the entry's
- * body runs. Nothing calls it for a chunk.
- *
- * It is also how boot learns that the entry's answer has arrived
- * (`__WebCoreWasmEntryAnswered`), which a view of function bodies waits for before
- * it loads the entry: the host lends the answer to the entry's synchronous
- * load instead of completing a module with it.
+ * Names the card: the host calls this with the card URL, and boot waits for it
+ * (`__WebCoreWasmEntryAnswered`) before it runs the entry, so `__Card__` is
+ * there for the first line of the card. Nothing calls it for a chunk.
  */
 export function __WebCoreWasmInitEntry(url: string): void {
   __Card__ = url;
-  rebindBodies();
+  scope['__Card__'] = url;
   entryAnswered.resolve();
 }
 
@@ -168,67 +162,13 @@ export function __WebCoreWasmEntryAnswered(): Promise<void> {
   return entryAnswered.promise;
 }
 
-/**
- * The parameter list a card body of this realm is compiled with when the
- * view's bodies are function bodies — the names `MTS_CHUNK_PREAMBLE`
- * imports, as the host wrote them into boot — or `undefined` when they are
- * ES modules. A frame's card is handed its parent's.
- */
-let entryParameters: string | undefined;
+/** A function body of a container, as the host compiled it. */
+type Body = (...values: unknown[]) => unknown;
 
-/** This realm's `entryParameters`, for `web-core-wasm:frame` to hand a frame's card. */
-export function __WebCoreWasmEntryParameters(): string | undefined {
-  return entryParameters;
-}
-
-/** The values `parameters` names, read now, out of `CHUNK_BINDINGS`. */
-function bindingsNamed(parameters: string): unknown[] {
-  return parameters.split(', ').map(name =>
-    CHUNK_BINDING_BY_NAME.get(name)?.()
-  );
-}
-
-/**
- * What each function body this realm ran handed `bodyScope.rebind`: a
- * function that assigns its parameters the values it is called with, in
- * `entryParameters` order.
- */
-const rebinders: ((...values: unknown[]) => void)[] = [];
-
-/**
- * The receiver a function body is called with. A card body runs in a
- * function nested inside the text the engine wrote, so it never sees
- * this object; that text hands `rebind` the function that assigns its
- * parameters, so a binding this realm replaces after the body ran
- * (`__globalProps`, at every global props update) reads as replaced there
- * too, as the module form's live import does.
- */
-const bodyScope = {
-  rebind(rebinder: (...values: unknown[]) => void): void {
-    rebinders.push(rebinder);
-  },
-};
-
-/** Hands every function body this realm ran the bindings' values as they are now. */
-function rebindBodies(): void {
-  if (entryParameters === undefined || rebinders.length === 0) return;
-  const values = bindingsNamed(entryParameters);
-  for (const rebinder of rebinders) rebinder(...values);
-}
-
-/**
- * Runs the entry of a view of function bodies: one synchronous load of the
- * function body at `url`, compiled with `entryParameters` and called with
- * those bindings' values and `bodyScope`. It throws what the body throws, and
- * a `SyntaxError` for a body that does not compile, which boot raises again
- * as it raises an entry module's rejection.
- */
+/** Runs the card's entry. It throws what the entry throws, and a `SyntaxError` for one that does not compile; boot raises either again. */
 export function __WebCoreWasmRunEntry(url: string): void {
-  const parameters = entryParameters ?? CHUNK_PARAMETERS;
-  const loaded = loadModuleSync(url, parameters);
-  if (loaded.kind === 'commonjs') {
-    (loaded.value as ChunkBody).apply(bodyScope, bindingsNamed(parameters));
-  }
+  const body = loadModuleSync(url, '').value as Body;
+  body();
 }
 
 function cardURL(bundleName: string): string {
@@ -461,8 +401,6 @@ export function __WebCoreWasmInitializeMTS(options: {
   enableJSDataProcessor?: boolean;
   /** The record of MTS ES modules imported before an entry, where the host gave none. */
   nativeModuleEsmsBeforeEntry?: string;
-  /** The parameter list of a card body, for a view whose bodies are function bodies. */
-  entryParameters?: string | undefined;
 }) {
   lynx.__initData = 'initData' in options
     ? options.initData
@@ -479,8 +417,7 @@ export function __WebCoreWasmInitializeMTS(options: {
   if (options.nativeModuleEsmsBeforeEntry !== undefined) {
     hostNativeModuleEsmsBeforeEntry = options.nativeModuleEsmsBeforeEntry;
   }
-  entryParameters = options.entryParameters;
-  rebindBodies();
+  Object.assign(scope, { SystemInfo, __globalProps });
 }
 
 export function __WebCoreWasmProcessInitData(data: unknown) {
@@ -650,7 +587,7 @@ export function __WebCoreWasmUpdateGlobalProps(
   hostGlobalProps = { ...hostGlobalProps, ...data };
   __globalProps = structuredClone(hostGlobalProps);
   lynx.__globalProps = __globalProps;
-  rebindBodies();
+  scope['__globalProps'] = __globalProps;
   try {
     if (hasEventListener(engineContext, '__UpdateGlobalProps')) {
       engineContext.dispatchEvent({
@@ -673,7 +610,6 @@ export function _AddEventListener() {
   return undefined;
 }
 
-// Every realm's diagnostics, under the names an MTS entry imports them by:
 // `lynx.reportError` below is `_ReportError` too.
 export { _ReportError, console };
 
@@ -686,58 +622,6 @@ export function __OnLifecycleEvent(data: unknown) {
 }
 
 /**
- * Every binding `MTS_CHUNK_PREAMBLE` gives a card's entry, by name: the
- * values a function body's parameters take (`bindingsNamed`), and, in a view
- * whose card bodies are ES modules, the parameters and arguments of a chunk
- * the host answers as a script rather than a module, which no container's
- * writer wrote: a fetcher answers a chunk's URL with what it holds, and a
- * page with no container (a script or XML page) has nothing registered
- * under its card URL.
- *
- * Ordered, because the parameter list such a chunk is compiled with and the
- * arguments it is applied to are both this list. Each value is read at the
- * call, not here: `__Card__` is a live `let`, and `SystemInfo` and
- * `__globalProps` are replaced outright by the host calls that update them.
- * The PAPI half is the `web-core-wasm:element` namespace's own export names, so a
- * PAPI member added there reaches a chunk without a second list to update.
- */
-const CHUNK_BINDINGS: [string, () => unknown][] = [
-  ...Object.keys(elementPAPI).map((
-    name,
-  ): [string, () => unknown] => [
-    name,
-    () => (elementPAPI as Record<string, unknown>)[name],
-  ]),
-  ['__Card__', () => __Card__],
-  ['lynx', () => lynx],
-  ['console', () => console],
-  ['SystemInfo', () => SystemInfo],
-  ['__globalProps', () => __globalProps],
-  ['NativeModules', () => NativeModules],
-  ['_AddEventListener', () => _AddEventListener],
-  ['_ReportError', () => _ReportError],
-  ['_SetSourceMapRelease', () => _SetSourceMapRelease],
-  ['__OnLifecycleEvent', () => __OnLifecycleEvent],
-  ['__LoadLepusChunk', () => __LoadLepusChunk],
-  ['__LoadStyleSheet', () => __LoadStyleSheet],
-  ['__AdoptStyleSheet', () => __AdoptStyleSheet],
-];
-
-/** The parameter list the host compiles such a chunk inside. */
-const CHUNK_PARAMETERS = CHUNK_BINDINGS.map(([name]) => name).join(', ');
-
-/** `CHUNK_BINDINGS` by name, for a parameter list the host wrote. */
-const CHUNK_BINDING_BY_NAME = new Map(CHUNK_BINDINGS);
-
-/** The values those parameters take, as of this call. */
-function chunkArguments(): unknown[] {
-  return CHUNK_BINDINGS.map(([, read]) => read());
-}
-
-/** A chunk body, as the host compiled it: one parameter per binding. */
-type ChunkBody = (...bindings: unknown[]) => unknown;
-
-/**
  * `__LoadLepusChunk`: load this page's chunk of that name and run it.
  *
  * The chunk is a script resource of its own, at the URL `chunkURL` builds and
@@ -747,21 +631,7 @@ type ChunkBody = (...bindings: unknown[]) => unknown;
  * **It runs on every call**, as native's `TemplateEntry` does.
  *
  * A chunk does not share the entry's lexical scope. What it has is this
- * realm's `globalThis` and the bindings `MTS_CHUNK_PREAMBLE` imports, and a
- * `var` at its top level is local to the call. A container's chunk is an ES
- * module (the text the engine writes) whose default export is a function that runs the chunk: the
- * module is evaluated once, by the first load, and its default export is
- * called with `this` = `undefined` and no arguments on every call, as
- * web-core calls each chunk in a strict function of its own. Its bindings
- * are its module's imports. A default export that is not callable (a
- * `main-thread` section's) is a `TypeError`, reported as a chunk that threw.
- *
- * In a view whose card bodies are function bodies, a container's chunk is
- * the text a root is, loaded again and run on every call as the entry is
- * run: compiled with `entryParameters`, called with their values and
- * `bodyScope`. A chunk the host answers as a script in a view of ES modules,
- * which no container's writer wrote, is compiled with `CHUNK_PARAMETERS` and
- * applied to their values on every call.
+ * realm's `globalThis`, and a `var` at its top level is local to the call.
  *
  * The answer is native's: `false` for a chunk this page does not carry and for
  * a different component entry, and `true` for a chunk that was found — even
@@ -783,28 +653,16 @@ export function __LoadLepusChunk(
   }
   const entry = options.dynamicComponentEntry;
   if (typeof entry === 'string' && cardURL(entry) !== __Card__) return false;
-  let loaded;
+  let body: Body;
   try {
-    loaded = loadModuleSync(
-      chunkURL(path, '__Card__'),
-      entryParameters ?? CHUNK_PARAMETERS,
-    );
+    body = loadModuleSync(chunkURL(path, '__Card__'), '').value as Body;
   } catch (error) {
     if (!(error instanceof SyntaxError)) return false;
     _ReportError(error);
     return true;
   }
   try {
-    if (loaded.kind === 'module') {
-      (loaded.value as { default: () => unknown }).default.call(undefined);
-    } else if (entryParameters !== undefined) {
-      (loaded.value as ChunkBody).apply(
-        bodyScope,
-        bindingsNamed(entryParameters),
-      );
-    } else {
-      (loaded.value as ChunkBody).apply(undefined, chunkArguments());
-    }
+    body();
   } catch (error) {
     _ReportError(error);
   }
@@ -871,13 +729,12 @@ const bundleFetches = createBundleFetches({
  * `lynx.loadScript(key, {bundleName})`: one named custom section of a
  * container this realm has, evaluated once per realm.
  *
- * The load is the synchronous one a `require` is written over, of the URL the
- * section name builds under the container's — the string the engine
- * registered it under. The three shapes it can answer are an **ES module**, which is what a body a container carried is, whose
- * default export is the value of a `main-thread` body's expression or a
- * `*__main-thread` body's `module.exports`; **JSON**, the parsed value; and a
- * plain **`CommonJS`** file, compiled in `module, exports` alone, which
- * answers `module.exports`.
+ * The load is the synchronous one `__LoadLepusChunk` is written over, of the
+ * URL the section name builds under the container's. A function body is
+ * compiled with `module` and `exports` as its parameters and answers
+ * `module.exports`: a `main-thread` body assigns its expression's value there,
+ * and a `*__main-thread` body is a `CommonJS` file. JSON answers the value
+ * parsed.
  *
  * Unlike the background thread's, this answers the value itself rather than an `{init}` object:
  * ReactLynx calls what it gets (`lynx.loadScript('main-thread', …)(entry)`),
@@ -895,75 +752,69 @@ const loadScript = function loadScript(
       'loadScript requires a section key and an options object',
     );
   }
-  const url = chunkURL(key, options.bundleName ?? '__Card__');
-  if (entryParameters !== undefined) {
-    return loadSectionBody(url, entryParameters);
-  }
-  const loaded = loadModuleSync(url, 'module, exports');
-  if (loaded.kind === 'json') return loaded.value;
-  if (loaded.kind === 'module') {
-    const namespace = loaded.value as { default?: unknown };
-    return Object.hasOwn(namespace, 'default') ? namespace.default : namespace;
-  }
-  const module = { exports: {} as unknown };
-  (loaded.value as (module: unknown, exports: unknown) => void)
-    .call(undefined, module, module.exports);
-  return module.exports;
+  return loadSection(chunkURL(key, options.bundleName ?? '__Card__'));
 };
 
-/** What each section URL `loadSectionBody` loaded answered, kept as its module would be. */
-const sectionBodies = new Map<string, unknown>();
+/** What each section URL answered, which its one evaluation made. */
+const sections = new Map<string, unknown>();
 
-/**
- * `loadScript` in a view whose bodies are function bodies: the section's
- * function body, compiled with `module`, `exports` and `parameters` and
- * called with their values, answers `module.exports` — a `main-thread` body
- * assigns its expression's value there, a `*__main-thread` body is a
- * `CommonJS` file — and is run once per URL, as the ES module the same
- * section is in the other form is evaluated once. JSON answers the value
- * parsed, kept likewise; a module the host answered is its `default`.
- */
-function loadSectionBody(url: string, parameters: string): unknown {
-  if (sectionBodies.has(url)) return sectionBodies.get(url);
-  const loaded = loadModuleSync(url, `module, exports, ${parameters}`);
-  let value: unknown;
-  if (loaded.kind === 'commonjs') {
+function loadSection(url: string): unknown {
+  if (sections.has(url)) return sections.get(url);
+  const { kind, value } = loadModuleSync(url, 'module, exports');
+  let answer = value;
+  if (kind === 'commonjs') {
     const module = { exports: {} as unknown };
-    (loaded.value as ChunkBody).call(
-      bodyScope,
-      module,
-      module.exports,
-      ...bindingsNamed(parameters),
-    );
-    value = module.exports;
-  } else if (loaded.kind === 'module') {
-    const namespace = loaded.value as { default?: unknown };
-    value = Object.hasOwn(namespace, 'default') ? namespace.default : namespace;
-  } else {
-    value = loaded.value;
+    const body = value as Body;
+    body(module, module.exports);
+    answer = module.exports;
   }
-  sectionBodies.set(url, value);
-  return value;
+  sections.set(url, answer);
+  return answer;
 }
 
+/** The value of each component that has been evaluated, by name. */
+const components = new Map<string, unknown>();
+
 /**
- * The BTS's `lynx.QueryComponent`: runs the main-thread root of the container
- * at `url` once and hands its value to the card's `processEvalResult`, as
- * web-core does. `name` is the URL as the script wrote it, under which
+ * Runs the main-thread root of the container at `url` once and answers its
+ * value, or what the card's `processEvalResult` makes of it, as web-core does
+ * for either thread. `name` is the URL as the script wrote it, under which
  * ReactLynx files the component.
  */
 export function __WebCoreWasmEvaluateComponent(
   url: string,
   name: string,
-): void {
-  const root = loadSectionBody(
-    sectionURL('root', url),
-    entryParameters ?? CHUNK_PARAMETERS,
-  );
+): unknown {
+  if (components.has(name)) return components.get(name);
+  const root = loadSection(sectionURL('root', url));
   const processEvalResult = scope['processEvalResult'];
-  if (typeof processEvalResult === 'function') {
-    Reflect.apply(processEvalResult, scope, [root, name]);
-  }
+  const value: unknown = typeof processEvalResult === 'function'
+    ? Reflect.apply(processEvalResult, scope, [root, name]) ?? root
+    : root;
+  components.set(name, value);
+  return value;
+}
+
+/**
+ * web-core's `__QueryComponent`: answers `null`, and calls `callback` in a later
+ * job with the component's value once its container is there. A component that
+ * cannot be loaded or evaluated is reported and `callback` is not called.
+ */
+export function __QueryComponent(
+  url: string,
+  callback?: (
+    result: { code: number; data: { url: string; evalResult: unknown } },
+  ) => void,
+): null {
+  const bundle = bundleFetches.fetchBundle(url);
+  void Promise.resolve().then(() => {
+    bundle.then(({ code, error_msg }) => {
+      if (code !== 0) throw new Error(error_msg);
+      const evalResult = __WebCoreWasmEvaluateComponent(resolveUrl(url), url);
+      callback?.({ code: 0, data: { url, evalResult } });
+    });
+  });
+  return null;
 }
 
 export const lynx = {
@@ -1029,22 +880,23 @@ export const lynx = {
 
 /**
  * Whether an export of `web-core-wasm:element` is an Element PAPI member: every
- * `__` name except this runtime's own `__WebCoreWasm` entry points. The set is
- * the one `MTS_CHUNK_PREAMBLE` imports.
+ * `__` name except this runtime's own `__WebCoreWasm` entry points.
  */
 function isElementPAPIName(name: string): boolean {
   return name.startsWith('__') && !name.startsWith('__WebCoreWasm');
 }
 
 /**
- * The properties this module puts on the realm's global object: every
- * Element PAPI member, as the same function the chunk bindings hand an
- * entry, and `lynx`. web-core assigns its element API onto its main-thread
- * realm's global (`LynxViewInstance.ts:188-190`, with `Object.assign`, so
- * each is a writable, enumerable, configurable data property), and native
- * registers the PAPI as global functions of its Lepus context. ReactLynx
- * 0.130 reads `globalThis.__FlushElementTree` and `globalThis.lynx`
- * (`@lynx-js/lynx-runtime`, `mts/flush.ts` and `mts/host.ts`).
+ * The names a card has as globals of its realm from the start: every Element
+ * PAPI member and the Lynx names. web-core assigns its own onto its main-thread
+ * realm's global (`LynxViewInstance.ts`, with `Object.assign`, so each is a
+ * writable, enumerable, configurable data property), and native registers them
+ * as globals of its Lepus context.
+ *
+ * `SystemInfo` and `__globalProps` are assigned by `__WebCoreWasmInitializeMTS`
+ * and `__Card__` by `__WebCoreWasmInitEntry`, both before the entry runs, and
+ * `_I18nResourceTranslation` by the host (`ts/engine-realm/i18n.ts`). `console`
+ * is the realm's own.
  */
 export function mainThreadGlobals(): Record<string, unknown> {
   const globals: Record<string, unknown> = {};
@@ -1053,8 +905,18 @@ export function mainThreadGlobals(): Record<string, unknown> {
       globals[name] = (elementPAPI as Record<string, unknown>)[name];
     }
   }
-  globals['lynx'] = lynx;
-  return globals;
+  return Object.assign(globals, {
+    lynx,
+    NativeModules,
+    _AddEventListener,
+    _ReportError,
+    _SetSourceMapRelease,
+    __OnLifecycleEvent,
+    __LoadLepusChunk,
+    __LoadStyleSheet,
+    __AdoptStyleSheet,
+    __QueryComponent,
+  });
 }
 
 Object.assign(globalThis, mainThreadGlobals());
