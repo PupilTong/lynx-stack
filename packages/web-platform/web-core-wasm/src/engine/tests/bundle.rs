@@ -138,40 +138,81 @@ fn a_bundle_loads_only_into_a_fresh_engine() {
   ));
 }
 
-fn class_rule(class: &str, declarations: &[(CSSPropertyEnum, u8, &str)]) -> Vec<u8> {
-  let mut info = RawStyleInfo::default();
-  info.push_rule(
-    0,
-    Rule {
-      rule_type: RuleType::Declaration,
-      prelude: RulePrelude {
-        selector_list: vec![Selector {
-          simple_selectors: vec![OneSimpleSelector {
-            selector_type: OneSimpleSelectorType::ClassSelector,
-            value: class.to_owned(),
-          }],
+fn rule(
+  rule_type: RuleType,
+  selector_type: OneSimpleSelectorType,
+  selector: &str,
+  declarations: &[(CSSPropertyEnum, u8, &str)],
+  nested_rules: Vec<Rule>,
+) -> Rule {
+  Rule {
+    rule_type,
+    prelude: RulePrelude {
+      selector_list: vec![Selector {
+        simple_selectors: vec![OneSimpleSelector {
+          selector_type,
+          value: selector.to_owned(),
         }],
-      },
-      declaration_block: DeclarationBlock {
-        declarations: declarations
-          .iter()
-          .map(|&(id, token_type, value)| ParsedDeclaration {
-            property_id: CSSProperty {
-              id,
-              unknown_name: None,
-            },
-            value_token_list: vec![ValueToken {
-              token_type,
-              value: value.to_owned(),
-            }],
-            is_important: false,
-          })
-          .collect(),
-      },
-      nested_rules: vec![],
+      }],
     },
-  );
+    declaration_block: DeclarationBlock {
+      declarations: declarations
+        .iter()
+        .map(|&(id, token_type, value)| ParsedDeclaration {
+          property_id: CSSProperty {
+            id,
+            unknown_name: None,
+          },
+          value_token_list: vec![ValueToken {
+            token_type,
+            value: value.to_owned(),
+          }],
+          is_important: false,
+        })
+        .collect(),
+    },
+    nested_rules,
+  }
+}
+
+fn style_info(rules: Vec<Rule>) -> Vec<u8> {
+  let mut info = RawStyleInfo::default();
+  for rule in rules {
+    info.push_rule(0, rule);
+  }
   info.to_bytes().expect("the sheet serializes").to_vec()
+}
+
+fn class_rule(class: &str, declarations: &[(CSSPropertyEnum, u8, &str)]) -> Vec<u8> {
+  style_info(vec![rule(
+    RuleType::Declaration,
+    OneSimpleSelectorType::ClassSelector,
+    class,
+    declarations,
+    vec![],
+  )])
+}
+
+fn fades(ends: [(&str, &str); 2]) -> Vec<u8> {
+  let frame = |selector, value| {
+    rule(
+      RuleType::Declaration,
+      OneSimpleSelectorType::UnknownText,
+      selector,
+      &[(CSSPropertyEnum::Opacity, NUMBER_TOKEN, value)],
+      vec![],
+    )
+  };
+  let fade = |(name, end)| {
+    rule(
+      RuleType::KeyFrames,
+      OneSimpleSelectorType::UnknownText,
+      name,
+      &[],
+      vec![frame("from", "0"), frame("to", end)],
+    )
+  };
+  style_info(ends.map(fade).into())
 }
 
 fn wide_and_translucent() -> Vec<u8> {
@@ -271,4 +312,67 @@ fn the_entry_sheet_is_replaced_only_in_an_engine_that_has_one() {
     engine().replace_entry_sheet(&wide_and_translucent()),
     Err(BundleError::NotLoaded)
   ));
+}
+
+#[test]
+fn a_replaced_entry_sheet_sends_only_the_animations_whose_keyframes_changed() {
+  let mut sections = fixtures::sections("basic-class-selector");
+  sections.style_info = Some(fades([("fade", "0.5"), ("still", "0.5")]));
+  let mut page = Page::new("");
+  page.engine.load_bundle(&sections).expect("decodes");
+  let [fading, still, over] = [
+    "animation: fade 10s linear infinite alternate",
+    "animation: still 10s linear infinite alternate",
+    "animation: fade 1s linear",
+  ]
+  .map(|style| page.el(ROOT, "view", style));
+  page.engine.document_mut().start_animation_event_reporting();
+  page.engine.sync_clock(1000.0);
+  page.flush().expect("the first screen");
+  let tick = |page: &mut Page, now| {
+    if let Some(buffer) = page.engine.tick(now) {
+      page.model.apply(&buffer);
+    }
+  };
+  for now in [1016.0, 3000.0, 26_016.0] {
+    tick(&mut page, now);
+  }
+  let sent = |page: &Page, node| {
+    let wire = page.engine.wire_id(node).expect("numbered");
+    page.model.nodes[&wire].animations.clone()
+  };
+  let start_and_rest = |page: &Page| {
+    let sent = sent(page, fading);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let (start, rest) = sent[0].split_once(" duration=").expect("a clock effect");
+    let start: f64 = start
+      .strip_prefix("running from=")
+      .and_then(|start| start.parse().ok())
+      .expect("a start time");
+    (start, rest.to_owned())
+  };
+  let (start, before) = start_and_rest(&page);
+  assert!((start - 1016.0).abs() < 1e-3, "{start}");
+  let _ = page.engine.document_mut().take_animation_events();
+
+  let changed = fades([("fade", "1"), ("still", "0.5")]);
+  page.engine.replace_entry_sheet(&changed).expect("a sheet");
+  let dump = page.flush().expect("the change");
+  assert_eq!(dump.matches("set-animations").count(), 1, "{dump}");
+  let (start, after) = start_and_rest(&page);
+  assert!((start - 1016.0).abs() < 1e-3, "{start}");
+  assert_eq!(
+    after,
+    before.replace("\"0.5\"", "\"1\""),
+    "only the last keyframe is another one"
+  );
+  assert_eq!(sent(&page, over), [] as [String; 0]);
+  assert_eq!(sent(&page, still).len(), 1);
+  assert_eq!(page.engine.document_mut().take_animation_events(), []);
+
+  page
+    .engine
+    .replace_entry_sheet(&changed)
+    .expect("the same again");
+  assert_eq!(page.flush(), None, "nothing changed");
 }
