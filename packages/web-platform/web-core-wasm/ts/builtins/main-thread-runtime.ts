@@ -64,6 +64,7 @@ import {
   hasStyleSheet,
   preloadStyleSheet,
   adoptStyleSheet,
+  replaceStyleSheet,
   generatePipelineId,
   onPipelineStart,
   markPipelineTiming,
@@ -828,6 +829,18 @@ export const lynx = {
   },
   getEngine: function() {
     return engineContext;
+  },
+  /** What the CSS hot update of a card calls, as in web-core: the bundle has all the CSS of the entry, so `cssId` is not read. */
+  getDevtool: function() {
+    return {
+      replaceStyleSheetByIdWithBase64(
+        _cssId: number,
+        base64Bundle: string,
+        entry?: string,
+      ): void {
+        replaceStyleSheet(base64Bundle, entry);
+      },
+    };
   },
   getJSModule: function(name: unknown) {
     return name === 'GlobalEventEmitter' ? globalEventEmitter : undefined;

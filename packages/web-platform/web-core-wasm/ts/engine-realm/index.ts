@@ -440,6 +440,10 @@ const calls: RealmCalls = {
     whileLive((realm) => {
       realm.installContainer(url, bundle);
     }),
+  replaceEntrySheet: (styleInfo) =>
+    whileLive((realm) => {
+      realm.replaceEntrySheet(styleInfo);
+    }),
   evaluateComponent: (url, name) =>
     whileLive((realm) => {
       realm.evaluateComponent(url, name);
@@ -487,6 +491,7 @@ const connectEngine: ConnectEngine = (given) => {
   context.post = page.post;
   context.postFlush = postFlush;
   context.mainThreadModule = page.mainThreadModule;
+  context.replaceStyleSheet = page.replaceStyleSheet;
   context.checkFinish = page.checkFinish;
   context.background = page.background;
   return { receive, calls };

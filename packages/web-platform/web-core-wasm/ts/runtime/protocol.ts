@@ -649,6 +649,8 @@ export interface EnginePage {
    * value the call returns, so it is a function and not a message.
    */
   mainThreadModule(name: string): unknown;
+  /** The CSS hot update of the bundle `entry` names, the card's when there is none (`entry-style.ts`): `bundle` is a whole bundle in base64. */
+  replaceStyleSheet(bundle: string, entry: string | undefined): void;
   /**
    * The card's engine, asked for once, at `start`. It is an object of the page's
    * realm (`engine-instance.ts`), and so are the arrays its calls return and the
@@ -680,6 +682,8 @@ export interface RealmCalls {
   intersectionObserverCommand(command: IntersectionObserverCommand): void;
   /** Installs the container fetched from the absolute `url`; throws when it cannot be. */
   installContainer(url: string, bundle: BundleSections): void;
+  /** Puts the sheet of a `StyleInfo` section at the place of the card's own and flushes; throws when the bytes are none, and then changes nothing. */
+  replaceEntrySheet(styleInfo: Uint8Array): void;
   /** Runs the main-thread root of the installed container at `url`, the component a script named by `name`; throws what it throws. */
   evaluateComponent(url: string, name: string): void;
   /** The realm's disposal, over when it returns. */

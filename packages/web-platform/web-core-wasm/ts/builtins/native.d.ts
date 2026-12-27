@@ -700,6 +700,15 @@ declare module 'web-core-wasm-internal:host' {
    * `__lynx_timing_flag` (`""` for none). The realm's next flush binds it.
    */
   export function openNativePipeline(origin: string, flag: string): void;
+  /**
+   * The CSS hot update of the bundle `entry` names, the card's when there is
+   * none: the page decodes `bundle`, a whole bundle in base64, and changes the
+   * view after the call has returned.
+   */
+  export function replaceStyleSheet(
+    bundle: string,
+    entry: string | undefined,
+  ): void;
   /** The card's background thread, as functions of the page (`ts/shared/background-calls.ts`). */
   export function background(): import('../shared/background-calls.ts').BackgroundCalls;
   /**

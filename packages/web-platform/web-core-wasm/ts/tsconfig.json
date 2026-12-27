@@ -50,6 +50,7 @@
     "runtime/background-thread.ts",
     "runtime/background-handlers.ts",
     "runtime/containers.ts",
+    "runtime/entry-style.ts",
     "shared/background-calls.ts",
     "runtime/page-worker-group.ts",
     "runtime/events.ts",

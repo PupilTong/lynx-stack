@@ -75,6 +75,7 @@ import {
   STATE_EVENTS,
 } from './events.ts';
 import { eventFacts } from './cross-thread-event.ts';
+import { EntryStyle } from './entry-style.ts';
 import { ElementAnimations } from './element-animations.ts';
 import { elementRect } from './element-rect.ts';
 import {
@@ -168,6 +169,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   readonly #engine: EngineRealm;
   readonly #background: BackgroundThread;
   readonly #containers: Containers;
+  readonly #entryStyle: EntryStyle;
   readonly #applier: UiOpApplier;
   readonly #resizeObserver: ResizeObserver;
   /** The card's `@font-face` files being loaded. */
@@ -363,6 +365,8 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       realm,
       background: this.#background,
     });
+    const cardUrl = new URL(init.url, document.baseURI).href;
+    this.#entryStyle = new EntryStyle(cardUrl, realm);
     this.#engine = new EngineRealm(
       this.#shadowRoot,
       (message) => {
@@ -370,8 +374,10 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       },
       (name) => this.#host.mainThreadModules?.[name],
       this.#background,
+      (bundle, entry) => {
+        this.#entryStyle.replace(bundle, entry);
+      },
     );
-    const cardUrl = new URL(init.url, document.baseURI).href;
     const start = {
       type: 'start',
       url: init.url,
@@ -506,6 +512,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       cardType?: string;
     };
     this.#containers.adopt(url, manifest);
+    this.#entryStyle.adopt(sections);
     // Before what can throw: the URLs of the scripts are the view's from here.
     this.#background.own(manifest);
     this.#background.prepare({

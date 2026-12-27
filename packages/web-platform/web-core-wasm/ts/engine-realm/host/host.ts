@@ -371,6 +371,12 @@ export function installContainer(url: string, bundle: BundleSections): void {
   context.fetched.add(url);
 }
 
+/** `RealmCalls.replaceEntrySheet`: the page changes without a flush of the card's. */
+export function replaceEntrySheet(styleInfo: Uint8Array): void {
+  engine().replaceEntrySheet(styleInfo);
+  flushNow();
+}
+
 const frameDemand = createFrameDemand((milliseconds) => {
   enter(() => {
     entries().beginFrame(milliseconds);
@@ -412,6 +418,13 @@ export function adoptStyleSheet(url: string, shadowRoot?: number): void {
     throw unsupported('adoptStyleSheet', 'a frame\'s shadow root');
   }
   engine().adoptStyleSheet(resolveAgainst(url, context.baseUrl));
+}
+
+export function replaceStyleSheet(
+  bundle: string,
+  entry: string | undefined,
+): void {
+  context.replaceStyleSheet(bundle, entry);
 }
 
 export function reportScriptError(level: string, message: string): void {

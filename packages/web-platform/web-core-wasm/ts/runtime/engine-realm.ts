@@ -70,6 +70,7 @@ export class EngineRealm {
     receive: (message: EngineToMain) => void,
     mainThreadModule: EnginePage['mainThreadModule'],
     background: BackgroundCalls,
+    replaceStyleSheet: EnginePage['replaceStyleSheet'],
   ) {
     const frame = this.#frame;
     frame.style.display = 'none';
@@ -94,6 +95,7 @@ export class EngineRealm {
           post: deliverInMicrotasks(receive),
           background,
           mainThreadModule,
+          replaceStyleSheet,
           createEngine: (...viewport) => {
             if (this.#engine !== undefined) {
               throw new Error('the engine was started twice');

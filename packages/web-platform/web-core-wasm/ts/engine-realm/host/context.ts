@@ -46,6 +46,7 @@ export interface EngineContext {
   post(message: EngineToMain): void;
   postFlush(bytes: Uint8Array | undefined): void;
   mainThreadModule(name: string): unknown;
+  replaceStyleSheet(bundle: string, entry: string | undefined): void;
   checkFinish(duration: number, iterations: number): string | undefined;
 }
 
@@ -67,6 +68,7 @@ export const context: EngineContext = {
   post: () => {},
   postFlush: () => {},
   mainThreadModule: () => undefined,
+  replaceStyleSheet: () => {},
   checkFinish: () => undefined,
 };
 

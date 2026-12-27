@@ -33,6 +33,7 @@ import {
   dispatchFetchEvent,
   templateAcceptHeader,
   TemplateSectionLabel,
+  transferResponse,
 } from '@lynx-js/web-core/decode-worker/client';
 import type {
   LoadTemplateMessage,
@@ -96,8 +97,12 @@ function hold(bundle: LoadedBundle, message: SectionMessage<Raw>): void {
   }
 }
 
+function revokeScripts({ manifest }: LoadedBundle): void {
+  for (const url of Object.values(manifest)) URL.revokeObjectURL(url);
+}
+
 function fail({ bundle, reject }: Load, error: Error): void {
-  for (const url of Object.values(bundle.manifest)) URL.revokeObjectURL(url);
+  revokeScripts(bundle);
   reject(error);
 }
 
@@ -214,4 +219,21 @@ export async function loadBundle(
     decodeWorker(),
   ]);
   return inTurn(url, () => loadInWorker(url, answered));
+}
+
+/**
+ * The sections of the bundle that `bytes` are, as one from the absolute `url`:
+ * nothing is fetched and no `fetch` event dispatched. Its background scripts
+ * are not kept.
+ */
+export async function decodeBundle(
+  url: string,
+  bytes: Uint8Array<ArrayBuffer>,
+): Promise<BundleSections> {
+  const bundle = await inTurn(
+    url,
+    () => loadInWorker(url, transferResponse(new Response(bytes))),
+  );
+  revokeScripts(bundle);
+  return bundle.sections;
 }

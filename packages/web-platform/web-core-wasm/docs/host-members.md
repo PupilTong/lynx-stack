@@ -64,6 +64,7 @@ Status values:
 | `hasStyleSheet`     | implemented: `hasStyleSheet`. True for the bundle's own sheet's URL and for the URL of each named sheet of an installed container (`src/bundle/section_url.rs`), resolved against the page's base URL. |
 | `adoptStyleSheet`   | implemented: `adoptStyleSheet`, which mounts the named sheet the URL names (the bundle's own is already mounted). A `shadowRoot` argument, a frame's in the shared modules, is unsupported.            |
 | `preloadStyleSheet` | inert: a container's sheets are in memory once it is installed, so there is nothing to request ahead.                                                                                                  |
+| `replaceStyleSheet` | implemented by the page (`ts/runtime/entry-style.ts`, "Loads" below): the CSS hot update of the card, after the call has returned. One that names another bundle warns and does nothing.               |
 
 ### Scripts, timers, frames, the background thread
 
@@ -138,6 +139,12 @@ go to the engine with `start`.
   the script used; only then is either thread answered. A fetched URL answers `true`
   from then on, for the life of the view. The card's own URL counts as fetched from
   the start. A failure is not remembered. A file that is no bundle is a failed load.
+- **A CSS hot update** (`replaceStyleSheet`) has the bytes already, so the page posts
+  the worker a `load` under the card's URL with a response made of them
+  (`decodeBundle`): nothing is fetched and no `fetch` event dispatched, and the updates
+  of a view apply in the order of their calls. `RealmCalls.replaceEntrySheet` gives the
+  engine the `StyleInfo` section and flushes. The blob URLs of such a bundle are revoked
+  at once.
 - **A background script** is loaded by the Worker, from its blob URL or, a split
   chunk, from its own URL.
 - **The blob URLs** belong to the view and are revoked when it has been disposed.

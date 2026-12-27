@@ -74,6 +74,7 @@ const requestScriptFrame = rstest.fn();
 const hasStyleSheet = rstest.fn((_url: string) => true);
 const preloadStyleSheet = rstest.fn();
 const adoptStyleSheet = rstest.fn();
+const replaceStyleSheet = rstest.fn();
 const reportedErrors = rstest.fn();
 const consoleMessages = rstest.fn();
 /** What the realm told its background thread, in order: the function's name and its arguments, as a Worker would get them. */
@@ -106,6 +107,7 @@ rstest.mockRequire('web-core-wasm-internal:host', () => ({
   hasStyleSheet,
   preloadStyleSheet,
   adoptStyleSheet,
+  replaceStyleSheet,
   initialProcessor: () => '',
   initData: () => undefined,
   globalProps: () => undefined,
@@ -286,6 +288,17 @@ describe('main-thread lifecycle runtime', () => {
       throw Error('CSS unavailable');
     });
     expect(() => mts.__AdoptStyleSheet(handle)).toThrow('CSS unavailable');
+  });
+
+  it('hands a CSS hot update to the page as the plugin gives it', () => {
+    const devtool = mts.lynx.getDevtool();
+    expect(devtool.replaceStyleSheetByIdWithBase64(3, 'Ynl0ZXM=', 'lazy'))
+      .toBeUndefined();
+    devtool.replaceStyleSheetByIdWithBase64(0, 'Ynl0ZXM=');
+    expect(replaceStyleSheet.mock.calls).toEqual([
+      ['Ynl0ZXM=', 'lazy'],
+      ['Ynl0ZXM=', undefined],
+    ]);
   });
 
   it('loads a named Lepus chunk through the host and runs it on every call', () => {
