@@ -97,6 +97,7 @@ impl Document {
     if ran {
       self.resnap_after_layout(&snapped);
     }
+    self.settle_rested();
     self.refresh_editing_after_layout();
   }
 

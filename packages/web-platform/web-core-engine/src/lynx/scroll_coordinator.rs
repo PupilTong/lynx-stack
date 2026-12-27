@@ -406,6 +406,28 @@ mod tests {
   }
 
   #[test]
+  fn everything_inside_the_slot_captures_forward() {
+    for spelling in SPELLINGS {
+      let mut document = document();
+      let built = build(&mut document, spelling, "", None, 0);
+      let scroller = element_under(&mut document, built.slot, "scroll-view", "");
+      let deep = element_under(&mut document, scroller, "list", "");
+      let drag = element_under(&mut document, built.slot, spelling.slot_drag, "");
+      document.layout();
+      for element in [scroller, deep, drag] {
+        assert_eq!(
+          value(&document, element, "scroll-capture-y"),
+          "nearest forward"
+        );
+        assert_eq!(value(&document, element, "scroll-capture-x"), "auto");
+      }
+      for element in [built.coordinator, built.header, built.slot] {
+        assert_eq!(value(&document, element, "scroll-capture-y"), "auto");
+      }
+    }
+  }
+
+  #[test]
   fn slot_drag_is_a_plain_container() {
     for spelling in SPELLINGS {
       let mut document = document();

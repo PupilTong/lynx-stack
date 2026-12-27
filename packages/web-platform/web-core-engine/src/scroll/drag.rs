@@ -8,10 +8,14 @@
 //! and the position in CSS pixels, and each answer says what the sequence did
 //! so far. Nothing here tests a point against a box.
 //!
-//! A press looks for a container the user can scroll on either axis. It scrolls nothing until it moved more than [`DRAG_SLOP`], and the slop is
-//! taken off the first step. Each step then runs through the scroll chain from
-//! that container. There is no lock to one axis: a diagonal drag moves each
-//! axis on the container that takes it.
+//! A press looks for a container the user can scroll on either axis. It scrolls
+//! nothing until it moved more than [`DRAG_SLOP`], and the slop is taken off
+//! the first step. Each step then runs through the scroll chain from that
+//! container.
+//!
+//! The travel that passes the slop decides an axis lock for the sequence: the
+//! longer axis, unless only the other one has a container that can move. There
+//! is no lock when one container is the nearest for both axes.
 //!
 //! What a sequence gives:
 //! - `consumed`: a step of it moved something. It is a scroll from then on, so the page's press
@@ -96,7 +100,7 @@ pub(super) struct Press {
   gesture: GestureId,
   from: Option<NodeId>,
   position: Point2D<f32>,
-  dragging: bool,
+  axes: Option<ScrollAxes>,
   answer: PointerAnswer,
   track: DragTrack,
 }
@@ -136,7 +140,7 @@ impl Document {
         gesture,
         from,
         position,
-        dragging: false,
+        axes: None,
         answer,
         track: DragTrack::default(),
       });
@@ -164,14 +168,29 @@ impl Document {
       return answer;
     }
     let mut movement = position - press.position;
-    if !press.dragging {
+    let axes = if let Some(axes) = press.axes {
+      axes
+    } else {
       let distance = movement.length();
       if distance <= DRAG_SLOP {
         return answer;
       }
-      press.dragging = true;
+      let axes = self.drag_axes(from, movement);
       movement *= (distance - DRAG_SLOP) / distance;
+      axes
+    };
+    if !axes.x {
+      movement.x = 0.0;
     }
+    if !axes.y {
+      movement.y = 0.0;
+    }
+    let presses = &mut self.motion_mut().presses;
+    let press = presses
+      .iter_mut()
+      .find(|press| press.pointer == pointer)
+      .expect("the press is still down");
+    press.axes = Some(axes);
     press.position = position;
     press.track.step(now, -movement);
     let gesture = press.gesture;
@@ -222,6 +241,19 @@ impl Document {
     self
       .chain_start(target, axes)
       .is_some_and(|from| self.move_chain(from, delta, MovedBy::Wheel(now)) != Vector2D::zero())
+  }
+
+  fn drag_axes(&self, from: NodeId, travel: Vector2D<f32>) -> ScrollAxes {
+    let horizontal = match self.chain_takers(from) {
+      [Some(x), Some(y)] if x != y => travel.x.abs() > travel.y.abs(),
+      [Some(_), None] => true,
+      [None, Some(_)] => false,
+      _ => return ScrollAxes { x: true, y: true },
+    };
+    ScrollAxes {
+      x: horizontal,
+      y: !horizontal,
+    }
   }
 
   fn is_in_selectable_text(&self, target: NodeId) -> bool {

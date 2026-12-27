@@ -25,11 +25,10 @@
 //!
 //! The UI methods are the standard scroll-into-view rather than web-core's
 //! attribute latch. `autoStartRefresh` is instant where web-core's is smooth:
-//! the browser settles a smooth scroll to where the at-rest snap rule would
+//! the engine, and the browser where that scrolls, settles a smooth scroll to where the at-rest snap rule would
 //! put its target, and the header is a snap position only once mostly visible,
 //! so a smooth request from rest would be settled back and nothing would move.
-//! A smooth version needs a request the browser does not settle at request
-//! time.
+//! A smooth version needs a request that is not settled at request time.
 //!
 //! The component decides seven events from the shadow scroll container and the
 //! touches on the view: it reacts to W3C events, and the browser reports

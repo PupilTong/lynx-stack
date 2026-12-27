@@ -8,10 +8,10 @@
 //!
 //! Everything the user can see is a UA sheet over machinery the engine
 //! already has: the pager is a horizontal scroll container that snaps
-//! `mandatory`, and the browser's snapping does the paging. Translated from
-//! web-elements' `x-viewpager-ng.css` with its shadow tree dropped: the
-//! authored pager is the scroll container and lays its items out itself, the
-//! way [`super::list`]'s authored `list` is its own grid. Native's two tag
+//! `mandatory`, and the engine's snapping, or the browser's where that
+//! scrolls, does the paging. Translated from web-elements'
+//! `x-viewpager-ng.css` with its shadow tree dropped: the authored pager is
+//! the scroll container and lays its items out itself, the way [`super::list`]'s authored `list` is its own grid. Native's two tag
 //! names and web-core's two `-ng` names all reach it, so each rule names both
 //! spellings of its tag.
 //!

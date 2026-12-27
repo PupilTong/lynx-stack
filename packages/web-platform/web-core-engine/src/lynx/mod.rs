@@ -63,6 +63,8 @@ mod raw_text;
 mod refresh_view;
 mod scroll_container;
 mod scroll_coordinator;
+#[cfg(test)]
+mod scrolling_tests;
 mod swiper;
 #[cfg(test)]
 mod test_support;

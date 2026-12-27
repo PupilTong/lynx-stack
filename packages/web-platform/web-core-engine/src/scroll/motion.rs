@@ -31,10 +31,15 @@
 //! too, whose end the browser reports.
 //!
 //! The container that took the last step of a drag on an axis is the one that
-//! snaps at the release. A snap position within one scrollport of the release is reached by a glide.
-//! One further away is reached by the fling, whose velocity is changed so that
-//! it ends there. An auto-scroll adds nothing while anything else moves its
-//! container, and goes on after it.
+//! snaps at the release. A snap position within one scrollport of the release
+//! is reached by a glide. One further away is reached by the fling, whose
+//! velocity is changed so that it ends there. An auto-scroll adds nothing
+//! while anything else moves its container, and goes on after it.
+//!
+//! A container that a motion or a request left at rest settles in the layout
+//! after the next report, not at once: a snap position can come from a scroll
+//! timeline, which takes the offset it has when it is reported, and the style
+//! of that sample is in the layout after it. Until then the container moves.
 //!
 //! What moved is kept until `take_scroll_moves`: how far, for one `scroll`
 //! event, and whether the container came to rest, for one `scrollend`.
@@ -163,6 +168,12 @@ struct Wheel {
 }
 
 #[derive(Debug)]
+struct Rested {
+  node: NodeId,
+  reported: bool,
+}
+
+#[derive(Debug)]
 struct Move {
   node: NodeId,
   delta: Vector2D<f32>,
@@ -193,6 +204,7 @@ pub(crate) struct ScrollMotion {
   glides: SmallVec<[Glide; 2]>,
   auto_scrolls: SmallVec<[AutoScroll; 1]>,
   wheels: SmallVec<[Wheel; 1]>,
+  rested: SmallVec<[Rested; 1]>,
   aimed: SmallVec<[NodeId; 1]>,
   moves: SmallVec<[Move; 2]>,
 }
@@ -203,6 +215,7 @@ impl ScrollMotion {
     self.glides.retain(|glide| glide.node != node);
     self.auto_scrolls.retain(|run| run.node != node);
     self.wheels.retain(|wheel| wheel.node != node);
+    self.rested.retain(|rested| rested.node != node);
     self.aimed.retain(|aimed| *aimed != node);
     self.moves.retain(|moved| moved.node != node);
   }
@@ -234,6 +247,17 @@ impl ScrollMotion {
 
   fn is_moved(&self, node: NodeId) -> bool {
     self.is_held(node) || self.is_gliding(node) || self.is_wheeling(node)
+  }
+
+  fn is_rested(&self, node: NodeId) -> bool {
+    self.rested.iter().any(|rested| rested.node == node)
+  }
+
+  fn is_unreported(&self, node: NodeId) -> bool {
+    self
+      .moves
+      .iter()
+      .any(|moved| moved.node == node && moved.changed)
   }
 
   fn has_auto_scroll(&self, node: NodeId) -> bool {
@@ -378,6 +402,7 @@ impl Document {
       !motion.flings.is_empty()
         || !motion.glides.is_empty()
         || !motion.wheels.is_empty()
+        || !motion.rested.is_empty()
         || motion
           .auto_scrolls
           .iter()
@@ -388,6 +413,7 @@ impl Document {
   pub(crate) fn is_scroll_moving(&self, id: NodeId) -> bool {
     self.scroll_motion().is_some_and(|motion| {
       motion.is_moved(id)
+        || motion.is_rested(id)
         || motion
           .auto_scrolls
           .iter()
@@ -399,6 +425,9 @@ impl Document {
     let mut taken = SmallVec::new();
     if self.scroll_motion().is_none() {
       return taken;
+    }
+    for rested in &mut self.motion_mut().rested {
+      rested.reported = true;
     }
     for mut moved in std::mem::take(&mut self.motion_mut().moves) {
       let node = moved.node;
@@ -604,14 +633,43 @@ impl Document {
   }
 
   fn settle_at_rest(&mut self, id: NodeId) {
-    let Some(scroll_box) = self.scroll_box(id) else {
+    if self.layout_state().snapping_containers.contains(&id) {
+      let rested = &mut self.motion_mut().rested;
+      rested.retain(|rested| rested.node != id);
+      rested.push(Rested {
+        node: id,
+        reported: false,
+      });
+    }
+  }
+
+  pub(crate) fn settle_rested(&mut self) {
+    let Some(motion) = self.layout_state_mut().scroll_motion.as_deref_mut() else {
       return;
     };
+    let mut settling: SmallVec<[NodeId; 1]> = SmallVec::new();
+    motion.rested.retain(|rested| {
+      if rested.reported {
+        settling.push(rested.node);
+      }
+      !rested.reported
+    });
+    for id in settling {
+      let motion = self.motion_mut();
+      if !motion.is_moved(id)
+        && !motion.has_auto_scroll(id)
+        && let Some(settled) = self.unsettled(id)
+      {
+        self.move_scroller(id, settled);
+      }
+    }
+  }
+
+  fn unsettled(&self, id: NodeId) -> Option<Vector2D<f32>> {
+    let scroll_box = self.scroll_box(id)?;
     let offset = scroll_box.offset;
     let settled = self.settled(id, &scroll_box, offset, offset, false);
-    if settled != offset {
-      self.move_scroller(id, settled);
-    }
+    (settled != offset).then_some(settled)
   }
 
   fn glide_to(
@@ -882,10 +940,12 @@ impl Document {
         let to = self.settled(id, scroll_box, target, target, false);
         let to = nearest_copy(scroll_box, to);
         let mut speed = Vector2D::zero();
+        let mut since = None;
         self.motion_mut().glides.retain(|glide| {
           let replaced = glide.node == id && glide.target.to_bits() != glide.axis.of(to).to_bits();
           if replaced && keeps_speed {
             glide.axis.set(&mut speed, glide.speed());
+            since = glide.started.map(|at| at + f64::from(glide.elapsed));
           }
           !replaced
         });
@@ -894,7 +954,7 @@ impl Document {
             glide.cause = GlideCause::Request;
           }
         }
-        self.glide_to(id, scroll_box, to, GlideCause::Request, speed, None);
+        self.glide_to(id, scroll_box, to, GlideCause::Request, speed, since);
       }
     }
     Some(target)
@@ -1067,7 +1127,8 @@ impl Document {
       return SmallVec::new();
     };
     let read = |&scroller: &NodeId| {
-      if motion.is_moved(scroller) || motion.has_auto_scroll(scroller) {
+      if motion.is_moved(scroller) || motion.has_auto_scroll(scroller) || motion.is_rested(scroller)
+      {
         return None;
       }
       let positions = self.snap_positions(scroller)?;
@@ -1094,21 +1155,23 @@ impl Document {
     if self.scroll_motion().is_none() {
       return;
     }
-    let containers: SmallVec<[NodeId; 4]> = self
-      .layout_state()
-      .snapping_containers
-      .iter()
-      .copied()
-      .collect();
+    let containers: SmallVec<[NodeId; 4]> =
+      SmallVec::from_slice(&self.layout_state().snapping_containers);
     for id in containers {
       let motion = self.motion_mut();
-      if motion.is_moved(id) || motion.has_auto_scroll(id) {
+      if motion.is_moved(id) || motion.has_auto_scroll(id) || motion.is_rested(id) {
         continue;
       }
       if let Some(snapped) = before.iter().find(|read| read.scroller == id) {
         self.follow_snapped_areas(snapped);
       }
-      self.settle_at_rest(id);
+      if let Some(settled) = self.unsettled(id) {
+        if self.motion_mut().is_unreported(id) {
+          self.settle_at_rest(id);
+        } else {
+          self.move_scroller(id, settled);
+        }
+      }
     }
   }
 

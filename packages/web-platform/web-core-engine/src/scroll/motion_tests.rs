@@ -23,6 +23,7 @@ struct Page {
   scroller: NodeId,
   rows: Vec<NodeId>,
   now: f64,
+  moved: (f32, bool),
 }
 
 fn page(css: &str, rows: &[f32]) -> Page {
@@ -56,6 +57,7 @@ fn page(css: &str, rows: &[f32]) -> Page {
     scroller,
     rows,
     now: 10.0,
+    moved: (0.0, false),
   }
 }
 
@@ -120,7 +122,19 @@ impl Page {
 
   fn frame(&mut self) -> bool {
     self.now += FRAME;
-    self.document.advance_scrolls(self.now)
+    self.document.advance_scrolls(self.now);
+    self.report();
+    self.document.scrolls_move()
+  }
+
+  fn report(&mut self) {
+    let taken = self.document.take_scroll_moves();
+    assert!(taken.len() <= 1, "one entry for one container");
+    if let Some(moved) = taken.first() {
+      self.moved.0 += moved.delta.y;
+      self.moved.1 |= moved.ended;
+    }
+    self.document.layout();
   }
 
   fn run(&mut self) -> f32 {
@@ -136,6 +150,7 @@ impl Page {
     self
       .document
       .scroll_to_with(self.scroller, Vector2D::new(0.0, y), behavior);
+    self.report();
   }
 
   fn resize_row(&mut self, row: usize, height: f32) {
@@ -143,14 +158,12 @@ impl Page {
       .document
       .set_inline_style(self.rows[row], &format!("height: {height}px"));
     self.document.layout();
+    self.report();
   }
 
   fn moves(&mut self) -> (f32, bool) {
-    let taken = self.document.take_scroll_moves();
-    assert!(taken.len() <= 1, "one entry for one container");
-    taken
-      .first()
-      .map_or((0.0, false), |moved| (moved.delta.y, moved.ended))
+    self.report();
+    std::mem::take(&mut self.moved)
   }
 }
 
@@ -385,7 +398,7 @@ fn a_quiet_release_settles_on_the_nearest_position() {
     close(page.y(), travel);
     page.frame();
     page.frame();
-    assert_ne!(page.y(), landing, "a glide, not a jump");
+    assert!((page.y() - landing).abs() > 0.5, "a glide, not a jump");
     close(page.run(), landing);
   }
 }
@@ -438,7 +451,7 @@ fn an_instant_request_ends_a_fling_and_during_a_drag_the_drag_goes_on_from_it() 
 }
 
 #[test]
-fn an_instant_request_on_a_snapping_container_settles_at_once() {
+fn an_instant_request_on_a_snapping_container_settles_after_its_report() {
   let mut page = pager("");
   page.moves();
   page.ask(140.0, ScrollBehavior::Instant);
@@ -832,16 +845,25 @@ fn a_drag_goes_on_from_an_anchoring_shift() {
   close(page.y(), 372.0);
 }
 
-#[test]
-fn the_container_that_took_the_drag_snaps_at_its_release() {
+struct Nested {
+  document: Document,
+  pager: NodeId,
+  list: NodeId,
+  now: f64,
+}
+
+fn list_in_a_pager(css: &str) -> Nested {
   let mut document = Document::new(device(), "page");
   document.add_stylesheet(
-    "page { display: flex; width: 100px; height: 100px; }
-     .pager { display: flex; overflow: scroll; width: 100px; height: 100px;
-              scroll-snap-type: x mandatory; }
-     .list { display: flex; flex-direction: column; flex-shrink: 0; overflow: scroll;
-             width: 100px; height: 100px; scroll-snap-align: start; scroll-snap-stop: always; }
-     .content { flex-shrink: 0; width: 100px; height: 900px; }",
+    &format!(
+      "page {{ display: flex; width: 100px; height: 100px; }}
+       .pager {{ display: flex; overflow: scroll; width: 100px; height: 100px;
+                 scroll-snap-type: x mandatory; }}
+       .list {{ display: flex; flex-direction: column; flex-shrink: 0; overflow: scroll;
+                width: 100px; height: 100px; scroll-snap-align: start; scroll-snap-stop: always; }}
+       .content {{ flex-shrink: 0; width: 100px; height: 900px; }}
+       {css}"
+    ),
     StylesheetOrigin::Author,
   );
   let root = document.document_element().id();
@@ -858,20 +880,146 @@ fn the_container_that_took_the_drag_snaps_at_its_release() {
   }
   document.drive_scrolls();
   document.layout();
-  let first = document.get(pager).expect("the pager").child_ids()[0];
-  let mut now = 0.0;
-  let at = |x: f32| Point2D::new(x, 50.0);
-  document.pointer_down(first, 1, PointerKind::Touch, at(90.0), now, false);
-  for x in [75.0, 60.0, 45.0, 30.0] {
-    now += FRAME;
-    document.pointer_move(1, at(x), now, false);
+  let list = document.get(pager).expect("the pager").child_ids()[0];
+  Nested {
+    document,
+    pager,
+    list,
+    now: 1.0,
   }
-  document.pointer_up(1, now);
-  while document.advance_scrolls(now) {
-    now += FRAME;
-    assert!(document.scroll_offset(pager).x <= 100.0, "one page");
+}
+
+impl Nested {
+  fn drag(&mut self, to: &[(f32, f32)]) -> PointerAnswer {
+    let from = Point2D::new(500.0, 500.0);
+    self
+      .document
+      .pointer_down(self.list, 1, PointerKind::Touch, from, self.now, false);
+    self.drag_on(to)
   }
-  close(document.scroll_offset(pager).x, 100.0);
+
+  fn drag_on(&mut self, to: &[(f32, f32)]) -> PointerAnswer {
+    let mut answer = NOTHING;
+    for &(x, y) in to {
+      self.now += FRAME;
+      let at = Point2D::new(500.0 - x, 500.0 - y);
+      answer = self.document.pointer_move(1, at, self.now, false);
+    }
+    answer
+  }
+
+  fn release(&mut self) {
+    self.document.pointer_up(1, self.now);
+  }
+
+  fn frame(&mut self) -> bool {
+    self.now += FRAME;
+    self.document.advance_scrolls(self.now);
+    self.document.take_scroll_moves();
+    self.document.layout();
+    self.document.scrolls_move()
+  }
+
+  fn offsets(&self) -> ((f32, f32), (f32, f32)) {
+    (
+      self.document.scroll_offset(self.pager).to_tuple(),
+      self.document.scroll_offset(self.list).to_tuple(),
+    )
+  }
+}
+
+#[test]
+fn the_container_that_took_the_drag_snaps_at_its_release() {
+  let mut page = list_in_a_pager("");
+  page.drag(&[(15.0, 0.0), (30.0, 0.0), (45.0, 0.0), (60.0, 0.0)]);
+  page.release();
+  while page.frame() {
+    assert!(page.offsets().0.0 <= 100.0, "one page");
+  }
+  assert_eq!(page.offsets(), ((100.0, 0.0), (0.0, 0.0)));
+}
+
+#[test]
+fn a_mostly_vertical_drag_on_a_list_in_a_pager_does_not_move_the_pager() {
+  let mut page = list_in_a_pager("");
+  assert_eq!(page.drag(&[(10.0, 20.0), (40.0, 60.0)]), CONSUMED);
+  let (pager, list) = page.offsets();
+  assert_eq!(pager, (0.0, 0.0));
+  close(list.0, 0.0);
+  assert!(list.1 > 50.0);
+}
+
+#[test]
+fn a_mostly_horizontal_drag_on_a_list_in_a_pager_turns_the_pager_and_leaves_the_list() {
+  let mut page = list_in_a_pager("");
+  page.drag(&[(20.0, 10.0), (80.0, 40.0)]);
+  page.now += 1.0;
+  page.release();
+  while page.frame() {}
+  assert_eq!(page.offsets(), ((100.0, 0.0), (0.0, 0.0)));
+}
+
+#[test]
+fn a_locked_drag_keeps_its_axis_when_the_finger_later_moves_along_the_other() {
+  let mut page = list_in_a_pager("");
+  page.drag(&[(0.0, 20.0)]);
+  close(page.offsets().1.1, 12.0);
+  page.drag_on(&[(60.0, 20.0), (90.0, 30.0)]);
+  assert_eq!(page.offsets().0, (0.0, 0.0));
+  close(page.offsets().1.1, 22.0);
+}
+
+#[test]
+fn a_drag_with_equal_travel_on_both_axes_locks_to_the_vertical_one() {
+  let mut page = list_in_a_pager("");
+  page.drag(&[(20.0, 20.0)]);
+  assert_eq!(page.offsets().0, (0.0, 0.0));
+  assert!(page.offsets().1.1 > 0.0);
+}
+
+#[test]
+fn a_container_that_scrolls_both_axes_is_dragged_freely() {
+  let mut page = list_in_a_pager(".content { width: 900px; }");
+  page.drag(&[(30.0, 40.0), (50.0, 50.0)]);
+  let (pager, list) = page.offsets();
+  assert_eq!(pager, (0.0, 0.0));
+  close(list.0, 30.0 * 0.84 + 20.0);
+  close(list.1, 40.0 * 0.84 + 10.0);
+}
+
+#[test]
+fn a_diagonal_drag_where_only_one_axis_can_scroll_scrolls_that_axis() {
+  let mut page = list_in_a_pager(".pager { overflow: hidden; }");
+  assert_eq!(page.drag(&[(40.0, 30.0)]), CONSUMED);
+  let (pager, list) = page.offsets();
+  assert_eq!(pager, (0.0, 0.0));
+  close(list.1, 30.0 * 0.84);
+
+  let mut page = list_in_a_pager(".content { height: 50px; }");
+  assert_eq!(page.drag(&[(30.0, 40.0)]), CONSUMED);
+  close(page.offsets().0.0, 30.0 * 0.84);
+}
+
+#[test]
+fn a_locked_release_flings_only_the_locked_axis() {
+  let mut page = list_in_a_pager("");
+  page.drag(&[(10.0, 20.0), (25.0, 40.0), (40.0, 60.0), (55.0, 80.0)]);
+  let released_at = page.offsets().1.1;
+  page.release();
+  while page.frame() {
+    assert_eq!(page.offsets().0, (0.0, 0.0));
+  }
+  assert!(page.offsets().1.1 > released_at + 100.0);
+}
+
+#[test]
+fn a_diagonal_wheel_is_not_locked() {
+  let mut page = list_in_a_pager("");
+  let delta = Vector2D::new(20.0, 60.0);
+  page
+    .document
+    .scroll_wheel(page.list, delta, page.now, false);
+  assert_eq!(page.offsets(), ((20.0, 0.0), (0.0, 60.0)));
 }
 
 #[test]

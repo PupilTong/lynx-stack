@@ -169,6 +169,25 @@ impl Document {
     None
   }
 
+  pub(super) fn chain_takers(&self, from: NodeId) -> [Option<NodeId>; 2] {
+    let mut open = ScrollAxes { x: true, y: true };
+    let (mut x, mut y) = (None, None);
+    for (id, link) in self.scroll_chain(from) {
+      let range = self
+        .scroll_box(id)
+        .map_or_else(Vector2D::zero, |scroll_box| scroll_box.max_offset());
+      if open.x && link.user_scrollable.x && range.x > 0.0 {
+        x.get_or_insert(id);
+      }
+      if open.y && link.user_scrollable.y && range.y > 0.0 {
+        y.get_or_insert(id);
+      }
+      open.x &= link.chains.x;
+      open.y &= link.chains.y;
+    }
+    [x, y]
+  }
+
   pub(super) fn scroll_chain(&self, from: NodeId) -> SmallVec<[(NodeId, ChainLink); 4]> {
     let mut chain = SmallVec::new();
     let mut current = self.is_connected(from).then_some(from);
