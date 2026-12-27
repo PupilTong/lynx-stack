@@ -45,6 +45,7 @@ instance module (`LynxView.ts:23-27`), so the definition does not wait for it.
 | `./animax`                              | not provided                  | Not decided; reserved.                                                                                                                                                                              |
 | `./plugins/scroll-view-mouse-drag`      | not provided                  | web-core's module loads a plugin of web-elements that attaches to its `scroll-view` element. There is no such element here ("Elements" below); a drag of the engine's own belongs to its scrolling. |
 | `./client.prod.js`, `./client.prod.css` | not provided                  | This package has no bundler build; reserved.                                                                                                                                                        |
+| `./cdp`                                 | same                          | The session, its 19 methods and its event; an implementation of its own, which reads the engine ("The `./cdp` entry" below).                                                                        |
 | `./package.json`                        | same                          |                                                                                                                                                                                                     |
 | —                                       | `./ui-ops`, `./ui-op-applier` | This package's own modules; web-core has no equivalent.                                                                                                                                             |
 
@@ -372,6 +373,50 @@ BTS Worker of its own. What differs:
 | `i18nResourceMissed`       | the shadow root (`I18n.ts:70-75`)                             | same in the runtime | `detail` is the options that matched nothing; bubbles, composed. Dispatched after the look-up has answered `undefined`, where web-core dispatches it inside the call.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `devtoolMessage`           | the element (`Background.ts:338`)                             | same in the runtime | What the BTS gives `lynx.getDevtool().dispatchEvent`: `detail` is that object. The main-thread script's `lynx.getDevtool()` has `replaceStyleSheetByIdWithBase64` alone, as web-core's ("CSS hot update" below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `timing`                   | the shadow root (`Background.ts:325`)                         | not provided        | It carries the legacy Timing API's records, as do `lynx.performance.addTimingListener` and the `timing` of `load`'s detail, and that API is not added for now: the page sends the BTS neither `markTiming` nor `postTimingFlags`. It is web-core's only background-script view event.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+
+## The `./cdp` entry
+
+`getCDPSession(view)` answers a session with web-core's interface: `send`, `on`,
+`off`, `dispose`, the same methods, results, error codes and coordinates (CSS
+pixels from the content box of the view). As in web-core, the session sets
+`view.inspector`, whose `reset(false)` the view calls once it has disposed a card.
+The view has one more member, `inspectedCard`, for the entry alone.
+
+web-core's entry reads the page, where the card's elements and rules are. Here the
+page has only what the engine draws, so the card is read from the engine
+(`docs/host-members.md`, "What an inspector asks") and the answers are the card's:
+
+- **Names** are the Lynx tags as the engine gives them (`view`, `text`, `raw-text`;
+  `input` for an `x-input`), in `nodeName` as in `localName`, where web-core has
+  `X-VIEW` and `x-view`. A `raw-text` has its text in the `text` attribute.
+- **What is not drawn** is in the tree too: a `wrapper`, an element with
+  `display: none`.
+- **Shadow trees** appear only with `pierce`, and `shadowRootType` is `user-agent`.
+  A `slot` has no `distributedNodes`.
+- **`DOM.getNodeForLocation`** answers no `raw-text`: the glyphs of a text are the
+  innermost text element's, as for a pointer event ("The runtime's differences"
+  below).
+- **`DOM.getBoxModel`** has the border box of the drawn element, and the widths of
+  the margin, the border and the padding from the engine.
+- **Matched rules** are in cascade order, the strongest last, and have those of the
+  engine's own sheet, with the origin `user-agent`. `matchingSelectors` has the
+  selectors that match. The part of `injectStyleRules` the browser applies
+  ("Injected rules" above) is not among them.
+- **Declared values** are as the card wrote them: `150rpx`, `display: linear`.
+- **Editing.** An inline style and the sheets a session creates can be edited. A
+  rule of the card has no `styleSheetId`, since the engine keeps no text of its
+  sheets. The text of an edit is Lynx CSS and is kept as given. The style
+  `CSS.setStyleTexts` answers for a sheet has the text of the edited rule in
+  `cssText` and an empty `cssProperties`; `CSS.getMatchedStylesForNode` has the
+  declarations.
+- **An element inside one with `display: none`** has no matched rules and no
+  inline declarations, but the text of its inline style.
+- **Before a card's `load`** and after its end the document is empty and an edit is
+  refused with -32000.
+- **Invalid parameters** are refused with -32602 where web-core answers with the
+  error of the code they reach.
+- **`Overlay.highlightNode`** takes CDP's `paddingColor` and `marginColor` too.
+- **`Page.captureScreenshot`** takes one picture at a time.
 
 ## Behaviour of the shell that differs in detail
 

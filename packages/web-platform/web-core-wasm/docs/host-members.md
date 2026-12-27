@@ -115,8 +115,11 @@ native-module ES modules (`lynx:<name>`); canvas.
 ## What an inspector asks
 
 These exports of the engine (`src/binding/inspect.rs`) are no host members: no
-built-in calls them. They are for an inspector on the page, which is not built
-yet. It names a node by the node number the members above use.
+built-in calls them. They are for the inspector on the page (`ts/cdp/`), which gets
+the engine from the view's `inspectedCard` (`ts/shared/inspected-card.ts`) while a
+card is shown. It names a node by the node number the members above use, and
+reads with `createPage`, `tagName`, `attributeNames`, `getAttribute`, `parentNode`,
+`wireId` and `getComputedStyleMap` of them too.
 
 | Export                                                                  | Answer                                                                                                             |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |

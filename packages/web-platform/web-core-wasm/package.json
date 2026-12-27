@@ -36,6 +36,7 @@
     "check:audio": "node scripts/audio-check.ts",
     "check:bundle": "node scripts/bundle-check.ts",
     "check:card": "node scripts/card-check.ts",
+    "check:cdp": "node scripts/cdp-check.ts",
     "check:engine-realm": "node scripts/engine-realm-check.ts",
     "check:exported-animations": "node scripts/exported-animations-check.ts",
     "check:hot-update": "node scripts/hot-update-check.ts",

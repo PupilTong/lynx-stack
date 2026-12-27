@@ -12,9 +12,20 @@ whose globals the Lynx names are, and its background script in the Worker of
 The CSS hot update of `@lynx-js/css-extract-webpack-plugin` replaces the style sheet
 of a shown card (`ts/runtime/entry-style.ts`), not that of a lazy bundle.
 
-The engine answers what an inspector of a card asks (`src/binding/inspect.rs`)
-and takes its edits (`RealmCalls` in `ts/runtime/protocol.ts`). The inspector is
-not built yet.
+The `./cdp` entry (`ts/cdp/`) inspects the card a view shows through methods of the
+Chrome DevTools Protocol, with the interface of `@lynx-js/web-core/cdp`. It is a
+program of its own, which the client does not import, and reads the card from the
+engine:
+
+```ts
+import { getCDPSession } from '@lynx-js/web-core-wasm/cdp';
+
+const session = getCDPSession(view);
+const { root } = await session.send('DOM.getDocument', { depth: -1 });
+```
+
+Where its answers differ from web-core's is in `docs/lynx-view-compat.md`, "The
+`./cdp` entry".
 
 - `docs/lynx-view-compat.md`: the interface against web-core's.
 - `docs/ui-ops.md`: the format of the ops.
@@ -41,6 +52,7 @@ pnpm --filter @lynx-js/web-core-wasm test:type
 pnpm --filter @lynx-js/web-core-wasm test
 pnpm --filter @lynx-js/web-core-wasm test:builtins
 pnpm --filter @lynx-js/web-core-wasm check:runtime
+pnpm --filter @lynx-js/web-core-wasm check:cdp
 ```
 
 The `check:*` scripts open the built package in an installed Google Chrome
