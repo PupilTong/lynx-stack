@@ -78,9 +78,11 @@ pub(crate) static ANONYMOUS_STYLE: LazyLock<Arc<ComputedValues>> = LazyLock::new
 impl Document {
   pub fn layout(&mut self) {
     let anchors = self.select_scroll_anchors();
+    let snapped = self.read_snapped_areas();
+    let mut ran = false;
     let mut resized = Vec::new();
     for pass in 0..committed_box::CONTAINER_PASSES {
-      self.layout_pass(&mut resized);
+      ran |= self.layout_pass(&mut resized);
       let cap = pass + 1 == committed_box::CONTAINER_PASSES;
       let timelines = self.resolve_timelines();
       let containers = self.recascade_resized_containers(&mut resized, cap);
@@ -92,10 +94,13 @@ impl Document {
       self.adjust_scroll_anchors(anchors);
     }
     self.clamp_scroll_offsets_after_layout();
+    if ran {
+      self.resnap_after_layout(&snapped);
+    }
     self.refresh_editing_after_layout();
   }
 
-  fn layout_pass(&mut self, resized: &mut Vec<NodeId>) {
+  fn layout_pass(&mut self, resized: &mut Vec<NodeId>) -> bool {
     self.flush_styles_with_damage_sink(&mut |_, _| {});
 
     let viewport_size = self.device().viewport_size();
@@ -103,7 +108,7 @@ impl Document {
     let scale = self.layout_grid();
 
     if !self.layout_needs_pass(viewport, scale) {
-      return;
+      return false;
     }
 
     self.run_layout_once(viewport, scale, resized);
@@ -111,6 +116,7 @@ impl Document {
     if !state.anchored.is_empty() || !state.anchor_pending.get_mut().is_empty() {
       self.settle_anchor_runs(viewport, scale, resized);
     }
+    true
   }
 
   #[inline]

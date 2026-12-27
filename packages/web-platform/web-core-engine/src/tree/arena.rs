@@ -40,6 +40,7 @@ use crate::layout::paragraph::TextStore;
 use crate::layout::relevance::{Freshness, Relevance, RelevanceTable};
 use crate::layout::text_block::TextBlockStore;
 use crate::observe::Observation;
+use crate::scroll::motion::ScrollMotion;
 use crate::scroll::{AutoScrollRequest, ScrollRequest};
 use crate::tree::anonymous::AnonymousBoxes;
 use crate::tree::custom::{DefinitionId, UsedDisplay};
@@ -639,6 +640,8 @@ pub(crate) struct DocumentLayoutState {
   container_deferrals: Vec<DeferredContainer>,
   pub(crate) initial_targets: Vec<(NodeId, NodeId)>,
   pub(crate) initial_target_candidates: Vec<NodeId>,
+  pub(crate) snapping_containers: Vec<NodeId>,
+  pub(crate) scroll_motion: Option<Box<ScrollMotion>>,
   pub(crate) scroll_requests: FxHashMap<NodeId, ScrollRequest>,
   pub(crate) scroll_offsets: FxHashMap<NodeId, euclid::default::Vector2D<f32>>,
   pub(crate) scroll_anchors: FxHashMap<NodeId, crate::scroll::anchoring::ScrollAnchor>,
@@ -703,6 +706,8 @@ impl DocumentLayoutState {
       container_deferrals: Vec::new(),
       initial_targets: Vec::new(),
       initial_target_candidates: Vec::new(),
+      snapping_containers: Vec::new(),
+      scroll_motion: None,
       scroll_requests: FxHashMap::default(),
       scroll_offsets: FxHashMap::default(),
       scroll_anchors: FxHashMap::default(),
@@ -815,6 +820,10 @@ impl DocumentLayoutState {
       self.entries[at] = NodeLayoutState::default();
     }
     self.initial_target_candidates.retain(|node| *node != slot);
+    self.snapping_containers.retain(|node| *node != slot);
+    if let Some(motion) = self.scroll_motion.as_deref_mut() {
+      motion.forget(slot);
+    }
     if !self.scroll_requests.is_empty() {
       self.scroll_requests.remove(&slot);
     }
@@ -921,6 +930,8 @@ impl DocumentLayoutState {
       container_deferrals: _,
       initial_targets: _,
       initial_target_candidates: _,
+      snapping_containers: _,
+      scroll_motion: _,
       scroll_requests: _,
       scroll_offsets: _,
       scroll_anchors: _,
@@ -993,6 +1004,8 @@ impl DocumentLayoutState {
       container_deferrals: _,
       initial_targets: _,
       initial_target_candidates: _,
+      snapping_containers: _,
+      scroll_motion: _,
       scroll_requests: _,
       scroll_offsets: _,
       scroll_anchors: _,

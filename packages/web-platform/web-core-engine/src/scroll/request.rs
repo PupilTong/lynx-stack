@@ -5,6 +5,11 @@
 //! Programmatic scroll requests: CSSOM-View's `scrollTo({behavior})` over a
 //! document whose boxes a host scrolls.
 //!
+//! A document that drives its scrolls itself ([`super::motion`]) carries a
+//! request out where it is made, and nothing below applies to it: no request
+//! stays pending and none has a serial. The rest of this file goes when the
+//! runtime no longer lets the browser scroll.
+//!
 //! The host moves containers on its own clock and posts the offsets back. A
 //! programmatic scroll that only wrote the document's offset would be
 //! overwritten by the next such post, and a smooth one has nobody on this side
@@ -108,6 +113,10 @@ impl Document {
     if self.scroll_box(id).is_none() {
       return;
     }
+    if self.scroll_motion().is_some() {
+      self.run_auto_scroll(id, rate, horizontal, stop_at_edge);
+      return;
+    }
     let state = self.layout_state_mut();
     let serial = state.next_scroll_request;
     state.next_scroll_request = serial
@@ -180,6 +189,18 @@ impl Document {
     }
   }
 
+  pub(crate) fn follow_scroll_target(
+    &mut self,
+    id: NodeId,
+    offset: Vector2D<f32>,
+    behavior: ScrollBehavior,
+  ) {
+    if let Some(scroll_box) = self.scroll_box(id) {
+      let target = scroll_box.admit(offset);
+      self.apply_scroll_request(id, &scroll_box, target, behavior, false, true);
+    }
+  }
+
   pub(crate) fn request_scroll(
     &mut self,
     id: NodeId,
@@ -193,6 +214,17 @@ impl Document {
     );
     let scroll_box = self.scroll_box(id)?;
     let target = scroll_box.admit(offset);
+    if self.scroll_motion().is_some() {
+      self.end_scroll_aim(id);
+      return self.apply_scroll_request(
+        id,
+        &scroll_box,
+        target,
+        behavior,
+        yields_to_pointer,
+        false,
+      );
+    }
     if yields_to_pointer {
       let pending = self.layout_state().scroll_requests.get(&id);
       if pending.is_some_and(|pending| !pending.yields_to_pointer) {

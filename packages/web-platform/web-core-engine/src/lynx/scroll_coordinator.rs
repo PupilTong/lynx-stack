@@ -27,8 +27,9 @@
 //! author declarations such as a `top` on the slot or an `anchor-name` can
 //! still break the geometry and are not pinned.
 //!
-//! The fold order is the host's, which splits a gesture between the
-//! coordinator and the content. web-core's `overscroll-behavior-y: none` on a
+//! The fold order is `scroll-capture-y: nearest forward` on every box in the
+//! slot. Where the browser scrolls, it is the host's instead, which splits a
+//! gesture between the coordinator and the content. web-core's `overscroll-behavior-y: none` on a
 //! `scroll-view` in the slot, there to stop Safari's bounce, is not carried:
 //! it would fence the chain and the coordinator would never unfold from inside
 //! the content.
@@ -110,6 +111,7 @@ scroll-coordinator-slot, x-foldview-slot-ng { position: absolute !important; }
 
 pub(super) const SCROLL_UA_RULES: &str = r#"scroll-coordinator[bounces]:not([bounces="false"]),
 x-foldview-ng[bounces]:not([bounces="false"]) { overscroll-behavior-y: contain-bounce; }
+scroll-coordinator-slot *, x-foldview-slot-ng * { scroll-capture-y: nearest forward; }
 "#;
 
 pub(super) const RAISED_HEADER_UA_RULES: &str = r#"scroll-coordinator[header-over-slot]:not([header-over-slot="false"]) > scroll-coordinator-header,

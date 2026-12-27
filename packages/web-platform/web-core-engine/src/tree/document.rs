@@ -739,6 +739,7 @@ impl Document {
     if refresh.changed {
       self.mark_paragraph_dirty(id);
       self.file_initial_target(id);
+      self.file_snapping_container(id);
     }
     if refresh.changed && !refresh.paint_only && !refresh.first {
       self.layout_state_mut().output.note_relevance_moved(id);

@@ -13,7 +13,13 @@
 //! dispatches the queue when it may enter JavaScript, through
 //! [`Components::dispatch_of`](crate::lynx::Components::dispatch_of).
 //!
-//! The host scrolls the elements it draws and reports offsets that can be
+//! Where the document drives its scrolls itself, [`Components::report_scrolls`]
+//! queues their events after input, a frame or a layout moved something, and
+//! [`Components::adopt_scroll`] takes a move the browser made, of which only
+//! the offset and `at_rest` are read. An offset the document already has is
+//! no move, so an echo of a written one does nothing.
+//!
+//! Otherwise the host scrolls the elements it draws and reports offsets that can be
 //! older than the document's own: a script scroll the host has not seen yet,
 //! or an anchor shift. [`AdoptedScroll`] names what the host knew, so that the
 //! older offset neither overwrites the script's nor loses the shift.
@@ -134,6 +140,30 @@ impl Components {
     }
   }
 
+  pub fn report_scrolls(
+    &mut self,
+    document: &mut LynxDocument,
+    heard: HeardScrolls,
+  ) -> SmallVec<[NodeId; 2]> {
+    let mut moved = SmallVec::new();
+    for scrolled in document.take_scroll_moves() {
+      let (node, delta) = (scrolled.node, scrolled.delta);
+      if heard.scroll && delta != Vector2D::zero() {
+        self.events.queue_scroll(node, SCROLL_EVENT, delta);
+      }
+      if heard.scroll_end && scrolled.ended {
+        self
+          .events
+          .queue_scroll(node, SCROLL_END_EVENT, Vector2D::zero());
+      }
+      moved.push(node);
+    }
+    if !moved.is_empty() {
+      self.finish_adopting(document, &moved);
+    }
+    moved
+  }
+
   pub fn follow_list_targets(&self, document: &mut LynxDocument) -> bool {
     self.list_targets.follow(document)
   }
@@ -145,6 +175,10 @@ impl Components {
     node: NodeId,
     scroll: &AdoptedScroll,
   ) -> bool {
+    if document.scroll_motion().is_some() {
+      document.place_adopted_scroll(node, scroll.offset, scroll.at_rest);
+      return true;
+    }
     if let Some(handled) = scroll.request {
       document.acknowledge_auto_scroll(node, handled);
     }

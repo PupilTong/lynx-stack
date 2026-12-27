@@ -59,7 +59,7 @@ impl ActivePress {
     }
   }
 
-  pub(crate) fn end(&mut self, pointer: PointerId) -> Option<ActiveChange> {
+  pub fn end(&mut self, pointer: PointerId) -> Option<ActiveChange> {
     self.active.take_if(|active| *active == pointer)?;
     Some(ActiveChange { target: None })
   }

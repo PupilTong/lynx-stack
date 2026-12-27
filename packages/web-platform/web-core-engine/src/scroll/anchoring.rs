@@ -32,7 +32,11 @@
 //! became or stopped being absolutely positioned", and §2.2's `scroll`
 //! event, which the runtime fires from the host's reports.
 //!
-//! The host owns the offset it is scrolling, so an adjustment travels as
+//! Where the document drives its scrolls ([`super::motion`]), an adjustment
+//! moves the offset and, by the same distance, whatever holds or moves the
+//! container; the sum below is then only what a list compares its target in.
+//!
+//! Where a host owns the offset it is scrolling, an adjustment travels as
 //! a distance, not a position: each container keeps the sum of every
 //! adjustment, the host applies whatever part it has not yet, and every
 //! offset it reports names the sum it had applied, so the document can add
@@ -190,6 +194,10 @@ impl Document {
       let state = self.layout_state_mut();
       state.scroll_offsets.insert(slot, target);
       state.output.note_relevance_moved(slot);
+      if let Some(motion) = state.scroll_motion.as_deref_mut() {
+        motion.shift(slot, Vector2D::new(0.0, moved));
+        motion.note_unannounced(slot);
+      }
       state.scroll_anchors.entry(scroller).or_default().shift.y += moved;
       if let Some(request) = state.scroll_requests.get_mut(&scroller) {
         request.target.y += moved;

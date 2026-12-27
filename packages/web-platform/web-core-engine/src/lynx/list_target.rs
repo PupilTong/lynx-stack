@@ -19,6 +19,11 @@
 //! because an anchor correction moves the offset, and a glide's end with it,
 //! by the same distance.
 //!
+//! A document that drives its scrolls itself marks the list as aimed and takes
+//! the mark away at whatever else moves the list. For one whose browser
+//! scrolls, [`HostScroll`] holds the serials that say the same; it goes with
+//! that protocol.
+//!
 //! What ends it: the scroll arrived and a layout with no placeholder left to
 //! build finds the target where it was aimed at; the user moved the list;
 //! another scroll was asked of the list; the target or the list is gone; or
@@ -58,11 +63,16 @@ struct ListTarget {
   index: usize,
   key: Option<Box<str>>,
   behavior: ScrollBehavior,
+  host: Option<HostScroll>,
+  aimed_at: f32,
+  reaims_left: u32,
+}
+
+#[derive(Debug)]
+struct HostScroll {
   call: NonZeroU64,
   latest: NonZeroU64,
-  aimed_at: f32,
   arrived: bool,
-  reaims_left: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,15 +89,24 @@ impl ListTargets {
 
   pub(super) fn follow_from(
     &self,
-    document: &LynxDocument,
+    document: &mut LynxDocument,
     list: NodeId,
     aim: Aim,
     behavior: ScrollBehavior,
   ) {
     let mut targets = self.0.borrow_mut();
     targets.retain(|target| target.list != list);
-    let (Some(call), Some(index), Some(aimed_at)) = (
-      document.pending_scroll_request(list),
+    let host = document
+      .pending_scroll_request(list)
+      .map(|call| HostScroll {
+        call,
+        latest: call,
+        arrived: false,
+      });
+    if host.is_none() && !document.aim_scroll(list) {
+      return;
+    }
+    let (Some(index), Some(aimed_at)) = (
       element_child_index(document, list, aim.cell),
       anchored_target(document, list, &aim),
     ) else {
@@ -99,10 +118,8 @@ impl ListTargets {
       key: item_key(document, aim.cell),
       aim,
       behavior,
-      call,
-      latest: call,
+      host,
       aimed_at,
-      arrived: false,
       reaims_left: MOST_REAIMS,
     });
   }
@@ -124,25 +141,32 @@ impl ListTargets {
   }
 
   pub(crate) fn taken_over(&self, list: NodeId, newest: NonZeroU64) {
-    self
-      .0
-      .borrow_mut()
-      .retain(|target| target.list != list || target.call > newest);
+    self.0.borrow_mut().retain(|target| {
+      let later = |host: &HostScroll| host.call > newest;
+      target.list != list || target.host.as_ref().is_none_or(later)
+    });
   }
 
   pub(crate) fn arrived(&self, list: NodeId) {
     for target in self.0.borrow_mut().iter_mut() {
-      target.arrived |= target.list == list;
+      if let Some(host) = &mut target.host {
+        host.arrived |= target.list == list;
+      }
     }
   }
 }
 
 impl ListTarget {
   fn follow(&mut self, document: &mut LynxDocument) -> Followed {
-    let replaced = document
-      .pending_scroll_request(self.list)
-      .is_some_and(|pending| pending != self.latest)
-      || document.pending_auto_scroll(self.list).is_some();
+    let replaced = match &self.host {
+      Some(host) => {
+        document
+          .pending_scroll_request(self.list)
+          .is_some_and(|pending| pending != host.latest)
+          || document.pending_auto_scroll(self.list).is_some()
+      }
+      None => !document.is_scroll_aimed(self.list),
+    };
     if replaced || !self.find_cell(document) {
       return Followed::Ended;
     }
@@ -150,7 +174,11 @@ impl ListTarget {
       return Followed::Ended;
     };
     if (at - self.aimed_at).abs() < MOVED_PX {
-      return if self.arrived && !document.has_pending_content_visibility_changes() {
+      let arrived = self.host.as_ref().map_or_else(
+        || !document.is_scroll_moving(self.list),
+        |host| host.arrived,
+      );
+      return if arrived && !document.has_pending_content_visibility_changes() {
         Followed::Ended
       } else {
         Followed::Kept
@@ -162,13 +190,17 @@ impl ListTarget {
     if self.reaims_left == 0 {
       return Followed::Ended;
     }
-    document.reaim_scroll(self.list, self.call, offset, self.behavior);
-    let Some(latest) = document.pending_scroll_request(self.list) else {
-      return Followed::Ended;
-    };
-    self.latest = latest;
+    if let Some(host) = &mut self.host {
+      document.reaim_scroll(self.list, host.call, offset, self.behavior);
+      let Some(latest) = document.pending_scroll_request(self.list) else {
+        return Followed::Ended;
+      };
+      host.latest = latest;
+      host.arrived = false;
+    } else {
+      document.follow_scroll_target(self.list, offset, self.behavior);
+    }
     self.aimed_at = at;
-    self.arrived = false;
     self.reaims_left -= 1;
     Followed::Reaimed
   }

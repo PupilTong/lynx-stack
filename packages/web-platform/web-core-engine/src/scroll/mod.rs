@@ -18,8 +18,10 @@
 //! writes the clamp back, so the area growing again does not carry the
 //! container out to where it stood.
 //!
-//! The browser scrolls and reports where it is, so nothing here moves a box in
-//! answer to a gesture. A `circular` axis of `overscroll-behavior` has no
+//! Two hosts are possible until the runtime is moved over. The engine moves the
+//! containers itself once `Document::drive_scrolls` was called ([`motion`],
+//! [`drag`]); before that the browser scrolls and reports where it is
+//! ([`request`]). A `circular` axis of `overscroll-behavior` has no
 //! boundary, so every offset and snap position on it is normalized into its
 //! period instead of clamped.
 //!
@@ -30,7 +32,8 @@
 //! - The scrolling area lacks the container's end-side padding (css-overflow-3 §2.2): the layout
 //!   engine's content size omits it.
 //! - There is no `scroll-behavior` property, so a script-facing scroll names its behavior outright.
-//!   Every offset this crate writes is instant; a smooth scroll is a request the host carries out.
+//! - There is no stretch past the range. An offset outside of it cannot be shown by a real scroll
+//!   container, so `overscroll-behavior: contain-bounce` clamps as `contain` does.
 
 use crate::layout_engine::style::PositionProperty;
 use euclid::default::{Size2D, Vector2D};
@@ -53,13 +56,20 @@ pub struct ScrollAxes {
 pub(crate) mod anchoring;
 #[cfg(test)]
 mod behavior_tests;
+mod chain;
+mod curves;
+mod drag;
 pub(crate) mod initial_target;
 mod into_view;
+pub(crate) mod motion;
+#[cfg(test)]
+mod motion_tests;
 mod request;
 pub(crate) mod snap;
 #[cfg(test)]
 mod sticky_geometry_tests;
 
+pub use drag::PointerAnswer;
 pub use into_view::{ScrollIntoViewContainer, ScrollIntoViewOptions, ScrollLogicalPosition};
 pub use request::ScrollBehavior;
 pub(crate) use request::{AutoScrollRequest, ScrollRequest};
@@ -77,6 +87,8 @@ pub struct ScrollBox {
   pub user_scrollable: ScrollAxes,
   pub(crate) bounce: ScrollAxes,
   pub(crate) circular: ScrollAxes,
+  pub(crate) chains: ScrollAxes,
+  pub(crate) capture: chain::CaptureAxes,
 }
 
 impl ScrollBox {
@@ -216,6 +228,8 @@ pub(crate) fn resolve(
     user_scrollable: user_scrollable_axes(style),
     bounce: bouncing_axes(style),
     circular: circular_axes(style),
+    chains: chain::chaining_axes(style),
+    capture: chain::capture_axes(style),
   };
   scroll_box.offset = scroll_box.admit(stored);
   Some(scroll_box)
@@ -279,6 +293,7 @@ impl Document {
   }
 
   pub(crate) fn clamp_scroll_offsets_after_layout(&mut self) {
+    self.fit_motion_to_layout();
     if self.layout_state().scroll_offsets.is_empty() {
       return;
     }
@@ -290,6 +305,10 @@ impl Document {
       .map(|(&scroller, &offset)| (scroller, offset))
       .collect();
     for (scroller, offset) in stored {
+      if self.scroll_motion().is_some() {
+        self.clamp_driven_scroll(scroller, offset);
+        continue;
+      }
       if self.pending_scroll_request(scroller).is_some() {
         continue;
       }
@@ -320,6 +339,22 @@ impl Document {
       state.output.note_relevance_moved(scroller);
       state.scroll_anchors.entry(scroller).or_default().shift += moved;
     }
+  }
+
+  fn clamp_driven_scroll(&mut self, scroller: NodeId, stored: Vector2D<f32>) {
+    let Some(scroll_box) = self.scroll_box(scroller) else {
+      return;
+    };
+    if scroll_box.offset != stored && !self.in_skipped_subtree(scroller) {
+      self.scroll_to_admitted(scroller, scroll_box.offset);
+    }
+  }
+
+  pub(crate) fn scroll_to_admitted(&mut self, scroller: NodeId, offset: Vector2D<f32>) {
+    let state = self.layout_state_mut();
+    state.scroll_offsets.insert(scroller, offset);
+    state.output.note_relevance_moved(scroller);
+    self.motion_mut().note_unannounced(scroller);
   }
 
   pub fn set_scroll_reach(&mut self, id: NodeId, reach: Vector2D<f32>) {
@@ -353,10 +388,11 @@ impl Document {
     let max = scroll_box.max_offset();
     let wraps = scroll_box.wrap_axes();
     let offset = scroll_box.offset;
-    let toward = self.layout_state().scroll_requests.get(&id).map_or_else(
-      || self.scroll_reach(id),
-      |request| scroll_box.admit(request.target) - offset,
-    );
+    let toward = match self.layout_state().scroll_requests.get(&id) {
+      Some(request) => scroll_box.admit(request.target) - offset,
+      None if self.scroll_motion().is_some() => self.motion_reach(id, &scroll_box),
+      None => self.scroll_reach(id),
+    };
     let axis = |offset: f32, toward: f32, max: f32, extent: f32, wraps: bool| {
       relevance_window_axis(
         offset_window_axis(offset, max, extent, wraps),
@@ -428,12 +464,13 @@ mod tests {
   use super::*;
   use crate::style::engine::StylesheetOrigin;
   use crate::tree::document::tests::device;
+  use stylo::values::computed::ScrollCapture;
 
-  fn nested_scrollers() -> (Document, NodeId, NodeId) {
+  pub(super) fn nested_scrollers() -> (Document, NodeId, NodeId) {
     nested_scrollers_with("")
   }
 
-  fn nested_scrollers_with(extra_css: &str) -> (Document, NodeId, NodeId) {
+  pub(super) fn nested_scrollers_with(extra_css: &str) -> (Document, NodeId, NodeId) {
     let mut document: Document = Document::new(device(), "page");
     document.add_stylesheet(
       &format!(
@@ -676,6 +713,11 @@ mod tests {
       user_scrollable: ScrollAxes { x: true, y: true },
       bounce: ScrollAxes::NONE,
       circular,
+      chains: ScrollAxes::NONE,
+      capture: chain::CaptureAxes {
+        x: ScrollCapture::Auto,
+        y: ScrollCapture::Auto,
+      },
     };
     let y = ScrollAxes { x: false, y: true };
     let at = |offset: f32| scroll_box(Vector2D::new(330.0, offset), y).unwrapped_offset();
