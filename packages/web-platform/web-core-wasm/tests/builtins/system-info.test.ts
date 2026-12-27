@@ -12,7 +12,7 @@ import { createSystemInfo } from '../../ts/builtins/system-info.ts';
 describe('createSystemInfo', () => {
   it('answers the two runtime constants without a screen', () => {
     expect(createSystemInfo()).toEqual({
-      platform: 'headless',
+      platform: 'web',
       lynxSdkVersion: '4.1.0',
     });
   });
@@ -27,7 +27,7 @@ describe('createSystemInfo', () => {
     const screen = { pixelRatio: 2, pixelWidth: 750, pixelHeight: 1334 };
     const info = createSystemInfo(screen);
     expect(info).toEqual({
-      platform: 'headless',
+      platform: 'web',
       lynxSdkVersion: '4.1.0',
       pixelRatio: 2,
       pixelWidth: 750,

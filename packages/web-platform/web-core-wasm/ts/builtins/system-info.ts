@@ -22,7 +22,7 @@ export function createSystemInfo(
   screen?: Record<string, unknown>,
 ): Readonly<Record<string, unknown>> {
   return Object.freeze({
-    platform: 'headless',
+    platform: 'web',
     lynxSdkVersion: '4.1.0',
     ...screen,
   });

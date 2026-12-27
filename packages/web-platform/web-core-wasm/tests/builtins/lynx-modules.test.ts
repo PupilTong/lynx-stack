@@ -183,7 +183,7 @@ function environment(templateUrl?: string) {
   /** What the realm's `report` was called with. */
   const reported: unknown[] = [];
   const lynx = {
-    SystemInfo: { platform: 'headless' },
+    SystemInfo: { platform: 'web' },
     reportError: (error: unknown) => {
       diagnosed.push(error);
     },

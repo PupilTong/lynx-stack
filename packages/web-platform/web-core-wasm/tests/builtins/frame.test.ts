@@ -92,7 +92,7 @@ const BEFORE_ENTRY = '9:lynx:Echo';
 const ENTRY_PARAMETERS = '__Card__, lynx';
 
 rstest.mockRequire('web-core-wasm:runtime', () => ({
-  SystemInfo: { platform: 'headless', pixelRatio: 2 },
+  SystemInfo: { platform: 'web', pixelRatio: 2 },
   __WebCoreWasmNativeModuleTable: () => MODULE_TABLE,
   __WebCoreWasmNativeModuleEsmsBeforeEntry: () => BEFORE_ENTRY,
   __WebCoreWasmEntryParameters: () => ENTRY_PARAMETERS,
@@ -192,7 +192,7 @@ async function drain() {
   for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
 }
 
-const SYSTEM_INFO = JSON.stringify({ platform: 'headless', pixelRatio: 2 });
+const SYSTEM_INFO = JSON.stringify({ platform: 'web', pixelRatio: 2 });
 
 beforeEach(() => {
   // What an earlier test left loaded or waiting is this module's, which
