@@ -1,7 +1,7 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-// The scrolling properties of a card on the browser's scrollers
+// The scrolling properties of a card
 // (`packages/web-platform/web-core-wasm/scripts/card-check.ts`): `#snap` snaps to its items
 // under a scroll padding, the third item has a scroll margin, and `#pager`
 // has web-elements' snapping until a tap on it declares `none`.

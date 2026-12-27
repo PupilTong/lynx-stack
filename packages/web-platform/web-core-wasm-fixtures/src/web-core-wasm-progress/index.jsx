@@ -1,7 +1,7 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-// Scroll-driven animations on the browser's scrollers
+// Scroll-driven animations
 // (`packages/web-platform/web-core-wasm/scripts/progress-animations-check.ts`): a coverflow
 // swiper, a circular one, and a scroll-view with an item that snaps and
 // turns, a sticky one that turns, a sibling on the scroll-view's own `scroll()`
