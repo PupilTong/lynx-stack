@@ -116,7 +116,7 @@ import type {
   Viewport,
 } from './protocol.ts';
 
-/** The screen `SystemInfo` reports, as web-core's instance measures it (`LynxViewInstance.ts:58-72`), with `browserConfig` over it. Layout reads the viewport, never this. */
+/** The screen `SystemInfo` reports, as web-core's instance measures it (`LynxViewInstance.ts:59-73`), with `browserConfig` over it. Layout reads the viewport, never this. */
 function screenMetrics(config: BrowserConfig | undefined): ScreenMetrics {
   const pixelRatio = globalThis.devicePixelRatio;
   return {

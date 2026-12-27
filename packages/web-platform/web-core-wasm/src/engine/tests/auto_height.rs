@@ -3,10 +3,9 @@
 // LICENSE file in the root directory of this source tree.
 
 //! A `<lynx-view>` whose height is `auto` (`height="auto"` or
-//! `auto-height`): the sizes `@lynx-js/web-core` 0.29.0 gives in Chrome
-//! (Pixel 5 emulation, 393 × 727 viewport, measured with the cards these
-//! cases copy), from the page root and its children as the main thread
-//! receives them. The viewport height is the browser's, the basis of `vh`.
+//! `auto-height`): the sizes `packages/web-platform/web-core` gives the same
+//! cards in Chrome in a 393 × 727 viewport, from the page root and its children
+//! as the main thread receives them. The viewport height is the browser's, the basis of `vh`.
 
 use web_core_engine::link::NodeId;
 

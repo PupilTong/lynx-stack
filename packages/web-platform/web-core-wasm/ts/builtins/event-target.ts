@@ -2,12 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The realm-local `EventTarget` the runtime modules of both realms build on,
-// registered as the `web-core-wasm:event-target` ESM.
-//
-// It is shared source rather than a shared object: the MTS realm and each
-// worker realm live on different threads, so no value could cross
-// between them. What they share is this file, evaluated once per realm.
+// The realm-local `EventTarget` the runtime modules build on, registered as the
+// `web-core-wasm:event-target` ESM and evaluated once per realm.
 //
 // Listeners never cross the host boundary. The capture bit participates in
 // listener identity even on a standalone target with no ancestor path for it
@@ -212,7 +208,7 @@ export class CloseEvent extends Event {
  *
  * Until a realm installs its own, rethrowing is all this can do: reporting is
  * the realm's, and a swallowed exception with nowhere to go is worse than the
- * pre-isolation behavior. The runtime modules of both realms install one as they evaluate.
+ * pre-isolation behavior. The realm's runtime module installs one as it evaluates.
  */
 let installedReporter: (error: unknown) => void = (error) => {
   throw error;
@@ -227,8 +223,7 @@ export function installExceptionReporter(
 
 /**
  * Reports an exception the way the realm reports an uncaught one, through
- * the reporter its runtime installed: `_ReportError` on MTS, the global
- * scope's `reportError` on a worker.
+ * the reporter its runtime installed, `_ReportError`.
  *
  * Exported for the other shared modules that run callbacks on the realm's
  * behalf and isolate them the way a listener is isolated, such as
@@ -471,7 +466,7 @@ export class EventTarget {
 }
 
 /**
- * Makes an object that cannot extend the class one anyway — the worker
+ * Makes an object that cannot extend the class one anyway, such as a
  * realm's global, which exists before any of this does.
  *
  * The prototype chain it builds is the standard's own

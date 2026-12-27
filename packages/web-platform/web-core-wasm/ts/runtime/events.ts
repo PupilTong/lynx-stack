@@ -2,8 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// Derived from `packages/web-platform/web-core` 0.29.0,
-// `ts/constants.ts` lines 62-76 and
+// Derived from `packages/web-platform/web-core`,
+// `ts/constants.ts` lines 60-73 and
 // `ts/client/mainthread/elementAPIs/WASMJSBinding.ts` line 30.
 //
 // The DOM events the main thread hears for the engine, in one table, so a later

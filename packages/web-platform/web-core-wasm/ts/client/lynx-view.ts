@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// Derived from `packages/web-platform/web-core` 0.29.0,
+// Derived from `packages/web-platform/web-core`,
 // `ts/client/mainthread/LynxView.ts`.
 //
 // `<lynx-view>` is the package's public element. Its names, types, defaults and

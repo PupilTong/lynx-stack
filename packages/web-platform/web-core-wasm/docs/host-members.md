@@ -21,7 +21,7 @@ Status values:
 
 | Implemented | Inert | Unsupported | All |
 | ----------- | ----- | ----------- | --- |
-| 64          | 6     | 4           | 74  |
+| 65          | 6     | 4           | 75  |
 
 ## `web-core-wasm-internal:host`
 

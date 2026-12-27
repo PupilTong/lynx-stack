@@ -33,8 +33,7 @@
 // - A focus the engine asked for is not reported back, or the report could
 //   undo what the engine decided since. One the browser refuses is a `blur`.
 //
-// A filter that acts before the browser shows a text (the options c and d of
-// the document) would be called in `#onEdit`: at `beforeinput`, which can be
+// A filter that acts before the browser shows a text would be called in `#onEdit`: at `beforeinput`, which can be
 // cancelled outside a composition, and at `compositionend`.
 
 import type { FieldReport } from './runtime/protocol.ts';

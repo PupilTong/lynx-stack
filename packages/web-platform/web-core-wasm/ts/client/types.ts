@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// Derived from `packages/web-platform/web-core` 0.29.0:
+// Derived from `packages/web-platform/web-core`:
 // `ts/types/Cloneable.ts`, `NativeModules.ts`, `NapiModules.ts`,
 // `LynxGroupScope.ts`, `I18nTypes.ts`, and `BrowserConfig` from
 // `ts/client/mainthread/LynxView.ts`.

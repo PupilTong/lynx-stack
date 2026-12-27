@@ -29,9 +29,9 @@
 // belongs to element-papi.ts, and background-thread-only bindings such as
 // `lynxCoreInject` do not belong in this realm.
 //
-// `EventTarget` is imported rather than defined here: the worker realm needs
-// the same class and cannot link this module, whose imports name
-// `web-core-wasm-internal:host` members only an MTS realm has.
+// `EventTarget` is imported rather than defined here, because other built-ins
+// (`web-core-wasm:abort`, `web-core-wasm:cross-thread-context`) need the same
+// class.
 
 import {
   EventTarget,
@@ -140,8 +140,7 @@ const scope = globalThis as Record<string, unknown>;
  * The card URL: the view's `ViewSources::card_url` — a container page's
  * container URL, its entry being `<container>/root.js` — or else the entry's
  * response URL, as the view's fetcher answered it. It names this page's own
- * container for chunks and stylesheets, and is the base a `new Worker`
- * specifier resolves against.
+ * container for chunks and stylesheets.
  */
 export let __Card__: string;
 
@@ -360,8 +359,8 @@ export let __globalProps = (globalProps() ?? {}) as Record<string, unknown>;
 let hostGlobalProps: Record<string, unknown> = {};
 const hostInitialProcessor = getInitialProcessor() ?? '';
 // The record of the `lynx:<name>` MTS ES modules the view flagged to be
-// imported before an entry. The page's boot module has them as literals and
-// never reads this; `web-core-wasm:frame` hands it to a frame's card, whose
+// imported before an entry, which is empty in this runtime (`host.ts`). The
+// page's boot never reads it; `web-core-wasm:frame` hands it to a frame's card, whose
 // boot imports them before its `root`, and a frame's realm is handed it by
 // `__WebCoreWasmInitializeMTS` as it is handed the table.
 let hostNativeModuleEsmsBeforeEntry = nativeModuleEsmsBeforeEntry() ?? '';

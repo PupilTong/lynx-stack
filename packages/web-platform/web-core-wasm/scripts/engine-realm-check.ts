@@ -8,8 +8,7 @@
 // sends is in the document (`ts/runtime/microtask-delivery.ts`).
 //
 //   pnpm turbo build --filter @lynx-js/web-core-wasm
-// node scripts/engine-realm-check.ts [--chrome <path>]
-// [--measure]
+//   node scripts/engine-realm-check.ts [--chrome <path>] [--measure]
 //
 // The card is `web-core-wasm-page`; what a case needs beside it is made in the
 // engine's realm through the Element PAPI (`inEngine`). Checked:
@@ -28,8 +27,7 @@
 //   engine throws, ends its own view, and the next one runs on the same instance.
 // - After a trap a running view of the instance answers an event, and the next
 //   view runs on a new one; also where the card caught what the call threw.
-// - What a card's listener changes is in the document before the next frame,
-//   and with an explicit flush before the task of the event ends.
+// - When what a card's listener changes is in the document.
 // - No message is handled inside the application of a flush: a focused field
 //   that a flush removes reports its `blur` after it.
 // - The control and the engine have the same value where both post in one
@@ -37,16 +35,14 @@
 //   flush, and three edits in one script (`docs/text-field.md`).
 // - `lynx.module(name)` of the main-thread script reads the element's
 //   `mainThreadModules` at each call and returns the page's own object.
-// - Answers about several pictures in one task cause one flush, in the next
-//   frame, and the `load` events come after it in the order of the answers.
+// - Answers about several pictures in one task cause one flush, then the `load`
+//   events in the order of the answers.
 // - A page whose Content-Security-Policy allows scripts by a nonce and
 //   WebAssembly, and no `eval`: the card is drawn, and a syntax error in a
 //   card's script is reported as on a page without a policy.
 // - The names of a card's main-thread script, with and without such a policy:
-//   the Lynx names are globals of its frame, one that is replaced is what bare
-//   calls use, and new global props reach code that has already run;
-//   `navigator` and `postMessage` are constants without a value. After two
-//   updates with different keys both threads have the same global props.
+//   what they are, a replaced one, new global props in code that has run, and
+//   the same global props on both threads after two updates.
 // - A Lynx XML card with a `<page>` and a main-thread script: web-core's
 //   lowering loads the script with `__LoadLepusChunk(name)`.
 // - What an inspector reads of the engine (`src/binding/inspect.rs`), and its

@@ -6,11 +6,9 @@
 //
 // A browser starts each `scrollTo({behavior: 'smooth'})` from rest, so a
 // target that moves every frame, as a list cell's does while the cells above
-// it take their real size, would keep the scroll at the start of its ease:
-// measured in Chrome, a scroll over 48,000 px asked for again at every flush
-// had gone 15,700 after 10 seconds. From the first new target on, the scroll
-// is therefore written frame by frame. The
-// curve is a critically damped spring.
+// it take their real size, would keep the scroll at the start of its ease.
+// From the first new target on, the scroll is therefore written frame by frame.
+// The curve is a critically damped spring.
 
 const STIFFNESS = 15;
 

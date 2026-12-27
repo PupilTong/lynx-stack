@@ -41,15 +41,15 @@ rows and are built as web-core has them; the numbers are kept.
 | `placeholder`, `placeholder-*`, `::placeholder`                             | the `::placeholder` pseudo-element over the UA sheet's attributes                                            | the control's own; `::placeholder` reaches an input alone                                                                                                            | show the engine's values                |
 | `confirm-type`, the keyboard of `type`                                      | `enterkeyhint` (`send`), `inputmode`                                                                         | same                                                                                                                                                                 | have both attributes                    |
 | `autocomplete`, `spell-check`, `ios-spell-check`, `show-soft-input-onfocus` | not read; this runtime maps them as web-core does (`hints_of`)                                               | `autocomplete`, `spellcheck`, `virtualkeyboardpolicy` of the control. A textarea hears `ios-spell-check` alone of the two, and an input no `show-soft-input-onfocus` | have the attributes                     |
-| size without `width` or `height`                                            | the runtime's choice, `FieldSizing`: here `Fixed`, 20 characters, one line or two                            | 20 characters; one line, or two and fixed for a textarea                                                                                                             | have the engine's box                   |
+| size without `width` or `height`                                            | 20 characters, one line or two                                                                               | 20 characters; one line, or two and fixed for a textarea                                                                                                             | have the engine's box                   |
 | text wider than the field                                                   | cut off                                                                                                      | the control scrolls to the caret                                                                                                                                     | does so, being a control                |
 | a textarea with a `height` and a border or padding                          | the box is that high (`border-box`, Lynx's default)                                                          | web-elements' `<textarea>` is `content-box`, unlike its `<input>`, so it is higher **R10**                                                                           | have the engine's box                   |
 | password                                                                    | one dot per character                                                                                        | one per UTF-16 unit                                                                                                                                                  | web-core's                              |
 
-`Fixed` takes 20 times the letter `x` in the field's font for the 20 characters
-of HTML's default width; `docs/lynx-view-compat.md` ("Text fields") has the
+The size is that of a hidden text, 20 times the letter `x` in the field's font
+for the 20 characters of HTML's default width; `docs/lynx-view-compat.md` ("Text fields") has the
 numbers next to web-core's. An input's height is a `normal` line whatever its
-`line-height`; a textarea's follows it. The hidden text that gives the size is a box of the
+`line-height`; a textarea's follows it. The hidden text is a box of the
 shadow tree, so a field has one hidden element for it on the main thread.
 
 ## The contract
@@ -154,16 +154,10 @@ not run here), and the applier does not do that yet. `input`, `focus` and
 ## The late answer
 
 A correction is applied after the browser has changed the control, but in the
-task of the `input` event, so no frame paints a refused character. Measured in
-Chrome 160 (headless, 60 Hz, M1 Max; `scripts/engine-realm-check.ts
---measure`), 60 edits per row at random phases in a field whose
-`input-filter` refuses every character of the edit:
-
-| Edit                                                           | Edits a frame painted |
-| -------------------------------------------------------------- | --------------------- |
-| a key                                                          | 0 of 60               |
-| five characters at once (`Input.insertText`, not a real paste) | 0 of 60               |
-| the end of a composition                                       | 0 of 60               |
+task of the `input` event, so no frame paints a refused character.
+`scripts/engine-realm-check.ts --measure` counts the edits a frame painted, in a
+field whose `input-filter` refuses every character: a key, five characters at
+once (`Input.insertText`, not a real paste) and the end of a composition.
 
 The browser enforces `maxlength` as well, by one attribute, with the engine's limit and its
 default of 140. In Chrome it agrees with the component on every case tried:

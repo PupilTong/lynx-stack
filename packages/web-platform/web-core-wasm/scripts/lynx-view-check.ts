@@ -9,7 +9,7 @@
 //   pnpm turbo build --filter @lynx-js/web-core-wasm
 //   node scripts/lynx-view-check.ts [--chrome <path>]
 //
-// The element's behaviour is web-core 0.29.0's `LynxView.ts`, so each
+// The element's behaviour is that of web-core's `LynxView.ts`, so each
 // assertion states an observable behaviour of that file: definition and the
 // duplicate-definition error, attribute and property reflection, the
 // `"false"` removal, property upgrade, the one render per task, the wait for

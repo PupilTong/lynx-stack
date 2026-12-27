@@ -484,7 +484,7 @@ import {
 //   `parentComponentUniqueID` and `__CreatePage`'s arguments are accepted
 //   for PAPI shape and unused. In web-core an element inherits the css id
 //   of the component it is created under (`create_element_common`,
-//   `web-core/src/main_thread/client/main_thread_context.rs:77-120`), but
+//   `web-core/src/main_thread/client/main_thread_context.rs:106-148`), but
 //   ReactLynx creates the page as `__CreatePage('0', 0)`
 //   (`react/runtime/src/snapshot/lynx/calledByNative.ts:101`) and every
 //   element under it, so what it would inherit is 0; its scoped elements
@@ -1647,7 +1647,7 @@ export function __GetElementUniqueID(element: unknown): number {
  * spelled as it was given except that ASCII uppercase is lowered.
  *
  * web-core writes `data-${key}` through `Element.setAttribute`
- * (`createElementAPI.ts:437-443`, `dataset_apis.rs:44-49`), which lowercases
+ * (`createElementAPI.ts:481-492`, `dataset_apis.rs:44-49`), which lowercases
  * the name of an HTML element's attribute, and a selector's attribute name is
  * lowercased the same way before it is compared — by a browser and by this
  * document's selector engine alike. So `fooBar` is `data-foobar`, and both
@@ -1662,7 +1662,7 @@ function datasetAttributeName(key: string): string {
  * The text a dataset value is reflected as, or null for a value that is
  * reflected as no attribute.
  *
- * web-core's `__AddDataset` rule (`createElementAPI.ts:438-445`), which is
+ * web-core's `__AddDataset` rule (`createElementAPI.ts:481-492`), which is
  * the member a compiled `data-*` JSX attribute reaches: a falsy value — null,
  * undefined, `false`, `0`, `NaN`, `""` — has no attribute, an object is its
  * JSON text, and anything else is its string. A value JSON cannot carry (a
@@ -2701,7 +2701,7 @@ function fillRun(
  * the cells a scroll reaches, as native's list calls it for the cells its
  * layout and preload reach, and not for every cell up front.
  *
- * web-core's `client/mainthread/elementAPIs/createElementAPI.ts:461-499`
+ * web-core's `client/mainthread/elementAPIs/createElementAPI.ts:505-552`
  * builds every cell inside the batch instead, so its list's children are
  * all built cells. Here a list's children are cells and placeholders, in
  * the card's order; a placeholder is a plain `list-item` with no content,
@@ -2842,7 +2842,7 @@ function updateListInfo(list: unknown, operations: unknown): undefined {
  * `serializeMarkdownStyle` in `XMarkdownAttributes.ts:467-472`). Its
  * `content-range` has no property, so an array there is stringified as any
  * other value is: `[0, 10]` becomes `"0,10"`, the `"start,end"` form its
- * attribute handler reads (`XMarkdownAttributes.ts:1255-1282`).
+ * attribute handler reads (`XMarkdownAttributes.ts:1203-1230`).
  *
  * `markdown`, native's tag for the same component, which web-core does not
  * register, has the same properties: native hands its component the object
@@ -2851,7 +2851,7 @@ function updateListInfo(list: unknown, operations: unknown): undefined {
  * A `frame` has two more, `data` and `global-props`, each of which
  * ReactLynx passes as the object itself. web-core's frame is a nested
  * `lynx-view`, whose `data` and `global-props` setters take an object or its
- * JSON text (`web-core/ts/client/mainthread/LynxView.ts:228-276`, the
+ * JSON text (`web-core/ts/client/mainthread/LynxView.ts:333-379`, the
  * `globalProps`, `initData` and `data` properties); native's
  * `FrameElement::SetAttribute` keeps a shallow copy of the value under the
  * same two names (`lynx/core/renderer/dom/fiber/frame_element.cc:52-101`).
@@ -2889,7 +2889,7 @@ const STRUCTURED_PROPERTY_NAMES: ReadonlySet<string> = new Set(
  * a live property of its HTML stand-in element. `id`, `class`, and `style`
  * reach their specialized DOM paths inside the native `setAttribute` export.
  * A separate typed copy serves the Lynx fields() API. Functions remain local;
- * cross-thread readback uses the Worker transport's structured-clone semantics.
+ * cross-thread readback uses the structured clone of `postMessage`.
  *
  * The exception is a value that is not a string, number or boolean under one
  * of the [`STRUCTURED_PROPERTIES`] of the element's tag —

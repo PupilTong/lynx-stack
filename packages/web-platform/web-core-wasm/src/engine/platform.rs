@@ -21,10 +21,9 @@
 //! kept node has a box again it is `revealed` and compared with what was last
 //! sent, so an unchanged subtree costs no op.
 //!
-//! A flush visits only what may have changed. The box report
-//! (`take_layout_box_changes`) names every element whose box was gained, lost,
-//! moved, resized or re-parented; the operations log names insertions,
-//! removals and frees. The children of the platform parents whose list may
+//! A flush visits only what may have changed: the boxes of the box report
+//! (`take_layout_box_changes`) and the operations log's insertions, removals and
+//! frees. The children of the platform parents whose list may
 //! differ are read again, by a walk that stops at every box.
 //!
 //! Ops come out in an order the applier can apply one by one: nodes without a

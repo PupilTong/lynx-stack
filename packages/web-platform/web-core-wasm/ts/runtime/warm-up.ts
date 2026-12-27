@@ -4,9 +4,8 @@
 //
 // Compiles the engine's functions before the page's first view needs them.
 //
-// Chrome compiles a WebAssembly function at its first call, and one first
-// screen calls 900 to 1,350 of them, whose compilation takes several times
-// longer than the engine's own work on that screen. The instances of a module
+// Chrome compiles a WebAssembly function at its first call, so a first screen
+// waits for the compilation of each function it calls. The instances of a module
 // share its compiled functions, on whichever thread they run. So as the client
 // entry evaluates, beside the module's download (`engine-module.ts`), a Worker
 // is started that runs a small built-in card through an engine of its own

@@ -9,10 +9,8 @@ import {
 } from 'web-core-wasm-internal:host';
 
 // One host-backed operation, usable either way, preloaded as the
-// `web-core-wasm:future` ESM. Every realm this engine builds has it: the views'
-// main-thread realms on one runtime, and each worker realm on the group's
-// worker runtime. It is an explicit import, and nothing is installed as a
-// global.
+// `web-core-wasm:future` ESM of a view's main-thread realm. It is an explicit
+// import, and nothing is installed as a global.
 //
 // # What lives here and what lives in the host
 //

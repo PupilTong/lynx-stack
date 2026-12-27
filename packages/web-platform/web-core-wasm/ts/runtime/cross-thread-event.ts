@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// Derived from `packages/web-platform/web-core` 0.29.0,
+// Derived from `packages/web-platform/web-core`,
 // `ts/client/mainthread/elementAPIs/createCrossThreadEvent.ts` lines 26-151.
 //
 // The facts of one DOM event that the engine needs to build the

@@ -2,12 +2,11 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The one URL rule a container's sections are named by, shared by both realms.
+// The one URL rule a container's sections are named by.
 //
 // Every section URL lies under the container URL's path with its `?#` suffix
 // kept. The engine registers exactly these strings
-// (`src/bundle/section_url.rs`), so
-// the rule lives in one module rather than once per realm.
+// (`src/bundle/section_url.rs`).
 
 /**
  * One section name as the engine percent-encodes it: `form_urlencoded`'s

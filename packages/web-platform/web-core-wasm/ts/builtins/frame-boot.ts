@@ -102,7 +102,7 @@ let frameSrc = '';
  * crosses as a wrapped function of the parent's. `url` is the container URL
  * — the frame's `src` resolved against the view's base — and becomes this
  * realm's `__Card__`, the `bundleName` every `chunkURL` and `styleSheetURL`
- * of the card is written from and the base its workers resolve against — so
+ * of the card is written from, so
  * they name the URLs the container's installer registered under the same
  * string. `src` is the frame's `src` as written, which the frame's `load`
  * names. `beforeEntry` is the record of the `lynx:<name>` MTS ES modules the view

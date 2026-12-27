@@ -7,11 +7,8 @@
 // A `FontFace` made from a font collection (a `.ttc` file) is the
 // collection's first font, whatever weight is asked for, while the engine
 // would file every font of the collection under the alias and choose one by
-// weight. The two then set a text in different fonts: with macOS's Hiragino
-// Sans GB the engine measured 0.923 em for a Han character that Chrome drew
-// 1 em wide. So the first font is copied out into a file of its own before
-// either side sees it. The copy is also the smaller one for the engine to hold:
-// 13 MB of PingFang.ttc's 78 MB.
+// weight. The two then set a text in different fonts. So the first font is
+// copied out into a file of its own before either side sees it.
 //
 // Whether that font has a `wght` axis decides how its `FontFace` is declared
 // (`fonts.ts`), so it is read here too.

@@ -5,10 +5,9 @@
 // The names a realm puts on its own global scope (the built-in modules
 // install them, a card's runtime adds its own), each used here by bare name.
 // A built-in module must reach every one of them through `globalThis`, or
-// through an import of the module that owns the value: the realms of the cards
-// in one BTS Worker share the Worker's one global, and a
-// module's free names resolve there, so a bare `setTimeout` in a module is
-// the browser's own timer, not the realm's.
+// through an import of the module that owns the value: the realm is the window
+// of a frame, whose global has the browser's own `setTimeout` and others, so a
+// bare name that no built-in installed would still resolve to something.
 //
 // The sources are checked with `lib: es2025`, `types: []` and no ambient
 // declaration of a value, so none of these names exists for them and a bare

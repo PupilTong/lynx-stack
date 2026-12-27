@@ -62,8 +62,8 @@ class CrossThreadContext extends EventTarget {
         'Context event requires a string type and a data property',
       );
     }
-    // Capture the public envelope now; payloads are copied by Worker's
-    // structured-clone transport when posted, including messages queued
+    // Capture the public envelope now; payloads are copied by
+    // the structured clone of `postMessage` when posted, including messages queued
     // before connection.
     const message = {
       type: event.type,

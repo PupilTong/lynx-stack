@@ -22,9 +22,7 @@ import { reportException } from 'web-core-wasm:event-target';
 // timestamp.
 //
 // A callback that throws is reported through `web-core-wasm:event-target`'s
-// `reportException` — `_ReportError` on MTS, the global scope's
-// `reportError` on a worker, which makes it an uncaught exception of that
-// worker — and the frame's other callbacks still run.
+// `reportException`, and the frame's other callbacks still run.
 
 const callbacks = new Map<number, (milliseconds: number) => void>();
 let nextId = 1;

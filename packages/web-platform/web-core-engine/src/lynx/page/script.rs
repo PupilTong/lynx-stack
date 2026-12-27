@@ -8,9 +8,9 @@
 //! built-in TypeScript assigns; this text runs before any of them is read by
 //! the card.
 //!
-//! The browser's own engine loads no ES module here: a module's text is a
-//! `CommonJS` body, so the boot module takes its imports from `require` and
-//! leaves its export on `exports`.
+//! The text is the body of an async function with the parameters `require` and
+//! `exports`: it takes the built-in modules from the first and leaves the
+//! document on the second.
 //!
 //! [`boot_module`] is a function of its inputs and of nothing else: a runtime
 //! reads its own configuration, metrics and entry URLs and evaluates the text
@@ -89,10 +89,8 @@ const config = {{
 
 // The realm's document, created out of that configuration and held by this
 // exported binding for the realm's life. Nothing in the realm releases it: it
-// goes when the realm does. The view's own resources — its metrics, its fonts,
-// its style pool and its author stylesheets — stay on the host side; the
-// first flush below mounts the author sheets, in listed order, before the
-// document is styled.
+// goes when the realm does. The document behind it is the engine's, which has
+// made it and mounted the bundle's style sheet before this text runs.
 exports.document = new Document(config);
 
 __WebCoreWasmInitializeMTS({{
@@ -103,16 +101,13 @@ __WebCoreWasmInitializeMTS({{
 // first-screen argument belongs to boot, independently of that mutable slot.
 let data = lynx.__initData;
 
-// The entry, by its URL. The host names the card as `__Card__` before the
-// entry's body runs, which is what is waited for here.
+// The entry, by its URL. `__Card__`, which the runtime sets right after this
+// text has started, is what is waited for here.
 //
 // The entry is app code. What its evaluation throws is raised again as a
 // rejection nothing handles, which the checkpoint of this entry into the
 // realm reports, and boot goes on past it: the BTS is connected, the page
 // rendered and flushed, as a native MTS renders a page whose script threw.
-//
-// The view's load begins here (`loadBundleStart`, `vmExecuteStart`), and
-// ends at the first flush after the render below.
 markLoadTiming("vmExecuteStart", {entry});
 try {{ await __WebCoreWasmEntryAnswered(); __WebCoreWasmRunEntry({entry}); }} catch (error) {{ void Promise.reject(error); }}
 markLoadTiming("vmExecuteEnd");

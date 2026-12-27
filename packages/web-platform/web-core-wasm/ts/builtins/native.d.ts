@@ -779,8 +779,8 @@ declare module 'web-core-wasm-internal:host' {
    * resolves a URL it is handed against that same base. An absolute URL
    * answers itself; one that does not resolve throws. Requests nothing.
    *
-   * `web-core-wasm:frame` resolves a frame's `src` once, so the card's sections,
-   * its background thread and its workers all hang under the URL it fetched.
+   * `web-core-wasm:frame` resolves a frame's `src` once, so the card's sections
+   * and its background thread all hang under the URL it fetched.
    */
   export function resolveUrl(url: string): string;
   /**

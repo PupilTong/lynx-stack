@@ -190,10 +190,7 @@ Both sides hold the same single font. A `FontFace` made from a collection (a
 `.ttc` file) is the collection's first font whatever weight is asked for,
 while the engine would file all of its fonts under the alias and choose one by
 weight. So `ts/runtime/font-file.ts` copies the first font out into a file of
-its own and gives that to both. Measured in Chrome 160 with macOS's
-`Hiragino Sans GB.ttc`, four fonts: Chrome draws the same pixels for the file
-and for its first font alone, at weights 400 and 700, 1 em per Han character,
-while the engine had taken the second, 0.923 em. Another font of a
+its own and gives that to both. Another font of a
 collection has to be added as a file of its own. A WOFF or WOFF2 file is
 refused, since the engine cannot read it: `addEngineFont` rejects with "the
 engine reads no WOFF or WOFF2 file; give a TrueType or OpenType file". Both
@@ -313,9 +310,7 @@ to decide: it sends `inert` as an attribute of the nodes below it. The
 `SetLayout` with `LAYOUT_CONTAINED` says that `contain: size layout` on the
 element changes no picture. The browser then lays out and paints again only
 what lies in the box when something in it changes, and a box that moves takes
-its subtree along as it is. Measured in Chrome 160 on a page of 6965 boxes:
-moving one box takes 0.9 ms in place of 3.8 ms; creating the page takes the
-same time.
+its subtree along as it is.
 
 A node is contained when all of these hold (`src/engine/platform.rs`):
 
@@ -427,8 +422,8 @@ typed value, by the function the table's entry names
 is derived), and only a value that differs is serialized and compared with the
 base text. `contain` (the effective containment) is decided with them; only `will-change` (a running transform
 animation) is read per node. A restyle that changed one property therefore
-costs 80 typed comparisons and the text of the values the style states, not
-the text of the table.
+takes one typed comparison per row of the table and the text of the values the
+style states, not the text of the table.
 No layout property is forwarded (geometry is `SetLayout`'s) and no font
 property (text is `SetText`'s), except to a text field ("Text fields" below).
 
@@ -487,12 +482,9 @@ outline style. A border or outline colour that does show is always sent: its
 initial value is `currentcolor`, and the engine does not forward `color`.
 A change sends only the properties whose text changed.
 
-Memory: per node the engine keeps the inline declarations the element
-holds, as `(property name, value)` pairs, nothing for a node that holds
-none. One forwarded value costs 32 bytes for the pair plus the value's
-bytes (the test `what_the_engine_keeps_per_node_is_only_what_it_sent`
-bounds it), plus one hash-map entry of 32 bytes and its control byte per
-node that holds any.
+Per node the engine keeps the inline declarations the element holds, as
+`(property name, value)` pairs, and nothing for a node that holds none (the test
+`what_the_engine_keeps_per_node_is_only_what_it_sent`).
 
 ### Animations
 
@@ -558,15 +550,13 @@ op 16, `Finish` 8, two string-index entries 16, the UTF-8 12).
 ## Components
 
 The document is made by `web_core_engine::lynx::Components::new_document`, with
-the UA sheet, the custom elements and the UA shadow trees. This runtime passes
-`Frames::Hosted`: a `frame` is a nested `<lynx-view>`, so no page is built in
-the document for it. The components' boxes, attributes, events and UI methods are the engine's, and
+the UA sheet, the custom elements and the UA shadow trees. A `frame` is a nested `<lynx-view>`, so no page is built in the document for it. The components' boxes, attributes, events and UI methods are the engine's, and
 this document says only what is the main thread's.
 
 **Events.** What a component fires waits in its queue; the binding dispatches
 each event in an entry after the flush, with the target, the name and the
 detail `Components::dispatch_of` gives. The DOM events the components listen
-for (`Document::observed_event_names`) go out as `EnableEvent` of `NONE`, so
+for (`Document::take_observed_name_changes`) go out as `EnableEvent` of `NONE`, so
 the main thread listens for them with no listener of a card. An event on a
 shadow box reaches the engine with that box's number, and the engine's
 dispatch retargets it.
@@ -820,7 +810,7 @@ away when the text turns strict.
 The characters are the text's source, with the truncated tail cut and the marker
 added where a text is truncated. Where the engine broke a line there is a line
 end, not a character: the page draws it as an empty element whose line feed is
-generated content , so `textContent`, `innerText`,
+generated content, so `textContent`, `innerText`,
 the browser's search, a copy and Playwright's `getByText` have the source, as in
 web-core. A line feed of the source stays a character and makes no element.
 
@@ -839,17 +829,15 @@ the first font of its style, such as Han text in a style that names a Latin
 font first. The engine places a line by the first font too, as a browser does
 for a text of that style, but the host names only the face its characters are
 drawn in, and Chrome centres that face's ascent and descent in the line height.
-Without the test such texts were up to 2.29 px off. For a face that is the
+For a face that is the
 first font the two are equal, also with a line gap (Arial).
 
 The place the browser gives a line can still differ from the engine's: Chrome
-puts a baseline on a whole pixel. `check:runtime` compares 360 lines of 112
-loose texts in four fonts (three alignments, wrapped lines, hanging and
+puts a baseline on a whole pixel. `check:runtime` compares the lines of loose
+texts in four fonts (three alignments, wrapped lines, hanging and
 repeated spaces, empty lines, the `...` marker, characters no face covers, a
-word wider than its box, sixty lines) with the same texts in the strict form:
-starts and widths within 0.016 px, tops within 0.19 px and baselines within
-0.90 px. The check allows 1.5 px for the last two. The nine texts of its card
-in the boxes of the missing font under Roboto are strict.
+word wider than its box, sixty lines) with the same texts in the strict form. It
+allows 0.5 px for starts and widths and 1.5 px for tops and baselines.
 
 ### The `layout` event
 
@@ -860,7 +848,7 @@ detail, `{lineCount, lines: [{start, end, ellipsisCount}], size: {width,
 height}}`. web-core's detail has no `size`, and
 its offsets can differ by one unit: where
 `bind-layout-a-long-long-string` breaks before `long-long-`, that line starts
-at 14 here and at 15 in web-core 0.29.0.
+at 14 here and at 15 in web-core.
 
 ### The selection
 
@@ -923,8 +911,7 @@ parley measured:
   `transparent` on an element whose `color` is a gradient, as web-core's
   lowering makes it, so its decoration shows only as its `text-shadow`, and
   as a part of the gradient where the run itself has one. The run takes a
-  decoration whose colour shows before one whose colour does not
-  ;
+  decoration whose colour shows before one whose colour does not;
 - for a run in an inline element, the `pointer-events` of the innermost one when
   it is not `auto`, since that element is the target and its styles are not
   sent. Every other run inherits the host's.
@@ -953,7 +940,7 @@ same under `weight`. `font-style: oblique 14deg` with
 `font-synthesis: style` draws the same slanted pixels as `italic` on a face
 declared without ranges. The runtime check measures every run of its card's
 text in Roboto against the engine: widths, starts and baselines within
-0.01 px.
+0.5 px.
 
 A text field's control synthesizes by the browser's own rule, as web-core's
 does: from weight 600 up, over a file that is neither bold nor variable.
@@ -1023,10 +1010,8 @@ several files is several aliases.
   Chrome by default draws `。」` in 1.5 em, so a run has
   `text-spacing-trim: space-all`, which draws each at its full width, whether
   the engine has the font or not.
-  Runs used to be zero wide for the same reason (a start independent of the
-  browser's measure), which left them no area: a pointer did not hit them,
-  the selection highlight had none, and Playwright's locators reported them
-  not visible.
+  A run has its width, and not none, so that a pointer hits it, the selection
+  highlight has an area and Playwright's locators find it visible.
   The run's `line-height` is the line's height (at most 1024 px), so its box
   is the line's height tall; its top is where the browser's half-leading
   places it for the run's own font, the line's top when one font sets the
@@ -1085,135 +1070,17 @@ cascade layers. It holds:
 - `[l-break]` and `[l-hang]`: static, of font size, line height and spacing 0;
   `[l-break]::after` generates the line feed.
 
-## Why the format and the writes stay
-
-Measured 2026-12-24 on the first flush of a first screen (Chrome 160, M1 Max, a
-page that replays flushes, no CPU throttling unless said).
-
-- Reading a flush takes 0.2 to 0.4 ms (1.1 to 1.9 ms at the first run in a
-  page, before the reader is compiled) and copying it out of the engine's
-  memory under 0.1 ms; with 10,000 elements 3.3 and 0.2 ms.
-- The engine's `flush()` and the applier take, for a later view, 1.0 and 0.5 ms
-  (100 `div`), 4.1 and 2.4 ms (1,000 `div`), 3.3 and 0.8 ms (Explorer homepage),
-  8.3 and 1.9 ms (200 texts). Copy, reading and DOM writes together are 1 to 7 %
-  of a later view's first screen, and 16 % with 10,000 elements.
-- Tried and not taken, each within 0.5 ms either way on ordinary cards:
-  one `cssText` or one `style` attribute per element, and Typed OM for `left`
-  and `top` (each slower by 0.5 ms at 1,000 elements and 4 ms at 10,000);
-  decoding the string section once; a table of property names both sides know;
-  a string table kept across flushes; cloning a template per kind or per style;
-  inserting the root last; and one `innerHTML` string for the first screen
-  (faster by 0.2 to 0.9 ms on three cards, slower by 3.5 ms at 10,000 elements).
-- No write for a `left` or `top` of 0 and no `!important` on `width` and
-  `height`, measured together, saved 2.8 ms at 10,000 elements (10.2 ms with the
-  CPU slowed 4 times) and at most 0.5 ms elsewhere. The second is taken: only
-  the page root's size is `!important`. The first is not.
-- Measured again on 2026-12-25 with the cost of generation, on the 6965
-  boxes of `colorful-view`, and not built:
-  - A property as a number saves 0.2 % of the engine's instructions in the
-    flush that creates them and 0.3 % in the one that recolours them; the two
-    tables would need the properties of a text field too.
-  - One decode of the string section, with the ends of the strings counted in
-    UTF-16 units, takes reading from 0.6 to 0.3 ms, but reading and setting the
-    2439 values from 1.8 to 1.8 ms: setting a slice of the section costs more
-    than setting a string decoded by itself.
-  - Values written without interning add 15 % of the instructions and 90 KB.
-  - Handing out every element that rounding wrote, and comparing only in
-    `update_layouts`, saves 0.8 % of the creating flush and doubles what moving
-    one box costs beyond an empty flush (0.59 to 1.26 million instructions),
-    since a moved box makes rounding write boxes whose record is the same.
-  - The updates of `batch-update-colorful-view` and `countdown` have no
-    `SetLayout`, so a record of only the values that differ saves them nothing.
-
 ## Why a text has a loose form
 
-Measured 2026-12-24 before it was built, with recorded flushes replayed through
-the applier in Chrome 160 (M1 Max, five interleaved rounds, a new Chrome a run).
-These are replay figures: they have the browser's work and the applier's, and
-leave out the engine's time to write the flush. Milliseconds, median (min-max):
-"warm" is the median of five creations in a page, "cold" the first one in it, and
-"updates" the sum of 300 flushes that change one text each.
+A loose text has one text node in its host and an element for each line end; a
+strict one has an element for each line and run. A change of the text of a loose
+one writes characters.
 
-|                                                                   | elements | bytes   | warm             | cold                | updates       |
-| ----------------------------------------------------------------- | -------- | ------- | ---------------- | ------------------- | ------------- |
-| `complicated-text`, 200 texts of two sources, one run each a face |          |         |                  |                     |               |
-| strict                                                            | 1402     | 106,188 | 8.68 (8.46-9.64) | 21.65 (21.36-22.12) |               |
-| one text node a text                                              | 402      | 70,864  | 4.52 (4.25-4.96) | 14.83 (14.82-15.10) |               |
-| an element a source, its style on it                              | 602      | 104,336 | 4.82 (4.25-5.08) | 16.45 (16.30-16.76) |               |
-| `countdown`, 100 texts of two sources                             |          |         |                  |                     |               |
-| strict                                                            | 502      | 37,820  | 3.44 (3.08-3.65) | 8.23 (8.11-8.40)    | 649 (639-688) |
-| one text node a text                                              | 102      | 26,348  | 1.80 (1.50-1.93) | 4.25 (4.08-4.34)    | 216 (208-224) |
-| an element a source, its style on it                              | 302      | 38,812  | 2.01 (1.88-2.33) | 6.09 (5.97-6.16)    | 241 (210-250) |
+The style is on the host, so the characters need no element of their own.
 
-A second series compared the last two with the form that was built first, an
-element a source with the style on the host. That element is gone since a
-`raw-text` is no event target:
-
-|                                            | cold                | cold layout | warm             | updates       |
-| ------------------------------------------ | ------------------- | ----------- | ---------------- | ------------- |
-| `complicated-text`: one text node a text   | 14.90 (14.77-15.00) | 6.61        | 4.07 (4.03-4.74) |               |
-| an element a source, its style on it       | 16.44 (16.17-16.63) | 8.12        | 4.42 (4.10-4.96) |               |
-| an element a source, the style on the host | 15.23 (15.21-16.35) | 6.68        | 4.79 (4.23-4.84) |               |
-| `countdown`: one text node a text          | 4.27                | 2.04        | 1.66             | 209 (199-223) |
-| an element a source, its style on it       | 6.07                | 3.43        | 2.40             | 233 (227-242) |
-| an element a source, the style on the host | 4.67                | 2.12        | 1.86 (1.69-2.16) | 238 (198-242) |
-
-The style on the elements costs 1.3 to 1.5 ms of layout in the first creation of
-a page, with the same number of elements; that is why the host has it.
-
-Measured 2026-12-25 in the whole runtime with an element a source, before and after (five interleaved
-rounds, a new Chrome a run, main-thread milliseconds from the view's creation to
-its first content, median (min-max)):
-
-|                                                     | elements    | later view                                | first view                                      |
-| --------------------------------------------------- | ----------- | ----------------------------------------- | ----------------------------------------------- |
-| `complicated-text`, one font for all its text       | 1403 → 603  | 30.23 (30.15-30.59) → 25.68 (25.45-25.79) | 119.13 (115.35-122.50) → 111.60 (108.00-112.80) |
-| `complicated-text`, Roboto alone: every text strict | 1603 → 1603 | 33.67 (33.41-34.24) → 34.32 (34.31-34.42) | 122.99 (119.12-126.11) → 124.29 (121.83-125.09) |
-| `countdown`                                         | 503 → 303   | 16.58 (16.18-16.82) → 15.63 (15.24-16.25) | 85.86 (83.66-87.55) → 84.19 (81.33-86.56)       |
-| `user-info-list`                                    | 420 → 282   | 25.45 (24.68-26.03) → 24.45 (23.27-24.48) |                                                 |
-
-A text whose Latin and Han come from two fonts is strict, so the first row needs
-one font that has both. The 2.6 s of `countdown`'s updates take 485 (473-526)
-→ 449 (430-459) ms and 2,920 → 2,201 million instructions of the page's process.
-With one text node a text, `complicated-text` in one font has 403 elements and
-`countdown` 103. That saves `countdown` 0.1 ms of layout and 0.1 to 0.2 ms of
-style in the creation and brings its updates to 2,105 million instructions; the
-totals of both cards lie inside the range of the form with an element a source.
-
-The break of a line was measured before it was built, as above (200 texts of
-which most wrap, five rounds; "updates" is the sum of 60 flushes):
-
-|                                       | elements | warm             | cold             | updates       |
-| ------------------------------------- | -------- | ---------------- | ---------------- | ------------- |
-| a line feed in the characters         | 601      | 4.78 (4.72-4.91) | 7.44 (7.35-7.48) | 274 (269-276) |
-| a `<br>`                              | 1024     | 5.37 (5.24-5.47) | 8.08 (8.03-8.14) | 296 (286-299) |
-| an element with a generated line feed | 1024     | 6.24 (6.19-6.31) | 8.81 (8.77-8.86) | 319 (314-321) |
-
-The first two put line feeds into `innerText`, a copy and the browser's search,
-and the first into `textContent` too. The third is built.
-
-In the whole runtime it was measured 2026-12-25 on 200 texts of three lines (400
-breaks) whose last character 60 updates change; the second and
-third rows differ in the event target (an element a source), the last two in the
-breaks. The
-unit is main-thread milliseconds:
-
-|                                 | elements | later view          | first view           | updates       | DOM bytes a text |
-| ------------------------------- | -------- | ------------------- | -------------------- | ------------- | ---------------- |
-| strict                          | 1003     | 20.82 (20.72-21.31) | 97.58 (96.97-101.13) | 883 (867-886) | 1441             |
-| line feeds, an element a source | 403      | 18.14 (17.17-18.85) | 93.53 (91.56-95.28)  | 729 (720-744) | 521              |
-| line feeds, one text node       | 203      | 17.98 (17.23-18.83) | 93.01 (92.24-93.45)  | 716 (694-721) | 433              |
-| breaks as elements (now)        | 603      | 19.35 (18.83-21.07) | 94.95 (93.58-97.65)  | 721 (713-726) | 961              |
-
-The elements cost style, layout and pre-paint work when they are made, and no
-measurable time in these updates, which write one text node a text. Of the 24
-benchmark cards five have breaks in loose texts, `image-text-waterfall` the most
-(60 in 24 texts); its times before and after lie inside each other's range.
-
-One text of one line and one source takes 792 bytes of DOM strict and 457 loose
-(`measureUserAgentSpecificMemory`, 2,000 texts). In the engine a text host's
-record stays 32 bytes, and a loose one has 24 more and 16 for each property it
-states.
+The break the engine made in a line is an element with a generated line feed. A
+line feed in the characters or a `<br>` would put one into `innerText`, a copy
+and the browser's search, and the first into `textContent` too.
 
 ## Errors a reader reports
 

@@ -7,12 +7,13 @@
 // `web-core-wasm:timers` installs the timers: `web-core-wasm:runtime` imports
 // it for the main-thread realm and a frame's `ShadowRealm` child.
 //
-// Standards policy bucket 1. Native Lynx installs lynx-core's polyfill on the
+// Native Lynx installs lynx-core's polyfill on the
 // background thread only (`js_libraries/lynx-core/src/modules/fetch/AbortController.ts`, an
 // `EventEmitter` with no `throwIfAborted`, no static methods, and an `abort`
 // that fires again on every call). web-core passes the browser's classes
 // through on both threads: the BTS is a Worker and the MTS an iframe window.
-// This module is the standard's, on the threads web-core has it.
+// This module is the standard's, for the main-thread script; the background
+// script has the browser's.
 //
 // Nothing in the engine takes a signal except `addEventListener`'s `signal`
 // option (`web-core-wasm:event-target`, and the element handles of

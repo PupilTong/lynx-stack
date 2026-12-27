@@ -2,8 +2,8 @@
 
 The style engine of the experimental web runtime. It is
 [stylo](https://github.com/servo/stylo) 0.25.0, as published on crates.io, with
-the patches in `patches/stylo`. The code that connects stylo to a document will
-be added to this crate later.
+the patches in `patches/stylo`. `web-core-engine` connects stylo to a
+document.
 
 ## How cargo finds the patched stylo
 
