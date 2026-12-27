@@ -47,7 +47,10 @@
 //!
 //! A bundle is decoded by `crate::bundle`: its configuration
 //! selects the UA sheet, its style sheet is mounted, and its scripts, custom
-//! sections and named style sheets are handed back untouched.
+//! sections and named style sheets are handed back untouched. The engine keeps the
+//! handle of the sheet, which is mounted without rules for a bundle that has
+//! none, so that `replace_entry_sheet` puts other rules at its place while the
+//! card is shown.
 
 mod animation;
 mod attributes;
@@ -75,10 +78,13 @@ use web_core_engine::link::editing::Command;
 use web_core_engine::link::event::ListenerKinds;
 use web_core_engine::link::observe::{Operation, Operations};
 use web_core_engine::link::{
-  CONTENT_VISIBILITY_AUTO_STATE_CHANGE, FallbackFontRequest, FontBlob, ImageEvent, NodeId,
-  StyleChange, UserAgentStylesheet,
+  CONTENT_VISIBILITY_AUTO_STATE_CHANGE, FallbackFontRequest, FontBlob, ImageEvent, MountedSheet,
+  NodeId, StyleChange, UserAgentStylesheet,
 };
 use web_core_engine::lynx::page::element::{PLACEHOLDER_ATTRIBUTE, is_placeholder};
+use web_core_engine::lynx::page::style::{
+  add_preparsed_style_sheet, replace_preparsed_style_sheet,
+};
 use web_core_engine::lynx::page::value::HostArgument;
 use web_core_engine::lynx::page::{PageConfig, PreparsedStyleSheet};
 use web_core_engine::lynx::{
@@ -163,6 +169,7 @@ pub(crate) struct Engine {
   pointer_states: PointerStates,
   viewport: Viewport,
   config: PageConfig,
+  entry_sheet: Option<MountedSheet>,
   base_url: Option<Url>,
   writer: OpWriter,
   ids: WireIds,
@@ -206,6 +213,7 @@ impl Engine {
       tree: PlatformTree::default(),
       listened: FxHashMap::default(),
       styles: SentStyles::default(),
+      entry_sheet: None,
       base_url: None,
       text: TextState::default(),
       fields: TextFields::default(),
@@ -318,14 +326,27 @@ impl Engine {
       self.text.register_all(&mut self.document);
     }
     self.config = config;
-    if let Some(sheet) = &template.style_sheet {
-      web_core_engine::lynx::page::style::add_preparsed_style_sheet(&mut self.document, sheet);
-    }
+    let sheet = template.style_sheet.as_ref();
+    self.entry_sheet = Some(add_preparsed_style_sheet(
+      &mut self.document,
+      sheet.unwrap_or(&PreparsedStyleSheet::default()),
+    ));
     Ok(LoadedBundle::from_template(template, config))
   }
 
+  pub(crate) fn replace_entry_sheet(&mut self, style_info: &[u8]) -> Result<(), BundleError> {
+    let sheet = web::read_style_info(style_info).map_err(BundleError::Decode)?;
+    let mounted = self.entry_sheet.take().ok_or(BundleError::NotLoaded)?;
+    self.entry_sheet = Some(replace_preparsed_style_sheet(
+      &mut self.document,
+      mounted,
+      &sheet,
+    ));
+    Ok(())
+  }
+
   pub(crate) fn mount_style_sheet(&mut self, sheet: &PreparsedStyleSheet) {
-    web_core_engine::lynx::page::style::add_preparsed_style_sheet(&mut self.document, sheet);
+    add_preparsed_style_sheet(&mut self.document, sheet);
   }
 
   #[must_use]

@@ -72,6 +72,7 @@ export class Engine {
     removeElement(child: number): void;
     replaceElement(new_element: number, old_element: number): void;
     replaceElements(parent: number | null | undefined, new_ids: Uint8Array, old_ids: Uint8Array): number | undefined;
+    replaceEntrySheet(style_info: Uint8Array): void;
     resize(width: number, height: number, snap_ratio: number, auto_height: boolean): Uint8Array | undefined;
     runAutoplays(): void;
     scrollRelevanceSpan(scroller: number, child: number): string;
@@ -176,6 +177,7 @@ export interface InitOutput {
     readonly engine_removeElement: (a: number, b: number) => [number, number];
     readonly engine_replaceElement: (a: number, b: number, c: number) => [number, number];
     readonly engine_replaceElements: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
+    readonly engine_replaceEntrySheet: (a: number, b: number, c: number) => [number, number];
     readonly engine_resize: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly engine_runAutoplays: (a: number) => void;
     readonly engine_scrollRelevanceSpan: (a: number, b: number, c: number) => [number, number, number, number];

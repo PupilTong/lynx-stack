@@ -2,9 +2,19 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! `Engine::load_bundle` over the compiled `ReactLynx` fixtures.
+//! `Engine::load_bundle` over the compiled `ReactLynx` fixtures, and
+//! `Engine::replace_entry_sheet` on a card they load.
 
+use web_core_engine::link::NodeId;
 use web_core_engine::lynx::page::PageConfig;
+use web_core_style_info::css_property::{
+  CSSProperty, CSSPropertyEnum, ParsedDeclaration, ValueToken,
+};
+use web_core_style_info::css_tokenizer::token_types::{DIMENSION_TOKEN, NUMBER_TOKEN};
+use web_core_style_info::raw_style_info::{
+  DeclarationBlock, OneSimpleSelector, OneSimpleSelectorType, RawStyleInfo, Rule, RulePrelude,
+  RuleType, Selector,
+};
 
 use super::{AHEM, Page, ROOT};
 use crate::bundle::web::BundleSections;
@@ -125,5 +135,140 @@ fn a_bundle_loads_only_into_a_fresh_engine() {
       ..BundleSections::default()
     }),
     Err(BundleError::Decode(_))
+  ));
+}
+
+fn class_rule(class: &str, declarations: &[(CSSPropertyEnum, u8, &str)]) -> Vec<u8> {
+  let mut info = RawStyleInfo::default();
+  info.push_rule(
+    0,
+    Rule {
+      rule_type: RuleType::Declaration,
+      prelude: RulePrelude {
+        selector_list: vec![Selector {
+          simple_selectors: vec![OneSimpleSelector {
+            selector_type: OneSimpleSelectorType::ClassSelector,
+            value: class.to_owned(),
+          }],
+        }],
+      },
+      declaration_block: DeclarationBlock {
+        declarations: declarations
+          .iter()
+          .map(|&(id, token_type, value)| ParsedDeclaration {
+            property_id: CSSProperty {
+              id,
+              unknown_name: None,
+            },
+            value_token_list: vec![ValueToken {
+              token_type,
+              value: value.to_owned(),
+            }],
+            is_important: false,
+          })
+          .collect(),
+      },
+      nested_rules: vec![],
+    },
+  );
+  info.to_bytes().expect("the sheet serializes").to_vec()
+}
+
+fn wide_and_translucent() -> Vec<u8> {
+  class_rule(
+    "basic",
+    &[
+      (CSSPropertyEnum::Width, DIMENSION_TOKEN, "40px"),
+      (CSSPropertyEnum::Height, DIMENSION_TOKEN, "30px"),
+      (CSSPropertyEnum::Opacity, NUMBER_TOKEN, "0.5"),
+    ],
+  )
+}
+
+fn shown_card(sections: &BundleSections) -> (Page, NodeId) {
+  let mut page = Page::new("");
+  page.engine.load_bundle(sections).expect("decodes");
+  let view = page.el(ROOT, "view", "");
+  page
+    .engine
+    .document_mut()
+    .set_attribute(view, "class", "basic");
+  page.flush().expect("the first screen");
+  (page, view)
+}
+
+fn opacity(page: &Page, node: NodeId) -> String {
+  page
+    .engine
+    .document()
+    .computed_style_text(node, "opacity", false)
+    .expect("a computed value")
+}
+
+#[test]
+fn a_replaced_entry_sheet_restyles_and_lays_out_the_shown_card() {
+  let (mut page, view) = shown_card(&fixtures::sections("basic-class-selector"));
+  page
+    .engine
+    .replace_entry_sheet(&wide_and_translucent())
+    .expect("a valid section");
+  let dump = page.flush().expect("the change");
+  assert!(dump.contains("set-layout 1 x=0 y=0 w=40 h=30"), "{dump}");
+  assert!(dump.contains("opacity"), "{dump}");
+  assert_eq!(opacity(&page, view), "0.5");
+}
+
+#[test]
+fn bytes_that_are_no_style_info_leave_the_entry_sheet() {
+  let (mut page, view) = shown_card(&fixtures::sections("basic-class-selector"));
+  let whole = wide_and_translucent();
+  for bytes in [&b"no archive"[..], &[], &whole[..whole.len() / 2]] {
+    assert!(matches!(
+      page.engine.replace_entry_sheet(bytes),
+      Err(BundleError::Decode(_))
+    ));
+    assert_eq!(page.flush(), None, "nothing changed");
+  }
+  assert_eq!(opacity(&page, view), "1");
+  page
+    .engine
+    .replace_entry_sheet(&whole)
+    .expect("the sheet can still be replaced");
+  page.flush().expect("the change");
+  assert_eq!(opacity(&page, view), "0.5");
+}
+
+#[test]
+fn a_replacement_without_rules_removes_the_styles_of_the_entry() {
+  let mut sections = fixtures::sections("basic-class-selector");
+  sections.style_info = Some(wide_and_translucent());
+  let (mut page, view) = shown_card(&sections);
+  assert_eq!(opacity(&page, view), "0.5");
+  let none = RawStyleInfo::default()
+    .to_bytes()
+    .expect("the sheet serializes");
+  page.engine.replace_entry_sheet(&none).expect("no rules");
+  let dump = page.flush().expect("the change");
+  assert!(dump.contains("set-layout 1 x=0 y=0 w=400 h=0"), "{dump}");
+  assert_eq!(opacity(&page, view), "1");
+}
+
+#[test]
+fn an_entry_without_style_info_takes_a_sheet_later() {
+  let mut sections = fixtures::sections("basic-class-selector");
+  sections.style_info = None;
+  let (mut page, view) = shown_card(&sections);
+  let bytes = wide_and_translucent();
+  page.engine.replace_entry_sheet(&bytes).expect("a sheet");
+  let dump = page.flush().expect("the change");
+  assert!(dump.contains("set-layout 1 x=0 y=0 w=40 h=30"), "{dump}");
+  assert_eq!(opacity(&page, view), "0.5");
+}
+
+#[test]
+fn the_entry_sheet_is_replaced_only_in_an_engine_that_has_one() {
+  assert!(matches!(
+    engine().replace_entry_sheet(&wide_and_translucent()),
+    Err(BundleError::NotLoaded)
   ));
 }

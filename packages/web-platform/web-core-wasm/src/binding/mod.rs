@@ -192,6 +192,11 @@ impl Engine {
     ))
   }
 
+  #[wasm_bindgen(js_name = replaceEntrySheet)]
+  pub fn replace_entry_sheet(&mut self, style_info: &[u8]) -> Result<(), JsError> {
+    Ok(self.inner.replace_entry_sheet(style_info)?)
+  }
+
   #[wasm_bindgen(js_name = bootText)]
   pub fn boot_text(
     &self,

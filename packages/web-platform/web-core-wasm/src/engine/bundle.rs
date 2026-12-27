@@ -62,6 +62,7 @@ impl LoadedBundle {
 pub(crate) enum BundleError {
   Decode(DecodeError),
   DocumentInUse,
+  NotLoaded,
 }
 
 impl fmt::Display for BundleError {
@@ -71,6 +72,7 @@ impl fmt::Display for BundleError {
       Self::DocumentInUse => {
         f.write_str("a bundle loads only into an empty document before the first flush")
       }
+      Self::NotLoaded => f.write_str("no bundle has been loaded"),
     }
   }
 }

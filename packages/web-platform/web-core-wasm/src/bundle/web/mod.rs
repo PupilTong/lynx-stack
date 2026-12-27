@@ -11,7 +11,8 @@
 //! the page keeps. `decode` reads each. The style
 //! sections are read by `web-core-style-info`, which checks the bytes, and
 //! lowered in place. A section that is absent leaves its part empty; one that
-//! does not decode refuses the whole bundle.
+//! does not decode refuses the whole bundle. `read_style_info` is the read of the
+//! `StyleInfo` section alone, for a sheet that takes the place of a card's own.
 
 mod error;
 mod reader;
@@ -74,6 +75,13 @@ impl WebTemplate {
   }
 }
 
+pub(crate) fn read_style_info(bytes: &[u8]) -> Result<PreparsedStyleSheet, DecodeError> {
+  let section = AlignedSection::new(bytes);
+  check_style_info(&section)
+    .map(to_preparsed_style_sheet)
+    .map_err(DecodeError::StyleInfo)
+}
+
 pub(crate) fn decode(sections: &BundleSections) -> Result<WebTemplate, DecodeError> {
   let config = sections.config.as_deref().map(read_config).transpose()?;
   let lepus_code = sections
@@ -86,12 +94,11 @@ pub(crate) fn decode(sections: &BundleSections) -> Result<WebTemplate, DecodeErr
     .as_deref()
     .map(|bytes| sections::decode_utf16_json(bytes, "CustomSections"))
     .transpose()?;
-  let style_info = sections.style_info.as_deref().map(AlignedSection::new);
-  let style_info = style_info
-    .as_ref()
-    .map(check_style_info)
-    .transpose()
-    .map_err(DecodeError::StyleInfo)?;
+  let style_sheet = sections
+    .style_info
+    .as_deref()
+    .map(read_style_info)
+    .transpose()?;
   let style_info_map = sections
     .custom_sections_style_info
     .as_deref()
@@ -104,7 +111,7 @@ pub(crate) fn decode(sections: &BundleSections) -> Result<WebTemplate, DecodeErr
   Ok(WebTemplate {
     config: config.unwrap_or_default(),
     lepus_code: lepus_code.unwrap_or_default(),
-    style_sheet: style_info.map(to_preparsed_style_sheet),
+    style_sheet,
     named_style_sheets: named_style_sheets(custom_sections.as_ref(), style_info_map),
     custom_sections,
   })
