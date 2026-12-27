@@ -229,6 +229,7 @@ pub(crate) struct StyleEngine {
   url_data: UrlExtraData,
   pub(crate) font_faces: FontFaces,
   changed_position_try_names: FxHashSet<Atom>,
+  rules_changed: bool,
   output: EngineOutput,
 }
 
@@ -258,6 +259,7 @@ impl StyleEngine {
       url_data,
       font_faces: FontFaces::default(),
       changed_position_try_names: FxHashSet::default(),
+      rules_changed: false,
       output: EngineOutput::default(),
     }
   }
@@ -271,6 +273,10 @@ impl StyleEngine {
 
   pub(crate) fn take_changed_position_try_names(&mut self) -> FxHashSet<Atom> {
     std::mem::take(&mut self.changed_position_try_names)
+  }
+
+  pub(crate) const fn take_rules_changed(&mut self) -> bool {
+    std::mem::replace(&mut self.rules_changed, false)
   }
 
   pub(crate) fn take_declared_font_faces(
@@ -553,6 +559,7 @@ impl StyleEngine {
     drop(guards);
     Self::note_flush(&mut self.changed_position_try_names, &invalidations);
     self.font_faces.dirty = true;
+    self.rules_changed = true;
   }
 
   fn parse_scoped_stylesheet(&self, css: &str) -> ShadowSheet {
@@ -593,6 +600,7 @@ impl StyleEngine {
     let invalidations = styles.flush(&mut self.stylist, &guard);
     drop(guard);
     Self::note_flush(&mut self.changed_position_try_names, &invalidations);
+    self.rules_changed = true;
   }
 
   fn stylesheet_from_rules(&self, rules: Vec<CssRule>) -> Stylesheet {
@@ -801,6 +809,7 @@ impl StyleEngine {
     let invalidations = self.stylist.flush(&guards.guards());
     drop(guards);
     Self::note_flush(&mut self.changed_position_try_names, &invalidations);
+    self.rules_changed = true;
     StyleInvalidation::Rematch
   }
 }

@@ -23,10 +23,14 @@ leaves its sheet mounted. `Document::append_stylesheet` and
 `Document::replace_stylesheet` do the same with CSS text. `lynx::page::style` has the same for the pre-parsed
 sheets of a bundle.
 
-What a replacement or removal does not reach:
+A running animation takes the keyframes of a changed `@keyframes` rule in the next
+flush and keeps its start time, its iteration and its play state
+(`src/style/animation/keyframes.rs`). What a change of the rules does not reach:
 
-- An animation that is running keeps the keyframes it started with, also when its
-  `@keyframes` rule is gone. CSS Animations 2 updates it, or cancels it.
+- An animation whose `@keyframes` rule is gone goes on with the keyframes it has.
+  CSS Animations 2 cancels it.
+- An element that names a `@keyframes` rule which did not exist does not start the
+  animation when the rule comes, unless its `animation` changes too.
 - A face of a removed `@font-face` rule that is loaded goes on being used by text
   that names its family. One that is not loaded is absent from then on.
 

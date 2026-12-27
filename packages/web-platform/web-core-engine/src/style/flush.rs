@@ -11,17 +11,19 @@ use stylo::context::{
 };
 use stylo::dom::{TElement, TNode};
 use stylo::driver;
+use stylo::selector_parser::SnapshotMap;
 use stylo::thread_state::{self, ThreadState};
 use stylo::traversal::{DomTraversal, recalc_style_at};
 use stylo::traversal_flags::TraversalFlags;
 use stylo_atoms::Atom;
 
 use crate::style::damage::StyleDamage;
+use crate::style::engine::RuleGuards;
 use crate::tree::document::{Document, NodeId};
 use crate::tree::node::Node;
 
 #[derive(Debug)]
-pub(super) struct NoPainters;
+struct NoPainters;
 
 impl RegisteredSpeculativePainters for NoPainters {
   fn get(&self, _name: &Atom) -> Option<&dyn RegisteredSpeculativePainter> {
@@ -29,7 +31,7 @@ impl RegisteredSpeculativePainters for NoPainters {
   }
 }
 
-pub(super) static NO_PAINTERS: NoPainters = NoPainters;
+static NO_PAINTERS: NoPainters = NoPainters;
 
 pub(super) struct LayoutThreadStateGuard {
   entered: bool,
@@ -121,6 +123,25 @@ impl<'a> DomTraversal<&'a Node> for RecalcStyle<'a> {
 }
 
 impl Document {
+  pub(super) fn style_context<'a>(
+    &'a self,
+    guards: &'a RuleGuards<'_>,
+    snapshot_map: &'a SnapshotMap,
+    traversal_flags: TraversalFlags,
+  ) -> SharedStyleContext<'a> {
+    SharedStyleContext {
+      stylist: self.style_engine().stylist(),
+      visited_styles_enabled: false,
+      options: StyleSystemOptions::default(),
+      guards: guards.guards(),
+      current_time_for_animations: self.animations().now(),
+      traversal_flags,
+      snapshot_map,
+      animations: self.animations().context_handle(),
+      registered_speculative_painters: &NO_PAINTERS,
+    }
+  }
+
   pub(crate) fn flush_styles_with_damage_sink<F>(&mut self, sink: &mut F)
   where
     F: FnMut(NodeId, StyleDamage),
@@ -141,17 +162,7 @@ impl Document {
         .get(root)
         .expect("the root element child is kept live or absent");
       let guards = self.style_engine().rule_guards();
-      let shared = SharedStyleContext {
-        stylist: self.style_engine().stylist(),
-        visited_styles_enabled: false,
-        options: StyleSystemOptions::default(),
-        guards: guards.guards(),
-        current_time_for_animations: self.animations().now(),
-        traversal_flags: TraversalFlags::empty(),
-        snapshot_map: &snapshots,
-        animations: self.animations().context_handle(),
-        registered_speculative_painters: &NO_PAINTERS,
-      };
+      let shared = self.style_context(&guards, &snapshots, TraversalFlags::empty());
       let traversal = RecalcStyle::new(shared, self.arenas().container_units_flag());
       let token =
         <RecalcStyle<'_> as DomTraversal<&Node>>::pre_traverse(root_ref, &traversal.shared);
@@ -169,6 +180,9 @@ impl Document {
     self.refresh_anchor_state(&anchor_restyled, &changed_names);
     self.restyle_backdrops();
     self.rebuild_anonymous_boxes();
+    if self.style_engine_mut().take_rules_changed() {
+      self.update_changed_keyframes();
+    }
     self.sync_animation_state();
     self.style_engine().stylist().rule_tree().maybe_gc();
   }

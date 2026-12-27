@@ -5,13 +5,12 @@
 //! A document author sheet that is replaced or removed through its
 //! `MountedSheet`.
 //!
-//! Three results are not what CSS says, and each is asserted as it is.
-//! CSS Animations 2 §2 has a running animation follow a change of its
-//! `@keyframes` rule and end with the last rule of its name; here it keeps the
-//! keyframes it started with in both cases, because the style flush does not
-//! tell stylo that rules changed, and stylo does not cancel an animation whose
-//! rule is gone. A loaded face whose `@font-face` rule is gone goes on being
-//! used, because the text context gives no font back.
+//! Two results are not what CSS says, and each is asserted as it is.
+//! CSS Animations 2 §2 has a running animation end with the last `@keyframes`
+//! rule of its name; here it goes on, because stylo does not cancel an
+//! animation whose rule is gone. A loaded face whose `@font-face` rule is gone
+//! goes on being used, because the text context gives no font back.
+//! What a changed `@keyframes` rule does is in `keyframes_change`.
 
 #![allow(clippy::float_cmp, reason = "Ahem gives exact integral layout numbers")]
 
@@ -216,7 +215,7 @@ fn moving() -> (Doc, NodeId, MountedSheet) {
 }
 
 #[test]
-fn a_running_animation_keeps_the_keyframes_it_started_with() {
+fn a_running_animation_takes_the_new_keyframes() {
   let (mut doc, mover, mounted) = moving();
   let rules = vec![slide(&doc, "translateX(200px)")];
   let _mounted = doc.dom.replace_rules(mounted, rules);
@@ -225,7 +224,7 @@ fn a_running_animation_keeps_the_keyframes_it_started_with() {
   doc.flush();
   doc.dom.advance_animations(5.0);
   doc.dom.advance_animations(6.0);
-  assert_eq!(doc.value(mover, "transform"), "translateX(60px)");
+  assert_eq!(doc.value(mover, "transform"), "translateX(120px)");
   assert_eq!(
     doc.value(started_after, "transform"),
     "translateX(20px)",
