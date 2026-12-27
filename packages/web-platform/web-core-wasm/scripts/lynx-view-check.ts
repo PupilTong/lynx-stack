@@ -15,7 +15,7 @@
 // `"false"` removal, property upgrade, the one render per task, the wait for
 // a factory registered late, the dispose order, `injectStyleRules`, the
 // cached native-module calls, the forwarding of each method to the instance
-// with web-core's argument shapes, `reload()`, and the
+// with web-core's argument shapes, `reload()`, the inspector's `reset`, and the
 // document-level rules inserted once, ahead of the page's sheets.
 //
 // The runtime module the entry imports dynamically is mapped, through an
@@ -451,6 +451,11 @@ async function run(): Promise<void> {
     'reconnect renders again',
   );
 
+  // An inspector on the view hears of each disposed card, before the next one.
+  await evaluate(
+    `view.inspector = { reset: (notify) => { window.log.push(['reset', notify]) } }`,
+  );
+
   // reload() removes ssr and renders; ssr at first render is reported and removed.
   await evaluate(`view.setAttribute('ssr', ''); view.reload()`);
   check(
@@ -460,9 +465,10 @@ async function run(): Promise<void> {
   await evaluate(`settle()`);
   same(
     await takeLog(),
-    [['dispose', 4, true], ['create', 5, 'b.web.bundle']],
-    'reload disposes and renders',
+    [['dispose', 4, true], ['reset', false], ['create', 5, 'b.web.bundle']],
+    'reload disposes, tells the inspector and renders',
   );
+  await evaluate(`delete view.inspector`);
   await evaluate(
     `(() => { window.ssrView = document.createElement('lynx-view'); ssrView.setAttribute('ssr', ''); ssrView.url = 'ssr.web.bundle'; document.body.append(ssrView) })()`,
   );

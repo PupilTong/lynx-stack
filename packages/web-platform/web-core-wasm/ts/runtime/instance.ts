@@ -61,6 +61,7 @@ import type {
   I18nResourceTranslationOptions,
   InitI18nResources,
 } from '../client/types.ts';
+import type { InspectedCard } from '../shared/inspected-card.ts';
 import { BackgroundThread } from './background-thread.ts';
 import { joinBackgroundWorker } from './background-worker.ts';
 import { Containers, messageOf } from './containers.ts';
@@ -477,6 +478,20 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     if (!this.#stopped) {
       this.#post({ type: 'updateI18nResources', resources: data, options });
     }
+  }
+
+  get inspectedCard(): InspectedCard | undefined {
+    const { engine, calls } = this.#engine;
+    if (
+      !this.#loaded || this.#stopped || engine === undefined
+      || calls === undefined
+    ) return undefined;
+    return {
+      engine,
+      calls,
+      idOf: (target) => this.#applier.idOf(target),
+      elementOf: (id) => this.#applier.elementOf(id),
+    };
   }
 
   /** Ends the card: the main-thread script first and the background script after it, as in web-core, and then the engine. */

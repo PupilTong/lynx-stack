@@ -24,6 +24,7 @@
 // render waits for it, as web-core's render waits for its dynamic import of
 // the instance module.
 
+import type { InspectedCard } from '../shared/inspected-card.ts';
 import type { LynxViewElement } from './lynx-view.ts';
 import type {
   BrowserConfig,
@@ -76,6 +77,8 @@ export interface LynxViewInstance {
     data: InitI18nResources,
     options: I18nResourceTranslationOptions,
   ): void;
+  /** What an inspector reads and edits the card through; nothing before the card's `load` and once it is over. */
+  readonly inspectedCard: InspectedCard | undefined;
   /** Stops the card, removes its engine's frame and leaves its BTS Worker; the element empties its shadow root afterwards. */
   dispose(): Promise<void>;
 }

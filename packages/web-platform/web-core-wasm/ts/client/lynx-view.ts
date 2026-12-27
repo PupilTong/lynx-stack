@@ -20,6 +20,7 @@
 // differences that follow from an engine that lays the page out itself are
 // listed in `docs/lynx-view-compat.md`.
 
+import type { InspectedCard, InspectorHook } from '../shared/inspected-card.ts';
 import { lynxViewInstanceFactory, type LynxViewInstance } from './instance.ts';
 import type {
   BrowserConfig,
@@ -643,6 +644,18 @@ export class LynxViewElement extends HTMLElement {
   }
 
   public injectStyleRules?: string[];
+  /** @internal */
+  declare inspector?: InspectorHook;
+
+  /**
+   * The card shown now, for an inspector (`ts/cdp/`). Not in web-core, whose
+   * inspector reads the page.
+   *
+   * @internal
+   */
+  get inspectedCard(): InspectedCard | undefined {
+    return this.#instance?.inspectedCard;
+  }
 
   #disposePromise?: Promise<void> | undefined;
 
@@ -672,6 +685,7 @@ export class LynxViewElement extends HTMLElement {
         this.shadowRoot.innerHTML = '';
         this.shadowRoot.adoptedStyleSheets = [];
       }
+      this.inspector?.reset(false);
     };
 
     this.#disposePromise = dispose();

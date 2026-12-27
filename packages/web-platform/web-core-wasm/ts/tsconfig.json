@@ -52,6 +52,7 @@
     "runtime/containers.ts",
     "runtime/entry-style.ts",
     "shared/background-calls.ts",
+    "shared/inspected-card.ts",
     "runtime/page-worker-group.ts",
     "runtime/events.ts",
     "runtime/exposure-services.ts",

@@ -132,6 +132,11 @@ export class EngineRealm {
     return this.#calls;
   }
 
+  /** The card's engine; none before the card started and after `close`. */
+  get engine(): Engine | undefined {
+    return this.#engine;
+  }
+
   post(message: MainToEngine): void {
     this.#deliver?.(message);
   }
