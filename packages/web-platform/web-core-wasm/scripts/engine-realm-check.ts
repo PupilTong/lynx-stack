@@ -38,20 +38,16 @@
 // - Answers about several pictures in one task cause one flush, then the `load`
 //   events in the order of the answers.
 // - A page whose Content-Security-Policy allows scripts by a nonce and
-//   WebAssembly, and no `eval`: the card is drawn, and a syntax error in a
-//   card's script is reported as on a page without a policy.
+//   WebAssembly, and no `eval`: the card is drawn, a syntax error reported.
 // - The names of a card's main-thread script, with and without such a policy:
-//   what they are, a replaced one, new global props in code that has run, and
-//   the same global props on both threads after two updates.
+//   what they are, a replaced one, and new global props on both threads.
 // - A Lynx XML card with a `<page>` and a main-thread script: web-core's
 //   lowering loads the script with `__LoadLepusChunk(name)`.
 // - What an inspector reads of the engine (`src/binding/inspect.rs`), and its
-//   edits through `RealmCalls`: a sheet and an inline style reach the drawn
-//   element without a flush of the card's, and a removed sheet leaves it.
+//   edits through `RealmCalls`, drawn without a flush of the card's.
 //
-// With `--measure` it also types characters into a field whose
-// `input-filter` refuses them, 60 of each kind, and prints how many a frame
-// painted (`docs/text-field.md`).
+// `--measure` also prints how many refused characters a frame painted
+// (`docs/text-field.md`).
 
 import { encodeLynxXML } from '@lynx-js/web-core/encode';
 import { existsSync } from 'node:fs';
