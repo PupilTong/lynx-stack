@@ -396,9 +396,10 @@ export function removeInspectorSheet(sheet: number): void {
   flushNow();
 }
 
-/** `RealmCalls.setInlineStyleText`: by the attribute, whose text the engine keeps as written. */
+/** `RealmCalls.setInlineStyleText`: by the attribute, whose text the engine keeps as written; a blank text removes it. */
 export function setInlineStyleText(node: number, css: string): void {
-  engine().setAttribute(node, 'style', css);
+  if (css.trim() === '') engine().removeAttribute(node, 'style');
+  else engine().setAttribute(node, 'style', css);
   flushNow();
 }
 

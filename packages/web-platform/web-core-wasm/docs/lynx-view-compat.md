@@ -406,9 +406,10 @@ page has only what the engine draws, so the card is read from the engine
 - **Editing.** An inline style and the sheets a session creates can be edited. A
   rule of the card has no `styleSheetId`, since the engine keeps no text of its
   sheets. The text of an edit is Lynx CSS and is kept as given. The style
-  `CSS.setStyleTexts` answers for a sheet has the text of the edited rule in
-  `cssText` and an empty `cssProperties`; `CSS.getMatchedStylesForNode` has the
-  declarations.
+  `CSS.setStyleTexts` answers for a sheet is the edited rule's, found by web-core's
+  index: the number of `{` before the edit, less one. The index counts the style
+  rules inside at-rules here, and web-core's counts the top-level rules, so the two
+  can differ in a sheet with at-rules.
 - **An element inside one with `display: none`** has no matched rules and no
   inline declarations, but the text of its inline style.
 - **Before a card's `load`** and after its end the document is empty and an edit is

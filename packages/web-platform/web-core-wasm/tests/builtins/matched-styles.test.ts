@@ -6,7 +6,10 @@
 // `src/engine/inspect.rs` describes them.
 
 import { describe, expect, it } from '@rstest/core';
-import { readMatchedStyles } from '../../ts/shared/matched-styles.ts';
+import {
+  readDeclarations,
+  readMatchedStyles,
+} from '../../ts/shared/matched-styles.ts';
 
 describe('readMatchedStyles', () => {
   it('reads an element without an inline style and without rules', () => {
@@ -50,5 +53,16 @@ describe('readMatchedStyles', () => {
         },
       ],
     });
+  });
+});
+
+describe('readDeclarations', () => {
+  it('reads the declarations of one rule', () => {
+    expect(readDeclarations(['0'])).toEqual([]);
+    expect(readDeclarations(['2', 'top', '1rpx', '0', '--a', '', '1']))
+      .toEqual([
+        { name: 'top', value: '1rpx', important: false },
+        { name: '--a', value: '', important: true },
+      ]);
   });
 });

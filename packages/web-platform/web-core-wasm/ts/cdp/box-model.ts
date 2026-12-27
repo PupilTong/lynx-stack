@@ -51,7 +51,7 @@ function quad({ left, top, right, bottom }: Edges): Quad {
 }
 
 /** The box model of a node drawn at `drawn`, or else where the engine has it; `numbers` is the engine's `boxModel`. */
-export function boxModelAt(
+function boxModelAt(
   numbers: ArrayLike<number>,
   drawn: Edges | undefined,
 ): BoxModel {

@@ -27,6 +27,9 @@
 //! declarations  length, then per declaration: name, value, whether important
 //! ```
 //!
+//! `inspector_sheet_rule` answers the `declarations` of one rule of an inspector
+//! sheet, named by that index, whether it matches an element or not.
+//!
 //! Presentational hints, which a component sets on its own element, are not in
 //! it.
 //!
@@ -50,13 +53,25 @@ const TEXT_NODE: u32 = 3;
 pub(super) struct InspectorSheets(Vec<Option<MountedSheet>>);
 
 impl InspectorSheets {
+  fn get(&self, sheet: u32) -> Result<&MountedSheet, String> {
+    self
+      .0
+      .get(sheet as usize)
+      .and_then(Option::as_ref)
+      .ok_or_else(|| no_sheet(sheet))
+  }
+
   fn take(&mut self, sheet: u32) -> Result<(&mut Option<MountedSheet>, MountedSheet), String> {
     self
       .0
       .get_mut(sheet as usize)
       .and_then(|slot| slot.take().map(|mounted| (slot, mounted)))
-      .ok_or_else(|| format!("no inspector sheet has the number {sheet}"))
+      .ok_or_else(|| no_sheet(sheet))
   }
+}
+
+fn no_sheet(sheet: u32) -> String {
+  format!("no inspector sheet has the number {sheet}")
 }
 
 pub(crate) fn node_type(node: &Node) -> u32 {
@@ -133,6 +148,20 @@ impl Engine {
       write_declarations(&mut fields, rule.declarations);
     }
     Some(fields)
+  }
+
+  pub(crate) fn inspector_sheet_rule(
+    &self,
+    sheet: u32,
+    index: usize,
+  ) -> Result<Option<Vec<String>>, String> {
+    let sheet = self.inspector_sheets.get(sheet)?;
+    let rule = self.document.sheet_rule(sheet, index);
+    Ok(rule.map(|declarations| {
+      let mut fields = Vec::new();
+      write_declarations(&mut fields, declarations);
+      fields
+    }))
   }
 
   pub(crate) fn create_inspector_sheet(&mut self, css: &str) -> Result<u32, BundleError> {

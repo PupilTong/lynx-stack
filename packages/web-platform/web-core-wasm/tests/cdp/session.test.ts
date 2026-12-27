@@ -496,9 +496,56 @@ describe('the CSS domain', () => {
     expect(styles.map(({ cssText }) => cssText)).toEqual([
       'color: red;',
       'color: red; top: 1rpx',
-      'height: 3rpx',
+      'height: 3rpx;',
       '',
     ]);
+  });
+
+  it('answers the declarations of the edited rule of its own sheet', async () => {
+    const { session } = open();
+    const { styleSheetId } = await session.send('CSS.createStyleSheet');
+    const edit = async (range: SourceRange, text: string) => {
+      const { styles } = await session.send('CSS.setStyleTexts', {
+        edits: [{ styleSheetId, range, text }],
+      });
+      return styles[0];
+    };
+    const style = (...declarations: [name: string, value: string][]) => {
+      const cssProperties = declarations.map(([name, value]) => ({
+        name,
+        value,
+        important: false,
+        text: `${name}: ${value};`,
+      }));
+      return {
+        styleSheetId,
+        cssProperties,
+        shorthandEntries: [],
+        cssText: cssProperties.map(({ text }) => text).join(' '),
+      };
+    };
+    // Outside every rule the first is answered, and none in a sheet without one.
+    expect(await edit(columns(0, 0), 'x')).toEqual(style());
+    expect(await edit(columns(0, 1), '.a { width: 1px } .b {}')).toEqual(
+      style(['width', '1px']),
+    );
+    expect(await edit(columns(22, 22), 'top: 1rpx; left: 2px')).toEqual(
+      style(['top', '1rpx'], ['left', '2px']),
+    );
+  });
+
+  it('removes the attribute of an inline style whose text becomes blank', async () => {
+    const { session } = open();
+    const nodeId = await idOf(session, 'view');
+    const { styles } = await session.send('CSS.setStyleTexts', {
+      edits: [{
+        styleSheetId: `inline:${String(nodeId)}`,
+        range: columns(0, 12),
+        text: ' ',
+      }],
+    });
+    expect(styles[0]).toMatchObject({ cssText: '' });
+    expect(find(await tree(session), 'view').attributes).toEqual(['id', 'box']);
   });
 
   it('applies none of the edits when one is refused', async () => {

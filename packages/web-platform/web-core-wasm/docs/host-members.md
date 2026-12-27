@@ -129,6 +129,7 @@ reads with `createPage`, `tagName`, `attributeNames`, `getAttribute`, `parentNod
 | `boxModel`                                                              | the content, padding, border and margin quads and the size, 34 numbers; it throws for a node without a box         |
 | `matchedStyles`                                                         | the inline declarations and the matched rules, one flat list of strings, which `ts/shared/matched-styles.ts` reads |
 | `createInspectorSheet`, `replaceInspectorSheet`, `removeInspectorSheet` | a style sheet of CSS text, named by a number                                                                       |
+| `inspectorSheetRule`                                                    | the declarations of the style rule at an index of such a sheet, or nothing                                         |
 
 The text a card shows is mostly no text node: `raw-text` is an element with a
 `text` attribute. The text nodes are those of a text field's shadow tree.
@@ -136,7 +137,7 @@ The text a card shows is mostly no text node: `raw-text` is an element with a
 An edit changes the page, so it goes through the engine's program:
 `RealmCalls.createInspectorSheet`, `replaceInspectorSheet`,
 `removeInspectorSheet` and `setInlineStyleText`, which sets the `style`
-attribute, each flush after the change. An inspector sheet stands after the
+attribute or, for a blank text, removes it, each flush after the change. An inspector sheet stands after the
 sheets mounted before it and before the injected style.
 
 ## Loads

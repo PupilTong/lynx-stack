@@ -4,8 +4,8 @@
 
 //! What an inspector asks of a loaded card: the node of a wire id, the kinds of
 //! nodes with the shadow tree and the text node of a field, the box model, the
-//! matched styles as `ts/shared/matched-styles.ts` reads them, and a sheet the
-//! inspector writes, which changes the cascade and the layout until it is
+//! matched styles as `ts/shared/matched-styles.ts` reads them, a rule of an
+//! inspector's sheet by its index, and such a sheet, which changes the cascade and the layout until it is
 //! removed.
 
 use web_core_engine::link::NodeId;
@@ -181,6 +181,30 @@ fn an_inspector_sheet_changes_the_style_and_the_layout_until_it_is_removed() {
   page.engine.remove_inspector_sheet(sheet).expect("mounted");
   page.flush().expect("the change");
   assert_eq!(page.engine.box_model(view), before);
+}
+
+#[test]
+fn a_rule_of_an_inspector_sheet_answers_its_declarations() {
+  let (mut page, _) = card();
+  let sheet = page
+    .engine
+    .create_inspector_sheet(".none {} .basic { width: 150rpx; --gap: 2px !important }")
+    .expect("a sheet");
+  let rule = |index| page.engine.inspector_sheet_rule(sheet, index);
+  let texts = |fields: &[&str]| {
+    let fields: Vec<String> = fields.iter().map(|field| (*field).to_owned()).collect();
+    Ok(Some(fields))
+  };
+  assert_eq!(rule(0), texts(&["0"]));
+  assert_eq!(
+    rule(1),
+    texts(&["2", "width", "150rpx", "0", "--gap", "2px", "1"])
+  );
+  assert_eq!(rule(2), Ok(None));
+  assert_eq!(
+    page.engine.inspector_sheet_rule(9, 0),
+    Err("no inspector sheet has the number 9".to_owned())
+  );
 }
 
 #[test]

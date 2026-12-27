@@ -43,7 +43,7 @@ export class FakeCard implements InspectedCard {
   readonly #numbers = new Map<FakeNode, number>();
   /** Each edit as it came, by name. */
   readonly edits: unknown[][] = [];
-  #sheets = 0;
+  readonly #sheets: string[] = [];
 
   constructor(page: FakeNode) {
     const document = this.#add({}, 9, {});
@@ -99,6 +99,19 @@ export class FakeCard implements InspectedCard {
     createPage: () => FIRST + 1,
     getAttribute: (node, name) => this.#entry(node).node.attributes?.[name],
     getComputedStyleMap: () => record(['color', 'red', '--a:b', '1:2']),
+    /** The declarations between the braces of a sheet of plain rules. */
+    inspectorSheetRule: (sheet, index) => {
+      const block = [...this.#sheets[sheet]!.matchAll(/\{([^}]*)\}/g)][index];
+      if (block === undefined) return undefined;
+      const declarations = block[1]!.split(';').filter((text) => text.trim());
+      return [
+        String(declarations.length),
+        ...declarations.flatMap((text) => {
+          const [name, value] = text.split(':');
+          return [name!.trim(), value!.trim(), '0'];
+        }),
+      ];
+    },
     matchedStyles: (node) => this.#entry(node).node.matched,
     nodeOf: (wire) => FIRST + wire,
     nodeText: (node) => this.#entry(node).node.text,
@@ -114,18 +127,19 @@ export class FakeCard implements InspectedCard {
   readonly calls: InspectedCard['calls'] = {
     createInspectorSheet: (css) => {
       this.edits.push(['create', css]);
-      this.#sheets += 1;
-      return this.#sheets - 1;
+      return this.#sheets.push(css) - 1;
     },
     replaceInspectorSheet: (sheet, css) => {
       this.edits.push(['replace', sheet, css]);
+      this.#sheets[sheet] = css;
     },
     removeInspectorSheet: (sheet) => {
       this.edits.push(['remove', sheet]);
     },
     setInlineStyleText: (node, css) => {
       const entry = this.#entry(node).node;
-      entry.attributes = { ...entry.attributes, style: css };
+      const { style: _style, ...others } = entry.attributes ?? {};
+      entry.attributes = css.trim() === '' ? others : { ...others, style: css };
       this.edits.push(['inline', entry.tag, css]);
     },
   };

@@ -2,9 +2,9 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// Reads what the engine's `matchedStyles` answers: one flat list of strings,
-// described in `src/engine/inspect.rs`, which writes it. Nothing here checks
-// the list, since the engine is its only writer.
+// Reads what the engine's `matchedStyles` and `inspectorSheetRule` answer: one
+// flat list of strings, described in `src/engine/inspect.rs`, which writes it.
+// Nothing here checks the list, since the engine is its only writer.
 
 export interface StyleDeclaration {
   name: string;
@@ -31,7 +31,7 @@ export interface MatchedStyles {
   rules: MatchedRule[];
 }
 
-export function readMatchedStyles(fields: readonly string[]): MatchedStyles {
+function reader(fields: readonly string[]) {
   let at = 0;
   const take = (): string => fields[at++]!;
   const list = <T>(entry: () => T): T[] =>
@@ -45,9 +45,27 @@ export function readMatchedStyles(fields: readonly string[]): MatchedStyles {
     text: take(),
     matches: take() === '1',
   });
-  const inline = list(declaration);
+  return {
+    take,
+    declarations: () => list(declaration),
+    selectors: () => list(selector),
+    ended: () => at >= fields.length,
+  };
+}
+
+/** The answer of `inspectorSheetRule`. */
+export function readDeclarations(
+  fields: readonly string[],
+): StyleDeclaration[] {
+  return reader(fields).declarations();
+}
+
+/** The answer of `matchedStyles`. */
+export function readMatchedStyles(fields: readonly string[]): MatchedStyles {
+  const { take, declarations, selectors, ended } = reader(fields);
+  const inline = declarations();
   const rules: MatchedRule[] = [];
-  while (at < fields.length) {
+  while (!ended()) {
     const origin = take() as MatchedRule['origin'];
     const number = take();
     const index = take();
@@ -56,8 +74,8 @@ export function readMatchedStyles(fields: readonly string[]): MatchedStyles {
       sheet: number === ''
         ? undefined
         : { number: Number(number), index: Number(index) },
-      selectors: list(selector),
-      declarations: list(declaration),
+      selectors: selectors(),
+      declarations: declarations(),
     });
   }
   return { inline, rules };

@@ -400,8 +400,47 @@ async function checkCss(): Promise<void> {
       text: 'width: 200rpx',
     }],
   });
-  same(styles[0]?.cssText, 'width: 200rpx', 'the edited rule is answered');
+  same(
+    styles[0],
+    {
+      styleSheetId,
+      cssProperties: [{
+        name: 'width',
+        value: '200rpx',
+        important: false,
+        text: 'width: 200rpx;',
+      }],
+      shorthandEntries: [],
+      cssText: 'width: 200rpx;',
+    },
+    'the edited rule is answered with its declarations',
+  );
   same(await size(), box(80), 'and laid out');
+
+  const turned = await idOf('turned');
+  const own = `inline:${String(turned)}`;
+  const at = (endColumn: number) => ({
+    startLine: 0,
+    startColumn: 0,
+    endLine: 0,
+    endColumn,
+  });
+  const setStyle = async (endColumn: number, text: string) =>
+    (await send<{ styles: CSSStyle[] }>('CSS.setStyleTexts', {
+      edits: [{ styleSheetId: own, range: at(endColumn), text }],
+    })).styles[0]?.cssText;
+  const styleOf = async (): Promise<string | undefined> =>
+    attributeOf(
+      findNode(await documentRoot(), (node) => node.nodeId === turned)!,
+      'style',
+    );
+  const kept = await styleOf() ?? '';
+  same(
+    [await setStyle(kept.length, '  '), await styleOf() ?? null],
+    ['', null],
+    'an inline style edited to a blank text is no attribute',
+  );
+  await setStyle(0, kept);
 }
 
 async function checkOverlay(): Promise<void> {

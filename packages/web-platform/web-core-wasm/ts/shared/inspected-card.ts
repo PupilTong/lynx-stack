@@ -20,6 +20,7 @@ export interface InspectedCard {
     | 'createPage'
     | 'getAttribute'
     | 'getComputedStyleMap'
+    | 'inspectorSheetRule'
     | 'matchedStyles'
     | 'nodeOf'
     | 'nodeText'

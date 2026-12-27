@@ -690,7 +690,7 @@ export interface RealmCalls {
   replaceInspectorSheet(sheet: number, css: string): void;
   /** Removes an inspector sheet and flushes; throws for a number that names none. */
   removeInspectorSheet(sheet: number): void;
-  /** Replaces the whole inline style of an element, named by its node number, and flushes; throws for a number that names none. */
+  /** Replaces the whole inline style of an element, named by its node number, and flushes; a blank text removes the attribute; throws for a number that names none. */
   setInlineStyleText(node: number, css: string): void;
   /** Runs the main-thread root of the installed container at `url`, the component a script named by `name`; throws what it throws. */
   evaluateComponent(url: string, name: string): void;

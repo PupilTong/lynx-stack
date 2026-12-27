@@ -11,12 +11,17 @@
 // keeps that of its own; the card's sheets have none, and a rule of one has no
 // `styleSheetId` and cannot be edited.
 //
+// `CSS.setStyleTexts` answers the edited rule of such a sheet by its index among
+// the sheet's style rules, which is, as in web-core, the number of `{` before the
+// edit less one. That is right for a sheet of top-level style rules.
+//
 // The engine's sheet numbers are of one card. After a reset the card is
 // another, so the sheets are forgotten and not removed.
 
 import { splitRecord } from '../builtins/record.ts';
 import {
   type MatchedRule,
+  readDeclarations,
   readMatchedStyles,
   type StyleDeclaration,
 } from '../shared/matched-styles.ts';
@@ -59,27 +64,34 @@ function originOf(
   return origin === 'user-agent' ? 'user-agent' : 'regular';
 }
 
+/** The style of a rule; `sheet` is the id of the session's sheet it is of. */
+function ruleStyle(
+  sheet: string | undefined,
+  declarations: StyleDeclaration[],
+): CSSStyle {
+  const cssProperties = declarations.map(propertyOf);
+  return {
+    ...(sheet === undefined ? {} : { styleSheetId: sheet }),
+    cssProperties,
+    shorthandEntries: [],
+    cssText: cssProperties.map(({ text }) => text).join(' '),
+  };
+}
+
 /** A matched rule as CDP's; `created` is the id of the session's sheet it is of. */
-export function ruleMatch(
+function ruleMatch(
   { origin, selectors, declarations }: MatchedRule,
   created: string | undefined,
 ): RuleMatch {
-  const sheet = created === undefined ? {} : { styleSheetId: created };
-  const cssProperties = declarations.map(propertyOf);
   return {
     rule: {
-      ...sheet,
+      ...(created === undefined ? {} : { styleSheetId: created }),
       origin: originOf(origin, created),
       selectorList: {
         selectors: selectors.map(({ text }) => ({ text })),
         text: selectors.map(({ text }) => text).join(', '),
       },
-      style: {
-        ...sheet,
-        cssProperties,
-        shorthandEntries: [],
-        cssText: cssProperties.map(({ text }) => text).join(' '),
-      },
+      style: ruleStyle(created, declarations),
     },
     matchingSelectors: selectors.flatMap(({ matches }, index) =>
       matches ? [index] : []
@@ -87,12 +99,9 @@ export function ruleMatch(
   };
 }
 
-/** The text between the braces around the offset `at`, and none outside every block. */
-function blockAround(text: string, at: number): string {
-  const open = text.slice(0, at).lastIndexOf('{');
-  if (open === -1 || text.slice(open, at).includes('}')) return '';
-  const close = text.indexOf('}', at);
-  return text.slice(open + 1, close === -1 ? undefined : close).trim();
+/** The index of the style rule an edit at the offset `at` is in; 0 before the first. */
+function ruleIndexAt(text: string, at: number): number {
+  return Math.max(0, text.slice(0, at).split('{').length - 2);
 }
 
 export class CssDomain {
@@ -224,14 +233,14 @@ export class CssDomain {
       text: sheet.text,
       apply: (text, at) => {
         this.#write(sheet, text);
-        // The engine answers the declarations of a rule only for an element
-        // that matches it.
-        return {
+        const fields = engine.inspectorSheetRule(
+          sheet.number,
+          ruleIndexAt(text, at),
+        );
+        return ruleStyle(
           styleSheetId,
-          cssProperties: [],
-          shorthandEntries: [],
-          cssText: blockAround(text, at),
-        };
+          fields === undefined ? [] : readDeclarations(fields),
+        );
       },
     };
   }

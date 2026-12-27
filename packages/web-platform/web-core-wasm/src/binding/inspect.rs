@@ -23,6 +23,9 @@
 //! - `matchedStyles` answers the flat list `src/engine/inspect.rs` describes,
 //!   and nothing for what has no computed style: a node that is no element, or
 //!   an element inside one with `display: none`.
+//! - `inspectorSheetRule` answers the declarations of the style rule at an index
+//!   of an inspector sheet, as `matchedStyles` lists them, and nothing for an
+//!   index that names no rule.
 //!
 //! The reads change nothing and may be called at any time; they answer from the
 //! last flush. The three calls for sheets change the page, so they are called
@@ -104,6 +107,15 @@ impl Engine {
   pub fn matched_styles(&self, node_id: f64) -> Result<Option<Vec<String>>, JsError> {
     let node = self.live_node("Engine.matchedStyles", node_id)?.id();
     Ok(self.inner.matched_styles(node))
+  }
+
+  #[wasm_bindgen(js_name = inspectorSheetRule)]
+  pub fn inspector_sheet_rule(
+    &self,
+    sheet: u32,
+    index: usize,
+  ) -> Result<Option<Vec<String>>, JsError> {
+    host(self.inner.inspector_sheet_rule(sheet, index))
   }
 
   #[wasm_bindgen(js_name = createInspectorSheet)]
