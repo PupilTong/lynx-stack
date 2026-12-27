@@ -845,9 +845,11 @@ page has only what the engine draws, so the card is read from the engine
     with the bundle is an error on the console, where web-core's call throws.
   - An update that names a lazy bundle is refused, with one warning per bundle:
     a container's own style sheet is not applied here.
-  - A running animation keeps the keyframes it started with, and a loaded font of a
-    removed `@font-face` rule stays in use (`web-core-engine/README.md`,
-    "Style sheets").
+  - A running animation takes the new keyframes of its `@keyframes` rule and keeps its
+    time, as in web-core. One whose `@keyframes` rule is removed goes on with the
+    keyframes it has, one that waits for a rule of its name does not start when the
+    update brings the rule alone, and a loaded font of a removed `@font-face` rule
+    stays in use (`web-core-engine/README.md`, "Style sheets").
 - **A lazy bundle's style sheet** applies to the whole page, after the card's
   sheet, as in native Lynx: ReactLynx adopts the bundle's `CSS` section with
   `__LoadStyleSheet` and `__AdoptStyleSheet`.

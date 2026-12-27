@@ -228,6 +228,23 @@ fn a_new_element_gets_its_set_again() {
   assert_eq!(scroller.animations(1).len(), 1);
 }
 
+#[test]
+fn a_view_timeline_goes_on_with_the_changed_keyframes() {
+  let mut scroller = scroller(BOTH, "turned viewed", "");
+  scroller.page.flush();
+  scroller.scroll(40.0);
+  let before = scroller.animations(1).to_vec();
+  assert!(before[0].contains("rotate(90deg)"), "{before:?}");
+  scroller.page.engine.document_mut().add_adopted_stylesheet(
+    "@keyframes turn { 0% { transform: rotate(0deg); } 100% { transform: rotate(50deg); } }",
+  );
+  let sent = scroller.page.flush().expect("the change");
+  assert_eq!(sent.matches("set-animations").count(), 1, "{sent}");
+  let after = [before[0].replace("rotate(90deg)", "rotate(50deg)")];
+  assert_eq!(scroller.animations(1), after);
+  assert_eq!(scroller.scroll(60.0), None);
+}
+
 struct Clocked {
   page: Page,
   item: NodeId,
