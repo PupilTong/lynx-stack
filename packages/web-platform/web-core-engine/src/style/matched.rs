@@ -13,6 +13,8 @@
 //! and the number of style rules that start before it in the sheet, nested ones
 //! and those inside at-rules included. Declarations that follow a nested rule
 //! are listed on their own, under the index of the rule they are written in.
+//! `Document::sheet_rule` reads a rule by that index, with the same walk: the
+//! declarations before its first nested rule, whether it matches or not.
 
 use cssparser::ToCss;
 use rustc_hash::FxHashMap;
@@ -157,6 +159,25 @@ impl Document {
       }
     }
     Some(matched)
+  }
+
+  #[must_use]
+  pub fn sheet_rule(&self, sheet: &MountedSheet, index: usize) -> Option<Vec<MatchedDeclaration>> {
+    let guards = self.style_engine().rule_guards();
+    let guard = guards.for_origin(Origin::Author);
+    let mut found = None;
+    collect(
+      sheet.sheet().contents(guard).rules(guard),
+      guard,
+      None,
+      &mut 0,
+      &mut |block, at, _, _| {
+        if at == index && found.is_none() {
+          found = Some(declarations(block, guard));
+        }
+      },
+    );
+    found
   }
 
   fn rules_by_block<'a>(

@@ -10,9 +10,9 @@
 //! re-exported because the runtime or `lynx` names it; a type they only hold a
 //! value of is not here. The `layout-test-utils` feature adds what the
 //! benchmarks name. The crate denies `unreachable_pub`, so a `pub` item that
-//! nothing here reaches fails the build. `Document::matched_styles` and
-//! `Document::box_model`, with the types they answer, are here for what the
-//! runtime answers an inspector.
+//! nothing here reaches fails the build. `Document::matched_styles`,
+//! `Document::sheet_rule` and `Document::box_model`, with the types they answer,
+//! are here for what the runtime answers an inspector.
 
 pub use crate::layout_engine::text::{FontBlob, FontFaceId};
 pub use euclid::default::{Point2D, Rect, Size2D, Vector2D};

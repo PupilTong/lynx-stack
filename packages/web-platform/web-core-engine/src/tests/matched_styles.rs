@@ -4,7 +4,8 @@
 
 //! `Document::matched_styles`: the style rules, inline block and
 //! presentational hints the cascade applied to an element, and which of them
-//! are of a sheet the caller names.
+//! are of a sheet the caller names; and `Document::sheet_rule`, a rule by its
+//! index.
 
 use crate::style::engine::{MountedSheet, StylesheetOrigin};
 use crate::style::matched::{
@@ -300,4 +301,47 @@ fn a_rule_of_a_named_sheet_carries_the_sheet_and_its_index_there() {
       ("9px", None),
     ])
   );
+}
+
+#[test]
+fn a_rule_of_a_sheet_is_read_by_the_index_the_matched_rules_carry() {
+  let mut doc = Doc::new();
+  let sheet = doc.dom.append_stylesheet(
+    "@font-face { font-family: F; src: url(f) }
+         .none { width: 2px; --gap: 3px !important; }
+         @media (min-width: 1px) { .x { width: 3px; } }
+         .x { width: 4px; & .y { width: 5px; } height: 6px; }
+         .empty {}",
+  );
+  let other = doc.dom.append_stylesheet(".x { width: 8px; }");
+  let element = doc.el(doc.root, "div.x");
+  doc.flush();
+
+  let width = |value| declaration("width", value, false);
+  let rules: Vec<_> = (0..6)
+    .map(|index| doc.dom.sheet_rule(&sheet, index))
+    .collect();
+  assert_eq!(
+    rules,
+    [
+      Some(vec![width("2px"), declaration("--gap", "3px", true)]),
+      Some(vec![width("3px")]),
+      Some(vec![width("4px")]),
+      Some(vec![width("5px")]),
+      Some(vec![]),
+      None,
+    ]
+  );
+  let styles = doc.dom.matched_styles(element, &[&sheet, &other]);
+  let sheets = [&sheet, &other];
+  let mut read = 0;
+  for rule in styles.expect("a styled element").rules {
+    let place = rule.sheet.expect("both sheets are named");
+    if rule.declarations[0].name == "width" {
+      let named = doc.dom.sheet_rule(sheets[place.sheet], place.index);
+      assert_eq!(named, Some(rule.declarations));
+      read += 1;
+    }
+  }
+  assert_eq!(read, 3);
 }

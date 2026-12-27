@@ -176,6 +176,10 @@ impl MountedSheet {
   pub(crate) fn is(&self, sheet: &DocumentStyleSheet) -> bool {
     self.inner == *sheet
   }
+
+  pub(crate) const fn sheet(&self) -> &DocumentStyleSheet {
+    &self.inner
+  }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
