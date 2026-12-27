@@ -2,11 +2,12 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// Bundles the package's three programs with esbuild: the engine's
+// Bundles the package's programs with esbuild: the engine's
 // (`ts/engine-realm/index.ts` to `dist/engine-realm/`), a classic script a
 // view's hidden frame runs; the BTS Worker's (`ts/background/index.ts` to
-// `dist/background/`); and the Worker's that compiles the engine's functions
-// (`ts/warm-up/index.ts` to `dist/warm-up/`).
+// `dist/background/`); the Worker's that compiles the engine's functions
+// (`ts/warm-up/index.ts` to `dist/warm-up/`); and the decode worker
+// (`ts/decode-worker/`), with the page module that speaks to it.
 //
 // The first two carry the built-ins of `ts/builtins` their realm runs: each
 // engine name (`web-core-wasm:runtime`) resolves to the source file the
@@ -44,15 +45,25 @@
 // too: `tsc` puts a call around the argument of an `import()` that is no
 // literal (`rewriteRelativeImportExtensions`), and rspack reads `webpackIgnore`
 // only in front of the argument itself. The sample's card is Lynx XML that
-// `@lynx-js/web-core/encode` makes a `.web.bundle`.
+// `@lynx-js/web-core/encode` makes a bundle.
+//
+// The decode worker is `@lynx-js/web-core`'s. Its compiler of Lynx XML stays in
+// files of its own, imported when such a card comes, and the compiler's wasm
+// is instantiated by the module `wasmModule` writes, as esbuild has no loader
+// for a wasm import. web-core's client Wasm (`dist/client/wasm.js`), which the
+// worker uses only for loads this package never makes, is left out: esbuild
+// does not follow the URLs the module names its files by.
 
-import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { encodeLynxXML } from '@lynx-js/web-core/encode';
 import { build, type BuildOptions, type Plugin } from 'esbuild';
 import ts from 'typescript';
+
+import type { BundleSections } from '../ts/runtime/protocol.ts';
+import { bundleSections } from './bundle-sections.ts';
 
 const crate = fileURLToPath(new URL('..', import.meta.url));
 const sources = path.join(crate, 'ts/builtins');
@@ -85,8 +96,8 @@ function sourcePaths(): Map<string, string> {
 const builtinPaths = sourcePaths();
 
 interface Program {
-  /** One module; a classic script; or one function of the global, named so, when its module state is one call's. */
-  as: 'module' | 'script' | { perCard: string };
+  /** One module; one that keeps its dynamic imports in files of their own; a classic script; or one function of the global, named so, when its module state is one call's. */
+  as: 'module' | 'split' | 'script' | { perCard: string };
   entry: string;
   /** The output, from the crate's directory. */
   outfile: string;
@@ -119,6 +130,40 @@ function builtinsModule(program: Program): string {
     `export const modules = {\n${entries.join('\n')}\n};`,
     `export const bundles = ${JSON.stringify(bundles)};`,
     '',
+  ].join('\n');
+}
+
+function sectionsModule(sections: BundleSections): string {
+  const members = Object.entries(sections).map(([name, value]) =>
+    `${name}: ${
+      typeof value === 'string'
+        ? JSON.stringify(value)
+        : `Uint8Array.from(atob('${
+          Buffer.from(value as Uint8Array).toString('base64')
+        }'), (byte) => byte.charCodeAt(0))`
+    }`
+  );
+  return `export default { ${members.join(', ')} };`;
+}
+
+/** The exports of the wasm file beside the output, instantiated with the modules it imports. */
+function wasmModule(file: string): string {
+  const module = new WebAssembly.Module(readFileSync(file));
+  const imports = [
+    ...new Set(WebAssembly.Module.imports(module).map((entry) => entry.module)),
+  ].map((name) => JSON.stringify(name));
+  const names = WebAssembly.Module.exports(module).map(({ name }) => name);
+  return [
+    ...imports.map((name, index) =>
+      `import * as i${String(index)} from ${name};`
+    ),
+    `const { instance } = await WebAssembly.instantiateStreaming(`,
+    `  fetch(new URL('./${path.basename(file)}', import.meta.url)),`,
+    `  { ${
+      imports.map((name, index) => `${name}: i${String(index)}`).join(', ')
+    } },`,
+    ');',
+    `export const { ${names.join(', ')} } = instance.exports;`,
   ].join('\n');
 }
 
@@ -163,7 +208,20 @@ function resolver(program: Program): Plugin {
       setup.onLoad({ filter: /\.xml$/ }, ({ path: file }) => {
         const encoded = encodeLynxXML(readFileSync(file, 'utf8'));
         if (!encoded.success) throw new Error(`${file}: ${encoded.message}`);
-        return { contents: encoded.buffer, loader: 'binary' };
+        return {
+          contents: sectionsModule(bundleSections(encoded.buffer)),
+          loader: 'js',
+        };
+      });
+      setup.onLoad(
+        { filter: /web-core\/dist\/client\/wasm\.js$/ },
+        () => ({ contents: 'export const wasmInstance = undefined;' }),
+      );
+      setup.onLoad({ filter: /\.wasm$/ }, ({ path: file }) => {
+        const out = path.join(crate, path.dirname(program.outfile));
+        mkdirSync(out, { recursive: true });
+        copyFileSync(file, path.join(out, path.basename(file)));
+        return { contents: wasmModule(file), loader: 'js' };
       });
     },
   };
@@ -221,10 +279,35 @@ const programs: Program[] = [
     thread: 'worker',
     hosts: {},
   },
+  {
+    entry: 'ts/decode-worker/index.ts',
+    as: 'split',
+    outfile: 'dist/decode-worker/index.js',
+    bundles: [],
+    thread: 'worker',
+    hosts: {},
+  },
+  {
+    entry: 'ts/runtime/resource-loader.ts',
+    as: 'module',
+    outfile: 'dist/runtime/resource-loader.js',
+    bundles: [],
+    thread: 'main',
+    hosts: {},
+  },
 ];
 
 function output({ entry, outfile, as }: Program): BuildOptions {
   const files = { entryPoints: [entry], outfile };
+  if (as === 'split') {
+    return {
+      entryPoints: [entry],
+      outdir: path.dirname(outfile),
+      chunkNames: '[name]-[hash]',
+      splitting: true,
+      format: 'esm',
+    };
+  }
   if (as === 'module') return { ...files, format: 'esm' };
   if (as === 'script') return { ...files, format: 'iife' };
   return {

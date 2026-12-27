@@ -28,7 +28,10 @@ warmUpEngine();
 void import('../runtime/index.ts');
 
 export type { LynxViewElement } from './lynx-view.ts';
-export type { LynxFetchEvent, LynxFetchEventInit } from './fetch-event.ts';
+export type {
+  LynxFetchEvent,
+  LynxFetchEventInit,
+} from '@lynx-js/web-core/decode-worker/client';
 export type {
   FallbackFontRequest,
   LynxGroupScope,

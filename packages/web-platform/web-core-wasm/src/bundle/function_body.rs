@@ -250,7 +250,7 @@ mod tests {
   #[test]
   fn a_decoded_template_answers_each_chunk_as_a_function_body() {
     let template =
-      web::decode(crate::fixtures::fixture("basic-bindtap").page).expect("the fixture decodes");
+      web::decode(&crate::fixtures::sections("basic-bindtap")).expect("the fixture decodes");
     let root = &template.lepus_code["root"];
     let rebinding = format!(
       "this.rebind(function () {{ [{}] = arguments; }}); ",
@@ -280,7 +280,7 @@ mod tests {
   #[test]
   fn the_table_places_each_body_where_the_container_registers_it() {
     let template =
-      web::decode(crate::fixtures::fixture("basic-bindtap").page).expect("the fixture decodes");
+      web::decode(&crate::fixtures::sections("basic-bindtap")).expect("the fixture decodes");
     let container = Url::parse("https://example.com/cards/basic.web.bundle?v=1").unwrap();
     let table = template.function_body_table(&container).unwrap();
     assert_eq!(

@@ -55,6 +55,7 @@ import {
 } from '../../shared/realm-host.ts';
 import type {
   AnimationKeyframe,
+  BundleLoadedMessage,
   ControlAnimationMessage,
   ElementRect,
   ElementRectResultMessage,
@@ -342,7 +343,7 @@ export function loaded(message: LoadedMessage): void {
 /** The fetches still waiting for a container, by its URL. */
 const fetching = new Map<string, ((error: string | undefined) => void)[]>();
 
-/** Fetches and installs the container at the absolute `url`, then calls `done` with a failure's text or `undefined`. */
+/** Has the container at the absolute `url` fetched and installed (`bundleLoaded`), then calls `done` with a failure's text or `undefined`. */
 function requestContainer(
   url: string,
   done: (error: string | undefined) => void,
@@ -352,27 +353,36 @@ function requestContainer(
     joined.push(done);
     return;
   }
-  const waiting = [done];
-  fetching.set(url, waiting);
-  loads.load(url, (answer) => {
-    let failure: string | undefined;
-    if ('error' in answer) {
-      failure = answer.error;
-    } else {
-      try {
-        const bodies = engine().installContainer(
-          new Uint8Array(answer.bytes),
-          url,
-        );
-        context.fetched.add(url);
-        context.toBackground({ kind: 'container', url, bodies });
-      } catch (error) {
-        failure = error instanceof Error ? error.message : String(error);
-      }
+  fetching.set(url, [done]);
+  context.post({ type: 'loadBundle', url });
+}
+
+/** The main thread's answer to `requestContainer`: installs the container, then answers all that wait for it. */
+export function bundleLoaded({ url, answer }: BundleLoadedMessage): void {
+  let failure: string | undefined;
+  if ('error' in answer) {
+    failure = answer.error;
+  } else {
+    const { bundle } = answer;
+    try {
+      const bodies = engine().installContainer(
+        url,
+        bundle.config,
+        bundle.styleInfo,
+        bundle.customSectionsStyleInfo,
+        bundle.lepusCode,
+        bundle.manifest,
+        bundle.customSections,
+      );
+      context.fetched.add(url);
+      context.toBackground({ kind: 'container', url, bodies });
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
     }
-    fetching.delete(url);
-    for (const each of waiting) each(failure);
-  });
+  }
+  const waiting = fetching.get(url) ?? [];
+  fetching.delete(url);
+  for (const each of waiting) each(failure);
 }
 
 /** The BTS's `fetchResource`: answered once the container is installed here and its bodies are on the port. */

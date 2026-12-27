@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! What `Engine::load_bundle` hands back of a decoded `.web.bundle`: the
+//! What `Engine::load_bundle` hands back of a decoded bundle: the
 //! parts the engine itself does not read.
 //!
 //! The engine reads a bundle's page configuration and style sheets; the
@@ -36,7 +36,7 @@ pub(crate) struct LoadedBundle {
 impl LoadedBundle {
   pub(crate) fn from_template(template: WebTemplate, page_config: PageConfig) -> Self {
     Self {
-      named_style_sheets: template.named_style_sheets(),
+      named_style_sheets: template.named_style_sheets,
       page_config,
       lepus_code: template.lepus_code,
       manifest: template.manifest,

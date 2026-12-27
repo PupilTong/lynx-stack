@@ -2,19 +2,19 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! Decoder for the Lynx **web** binary template (`.web.bundle`).
+//! What the engine reads of a Lynx **web** binary template (`.web.bundle`).
 //!
-//! The sections are read in file order and the style sections decoded after
-//! the walk, so a bundle whose container is broken is refused for that. A
-//! later section of a label replaces an earlier one. Element templates are
-//! skipped, and a section of module bytecode is refused: the browser's engine
-//! runs source text.
+//! The page's decode worker takes the container apart
+//! (`ts/runtime/resource-loader.ts`), so what arrives here is one
+//! `BundleSections`: the page configuration as JSON text, and the bytes of the
+//! other sections as the bundle has them. `decode` reads each. The style
+//! sections are read by `web-core-style-info`, which checks the bytes, and
+//! lowered in place. A section that is absent leaves its part empty; one that
+//! does not decode refuses the whole bundle.
 
-pub(crate) mod css_property;
 mod error;
 mod reader;
 mod sections;
-pub(crate) mod style_info;
 #[cfg(test)]
 mod tests;
 
@@ -22,65 +22,26 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub(crate) use error::DecodeError;
-use reader::Reader;
 use serde_json::{Map, Value};
-use style_info::StyleInfo;
 use web_core_engine::lynx::page::{PageConfig, PreparsedStyleSheet};
+use web_core_style_info::validation::{AlignedSection, check_style_info, check_style_info_map};
 
-const MAGIC_0: u32 = 0x4152_4453;
-const MAGIC_1: u32 = 0x464F_5257;
+use crate::bundle::custom_style::named_style_sheets;
+use crate::bundle::lower_style::to_preparsed_style_sheet;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u32)]
-enum SectionLabel {
-  Manifest = 1,
-  StyleInfo = 2,
-  LepusCode = 3,
-  CustomSections = 4,
-  ElementTemplates = 5,
-  Configurations = 6,
-  CustomSectionsStyleInfo = 7,
-  ModuleBytecode = 8,
+#[derive(Clone, Debug, Default)]
+pub(crate) struct BundleSections {
+  pub(crate) config: Option<String>,
+  pub(crate) style_info: Option<Vec<u8>>,
+  pub(crate) custom_sections_style_info: Option<Vec<u8>>,
+  pub(crate) lepus_code: Option<Vec<u8>>,
+  pub(crate) manifest: Option<Vec<u8>>,
+  pub(crate) custom_sections: Option<Vec<u8>>,
 }
 
-impl SectionLabel {
-  const fn of(label: u32) -> Option<Self> {
-    Some(match label {
-      1 => Self::Manifest,
-      2 => Self::StyleInfo,
-      3 => Self::LepusCode,
-      4 => Self::CustomSections,
-      5 => Self::ElementTemplates,
-      6 => Self::Configurations,
-      7 => Self::CustomSectionsStyleInfo,
-      8 => Self::ModuleBytecode,
-      _ => return None,
-    })
-  }
-}
-
-fn read_header(reader: &mut Reader<'_>) -> Result<(), DecodeError> {
-  let magic0 = reader.read_u32()?;
-  let magic1 = reader.read_u32()?;
-  if magic0 != MAGIC_0 || magic1 != MAGIC_1 {
-    return Err(DecodeError::BadMagic { magic0, magic1 });
-  }
-  let version = reader.read_u32()?;
-  if version > 1 {
-    return Err(DecodeError::UnsupportedVersion(version));
-  }
-  Ok(())
-}
-
-fn read_section<'a>(reader: &mut Reader<'a>) -> Result<(u32, &'a [u8]), DecodeError> {
-  let label = reader.read_u32()?;
-  let length = reader.read_u32()? as usize;
-  Ok((label, reader.read_bytes(length)?))
-}
-
-fn read_config(content: &[u8]) -> Result<Map<String, Value>, DecodeError> {
+fn read_config(text: &str) -> Result<Map<String, Value>, DecodeError> {
   const SECTION: &str = "Configurations";
-  match sections::decode_utf16_json(content, SECTION)? {
+  match sections::decode_json(text, SECTION)? {
     Value::Object(map) => Ok(map),
     _ => Err(DecodeError::InvalidSection {
       section: SECTION,
@@ -96,8 +57,8 @@ pub(crate) struct WebTemplate {
   pub lepus_code: BTreeMap<String, String>,
   pub manifest: BTreeMap<String, String>,
   pub custom_sections: Option<Value>,
-  pub(crate) style_info: Option<StyleInfo>,
-  pub(crate) custom_sections_style_info: BTreeMap<String, StyleInfo>,
+  pub(crate) style_sheet: Option<PreparsedStyleSheet>,
+  pub(crate) named_style_sheets: BTreeMap<String, Arc<PreparsedStyleSheet>>,
 }
 
 impl WebTemplate {
@@ -112,69 +73,43 @@ impl WebTemplate {
       enable_css_inheritance: on("enableCSSInheritance"),
     }
   }
-
-  #[must_use]
-  pub(crate) fn style_sheet(&self) -> Option<PreparsedStyleSheet> {
-    self
-      .style_info
-      .as_ref()
-      .map(crate::bundle::lower_style::to_preparsed_style_sheet)
-  }
-
-  #[must_use]
-  pub(crate) fn named_style_sheets(&self) -> BTreeMap<String, Arc<PreparsedStyleSheet>> {
-    crate::bundle::custom_style::named_style_sheets(
-      self.custom_sections.as_ref(),
-      &self.custom_sections_style_info,
-    )
-  }
 }
 
-pub(crate) fn decode(bytes: &[u8]) -> Result<WebTemplate, DecodeError> {
-  let mut reader = Reader::new(bytes);
-  read_header(&mut reader)?;
-
-  let mut template = WebTemplate::default();
-  let mut style_info = None;
-  let mut custom_sections_style_info = None;
-  while !reader.is_empty() {
-    let (label, content) = read_section(&mut reader)?;
-    match SectionLabel::of(label) {
-      Some(SectionLabel::Configurations) => template.config = read_config(content)?,
-      Some(SectionLabel::LepusCode) => {
-        template.lepus_code = sections::decode_string_map(content, "LepusCode")?;
-      }
-      Some(SectionLabel::Manifest) => {
-        template.manifest = sections::decode_string_map(content, "Manifest")?;
-      }
-      Some(SectionLabel::CustomSections) => {
-        template.custom_sections = Some(sections::decode_utf16_json(content, "CustomSections")?);
-      }
-      Some(SectionLabel::StyleInfo) => style_info = Some(content),
-      Some(SectionLabel::CustomSectionsStyleInfo) => {
-        custom_sections_style_info = Some(content);
-      }
-      Some(SectionLabel::ElementTemplates) => {}
-      Some(SectionLabel::ModuleBytecode) => return Err(DecodeError::ModuleBytecodeRefused),
-      None => return Err(DecodeError::UnknownSection(label)),
-    }
-  }
-  template.style_info = style_info.map(style_info::decode_style_info).transpose()?;
-  if let Some(bytes) = custom_sections_style_info {
-    template.custom_sections_style_info = style_info::decode_style_info_map(bytes)?
-      .name_to_style_info
-      .into_iter()
-      .collect();
-  }
-  Ok(template)
-}
-
-#[must_use]
-pub(crate) fn looks_like_web_bundle(bytes: &[u8]) -> bool {
-  let Some(header) = bytes.get(..8) else {
-    return false;
+pub(crate) fn decode(sections: &BundleSections) -> Result<WebTemplate, DecodeError> {
+  let string_map = |bytes: &Option<Vec<u8>>, section| {
+    bytes
+      .as_deref()
+      .map(|bytes| sections::decode_string_map(bytes, section))
+      .transpose()
+      .map(Option::unwrap_or_default)
   };
-  let magic0 = u32::from_le_bytes(header[..4].try_into().expect("four-byte web magic"));
-  let magic1 = u32::from_le_bytes(header[4..].try_into().expect("four-byte web magic"));
-  magic0 == MAGIC_0 && magic1 == MAGIC_1
+  let config = sections.config.as_deref().map(read_config).transpose()?;
+  let custom_sections = sections
+    .custom_sections
+    .as_deref()
+    .map(|bytes| sections::decode_utf16_json(bytes, "CustomSections"))
+    .transpose()?;
+  let style_info = sections.style_info.as_deref().map(AlignedSection::new);
+  let style_info = style_info
+    .as_ref()
+    .map(check_style_info)
+    .transpose()
+    .map_err(DecodeError::StyleInfo)?;
+  let style_info_map = sections
+    .custom_sections_style_info
+    .as_deref()
+    .map(AlignedSection::new);
+  let style_info_map = style_info_map
+    .as_ref()
+    .map(check_style_info_map)
+    .transpose()
+    .map_err(DecodeError::CustomSectionsStyleInfo)?;
+  Ok(WebTemplate {
+    config: config.unwrap_or_default(),
+    lepus_code: string_map(&sections.lepus_code, "LepusCode")?,
+    manifest: string_map(&sections.manifest, "Manifest")?,
+    style_sheet: style_info.map(to_preparsed_style_sheet),
+    named_style_sheets: named_style_sheets(custom_sections.as_ref(), style_info_map),
+    custom_sections,
+  })
 }

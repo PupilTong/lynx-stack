@@ -43,6 +43,7 @@ use web_core_engine::link::{FontBlob, ImageEvent};
 use web_core_engine::lynx::page::PageConfig;
 
 use self::dispatch::DocumentEvent;
+use crate::bundle::web::BundleSections;
 use crate::engine::{Engine as Inner, MISSING_ALIAS, MISSING_FONT, ProgressTimelines, Viewport};
 use crate::realm::{CardSources, Realm, Screen, StyleSheetAt};
 
@@ -143,9 +144,25 @@ impl Engine {
   }
 
   #[wasm_bindgen(js_name = loadBundle)]
-  pub fn load_bundle(&mut self, bytes: &[u8], url: &str) -> Result<(), JsError> {
+  pub fn load_bundle(
+    &mut self,
+    url: &str,
+    config: Option<String>,
+    style_info: Option<Vec<u8>>,
+    custom_sections_style_info: Option<Vec<u8>>,
+    lepus_code: Option<Vec<u8>>,
+    manifest: Option<Vec<u8>>,
+    custom_sections: Option<Vec<u8>>,
+  ) -> Result<(), JsError> {
     let container = host(Url::parse(url).map_err(|error| format!("{url}: {error}")))?;
-    let mut loaded = self.inner.load_bundle(bytes)?;
+    let mut loaded = self.inner.load_bundle(&BundleSections {
+      config,
+      style_info,
+      custom_sections_style_info,
+      lepus_code,
+      manifest,
+      custom_sections,
+    })?;
     let config = loaded.page_config;
     let sheets = std::mem::take(&mut loaded.named_style_sheets);
     let bodies = loaded.into_function_bodies(&container)?;
@@ -156,7 +173,16 @@ impl Engine {
   }
 
   #[wasm_bindgen(js_name = installContainer)]
-  pub fn install_container(&mut self, bytes: &[u8], url: &str) -> Result<Vec<String>, JsError> {
+  pub fn install_container(
+    &mut self,
+    url: &str,
+    config: Option<String>,
+    style_info: Option<Vec<u8>>,
+    custom_sections_style_info: Option<Vec<u8>>,
+    lepus_code: Option<Vec<u8>>,
+    manifest: Option<Vec<u8>>,
+    custom_sections: Option<Vec<u8>>,
+  ) -> Result<Vec<String>, JsError> {
     let container = host(Url::parse(url).map_err(|error| format!("{url}: {error}")))?;
     let sources = host(
       self
@@ -164,9 +190,17 @@ impl Engine {
         .sources_mut()
         .ok_or_else(|| "no bundle has been loaded".to_owned()),
     )?;
-    Ok(url_then_text(host(
-      sources.install_container(&container, bytes),
-    )?))
+    Ok(url_then_text(host(sources.install_container(
+      &container,
+      &BundleSections {
+        config,
+        style_info,
+        custom_sections_style_info,
+        lepus_code,
+        manifest,
+        custom_sections,
+      },
+    ))?))
   }
 
   #[wasm_bindgen(js_name = bootText)]

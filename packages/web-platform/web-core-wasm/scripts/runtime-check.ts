@@ -783,8 +783,8 @@ async function run(): Promise<void> {
     await evaluate(
       `workerUrls.map((url) => /\\/dist\\/([\\w-]+)\\//.exec(url)[1]).sort()`,
     ),
-    ['background', 'warm-up'],
-    'the Workers are the BTS and the one that compiles the engine',
+    ['background', 'decode-worker', 'warm-up'],
+    'the Workers are the BTS, the decode worker and the one that compiles the engine',
   );
   check(
     a.flushes.length === 1

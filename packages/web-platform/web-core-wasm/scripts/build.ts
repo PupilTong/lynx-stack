@@ -26,6 +26,7 @@ run('pnpm', [
   'ts/engine-realm/tsconfig.json',
   'ts/warm-up/tsconfig.json',
   'ts/background/tsconfig.json',
+  'ts/decode-worker/tsconfig.json',
 ]);
 cpSync(`${crate}binary/engine`, `${crate}dist/engine`, { recursive: true });
 run('node', ['scripts/build-programs.ts']);

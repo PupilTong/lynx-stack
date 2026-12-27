@@ -7,6 +7,7 @@
 use web_core_engine::lynx::page::PageConfig;
 
 use super::{AHEM, Page, ROOT};
+use crate::bundle::web::BundleSections;
 use crate::engine::{BundleError, Engine, Viewport};
 use crate::fixtures;
 
@@ -27,7 +28,7 @@ fn a_bundle_mounts_its_sheet_and_hands_back_its_scripts() {
   let mut page = Page::new("");
   let loaded = page
     .engine
-    .load_bundle(fixtures::fixture("basic-class-selector").page)
+    .load_bundle(&fixtures::sections("basic-class-selector"))
     .expect("a fixture bundle decodes");
   assert!(loaded.lepus_code["root"].contains("use strict"));
   assert!(!loaded.manifest.is_empty());
@@ -61,7 +62,7 @@ fn fonts_registered_before_a_bundle_that_replaces_the_document_still_shape_its_t
     .expect("Ahem registers");
   page
     .engine
-    .load_bundle(fixtures::fixture("basic-class-selector").page)
+    .load_bundle(&fixtures::sections("basic-class-selector"))
     .expect("decodes");
   assert_ne!(
     started.default_overflow_visible,
@@ -87,7 +88,7 @@ fn every_fixture_bundle_loads() {
   ] {
     let mut engine = engine();
     let loaded = engine
-      .load_bundle(fixtures::fixture(name).page)
+      .load_bundle(&fixtures::sections(name))
       .unwrap_or_else(|error| panic!("{name}: {error}"));
     assert!(!loaded.lepus_code.is_empty(), "{name}");
     assert!(
@@ -101,7 +102,7 @@ fn every_fixture_bundle_loads() {
 fn named_sheets_wait_for_a_script_to_ask() {
   let mut engine = engine();
   let loaded = engine
-    .load_bundle(fixtures::fixture("css-custom-sections").page)
+    .load_bundle(&fixtures::sections("css-custom-sections"))
     .expect("decodes");
   let sheet = loaded
     .named_style_sheets
@@ -116,11 +117,14 @@ fn a_bundle_loads_only_into_a_fresh_engine() {
   let mut engine = engine();
   assert!(engine.flush().is_some());
   assert!(matches!(
-    engine.load_bundle(fixtures::fixture("basic-bindtap").page),
+    engine.load_bundle(&fixtures::sections("basic-bindtap")),
     Err(BundleError::DocumentInUse)
   ));
   assert!(matches!(
-    self::engine().load_bundle(b"not a bundle"),
+    self::engine().load_bundle(&BundleSections {
+      lepus_code: Some(b"no map".to_vec()),
+      ..BundleSections::default()
+    }),
     Err(BundleError::Decode(_))
   ));
 }

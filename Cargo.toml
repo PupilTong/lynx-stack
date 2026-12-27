@@ -20,8 +20,6 @@ members = [
 
 [workspace.dependencies]
 app_units = "0.7.8"
-# The version rkyv 0.7 checks an archive with: held with rkyv.
-bytecheck = "0.6"
 convert_case = "0.11.0"
 cssparser = "0.38"
 dashmap = "5.5.3"
@@ -46,7 +44,7 @@ parley_emoji = { version = "0.14", default-features = false }
 regex = "1.13.1"
 regex-lite = "0.1"
 # The wire format of the style sections of a `.web.bundle` is rkyv 0.7's.
-rkyv = { version = "0.7", features = ["validation"] }
+rkyv = "0.7"
 rustc-hash = "2.1.3"
 selectors = "0.43.0"
 self_cell = "1.3"

@@ -19,7 +19,9 @@ use web_core_engine::lynx::page::{
   PreparsedDeclaration, PreparsedKeyframe, PreparsedRule, PreparsedStyleSheet,
 };
 
-use crate::bundle::web::style_info::StyleInfo;
+use web_core_style_info::raw_style_info_map::ArchivedRawStyleInfoMap;
+
+use crate::bundle::lower_style::to_preparsed_style_sheet;
 
 const PLACEHOLDER_RECURSION_LIMIT: usize = 64;
 const PLACEHOLDER_EXPANSION_LIMIT: usize = 1 << 20;
@@ -28,17 +30,18 @@ pub(crate) type NamedStyleSheets = BTreeMap<String, Arc<PreparsedStyleSheet>>;
 
 pub(crate) fn named_style_sheets(
   custom_sections: Option<&Value>,
-  style_infos: &BTreeMap<String, StyleInfo>,
+  style_infos: Option<&ArchivedRawStyleInfoMap>,
 ) -> NamedStyleSheets {
   let mut sheets = descriptor_style_sheets(custom_sections);
-  sheets.extend(style_infos.iter().map(|(name, style_info)| {
-    (
-      name.clone(),
-      Arc::new(crate::bundle::lower_style::to_preparsed_style_sheet(
-        style_info,
-      )),
-    )
-  }));
+  for (name, style_info) in style_infos
+    .into_iter()
+    .flat_map(|map| map.name_to_style_info.iter())
+  {
+    sheets.insert(
+      name.as_str().to_owned(),
+      Arc::new(to_preparsed_style_sheet(style_info)),
+    );
+  }
   sheets
 }
 
@@ -218,34 +221,34 @@ mod tests {
   use serde_json::json;
 
   use super::*;
-  use crate::bundle::web::style_info::{
-    DeclarationBlock, Rule, RuleKind, RulePrelude, Selector, SimpleSelector, SimpleSelectorKind,
-    StyleInfo, StyleSheet,
+  use web_core_style_info::raw_style_info::{
+    DeclarationBlock, OneSimpleSelector, OneSimpleSelectorType, RawStyleInfo, Rule, RulePrelude,
+    RuleType, Selector,
   };
+  use web_core_style_info::raw_style_info_map::RawStyleInfoMap;
+  use web_core_style_info::validation::{AlignedSection, check_style_info_map};
 
-  fn class_rule_info(class: &str) -> StyleInfo {
-    StyleInfo {
-      css_id_to_style_sheet: std::collections::HashMap::from([(
-        0,
-        StyleSheet {
-          imports: vec![],
-          rules: vec![Rule {
-            kind: RuleKind::Style,
-            prelude: RulePrelude {
-              selectors: vec![Selector {
-                components: vec![SimpleSelector {
-                  kind: SimpleSelectorKind::Class,
-                  value: class.to_owned(),
-                }],
-              }],
-            },
-            declaration_block: DeclarationBlock::default(),
-            children: vec![],
+  fn class_rule_info(class: &str) -> RawStyleInfo {
+    let mut style_info = RawStyleInfo::default();
+    style_info.push_rule(
+      0,
+      Rule {
+        rule_type: RuleType::Declaration,
+        prelude: RulePrelude {
+          selector_list: vec![Selector {
+            simple_selectors: vec![OneSimpleSelector {
+              selector_type: OneSimpleSelectorType::ClassSelector,
+              value: class.to_owned(),
+            }],
           }],
         },
-      )]),
-      style_text_size_hint: 0,
-    }
+        declaration_block: DeclarationBlock {
+          declarations: vec![],
+        },
+        nested_rules: vec![],
+      },
+    );
+    style_info
   }
 
   fn selectors(sheet: &PreparsedStyleSheet) -> Vec<&str> {
@@ -261,8 +264,7 @@ mod tests {
 
   #[test]
   fn the_style_info_map_wins_over_a_legacy_descriptor_of_the_same_name() {
-    let template = crate::bundle::web::WebTemplate {
-      custom_sections: Some(json!({
+    let custom_sections = json!({
       "CSS": {"encoding": "CSS", "content": {"ruleList": [
           {"type": "StyleRule", "selectorText": {"value": ".legacy"}, "style": []}
       ]}},
@@ -270,16 +272,14 @@ mod tests {
           {"type": "StyleRule", "selectorText": {"value": ".old"}, "style": []}
       ]}},
       "background": {"content": "void 0"},
-      })),
-      custom_sections_style_info: BTreeMap::from([
-        ("CSS".to_owned(), class_rule_info("current")),
-        ("A &/中".to_owned(), class_rule_info("named")),
-      ]),
-      ..crate::bundle::web::WebTemplate::default()
-    };
+    });
+    let mut map = RawStyleInfoMap::default();
+    map.insert("CSS".to_owned(), class_rule_info("current"));
+    map.insert("A &/中".to_owned(), class_rule_info("named"));
+    let section = AlignedSection::new(&map.to_bytes().unwrap());
     let sheets = named_style_sheets(
-      template.custom_sections.as_ref(),
-      &template.custom_sections_style_info,
+      Some(&custom_sections),
+      Some(check_style_info_map(&section).unwrap()),
     );
     assert_eq!(
       sheets.keys().map(String::as_str).collect::<Vec<_>>(),

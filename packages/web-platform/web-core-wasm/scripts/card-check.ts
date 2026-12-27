@@ -1284,7 +1284,10 @@ function watchWorkers(event: DevToolsEvent): void {
   if (event.method === 'Target.attachedToTarget') {
     const info = event.params['targetInfo'] as { type: string; url: string };
     const sessionId = event.params['sessionId'] as string;
-    if (info.type !== 'worker') return;
+    // The decode worker is the document's and no card's.
+    if (info.type !== 'worker' || info.url.includes('/dist/decode-worker/')) {
+      return;
+    }
     workers.push({ url: info.url, sessionId, detached: false });
     // A view that is removed at once may have ended it already.
     session.send('Runtime.enable', {}, sessionId).catch(() => {});
@@ -1719,9 +1722,7 @@ async function checkMissingBundle(lynx: string, run: Evaluate): Promise<void> {
   );
   check(
     failed.code === -1
-      && failed.error_msg.endsWith(
-        '/containers/none.web.bundle was answered with status 404',
-      ),
+      && failed.error_msg.endsWith('Failed to fetch template: Not Found'),
     `a bundle that is not there is code -1 with the reason: ${
       JSON.stringify(failed)
     }`,

@@ -1,9 +1,10 @@
 # @lynx-js/web-core-wasm
 
 An experimental browser runtime for Lynx cards, behind a `<lynx-view>` element
-with the interface of `@lynx-js/web-core`. An engine compiled to WebAssembly
-(`src/`, over `web-core-engine`) reads the card's `.web.bundle`, computes style
-and layout, and sends UI ops. The page's code (`ts/`) applies them to plain HTML
+with the interface of `@lynx-js/web-core`. The decode worker of
+`@lynx-js/web-core` fetches the card's `.web.bundle` and takes it apart. An engine
+compiled to WebAssembly (`src/`, over `web-core-engine`) reads the sections,
+computes style and layout, and sends UI ops. The page's code (`ts/`) applies them to plain HTML
 elements. The card's main-thread script runs in a hidden frame of the view, its
 background script in a Worker. The package is private and not published.
 

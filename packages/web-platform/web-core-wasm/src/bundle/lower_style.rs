@@ -2,8 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! Lowering a decoded `.web.bundle` `StyleInfo` into the engine's pre-parsed
-//! stylesheet contract.
+//! Lowering a `StyleInfo` section, checked and read in place by
+//! `web-core-style-info`, into the engine's pre-parsed stylesheet contract.
 //!
 //! The conversion produces no stylesheet text: each rule contributes its selector list and
 //! its declarations, and the engine parses only those — never a re-serialized
@@ -46,20 +46,32 @@ use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap, HashMap, HashSet};
 use std::fmt::Write as _;
+use std::sync::LazyLock;
 
+use rkyv::{Deserialize, Infallible};
 use web_core_engine::lynx::page::{
   PreparsedDeclaration, PreparsedKeyframe, PreparsedRule, PreparsedStyleSheet, document_tag,
 };
 
-use crate::bundle::web::css_property::{CssPropertyId, ParsedDeclaration};
-use crate::bundle::web::style_info::{
-  Rule, RuleKind, Selector, SimpleSelector, SimpleSelectorKind, StyleInfo,
+use web_core_style_info::css_property::{
+  ArchivedCSSProperty, ArchivedParsedDeclaration, CSSProperty, CSSPropertyEnum,
+};
+use web_core_style_info::css_tokenizer::token_types;
+use web_core_style_info::raw_style_info::{
+  ArchivedOneSimpleSelector, ArchivedOneSimpleSelectorType, ArchivedRawStyleInfo, ArchivedRule,
+  ArchivedRuleType, ArchivedSelector,
 };
 
 const CSS_ID_ATTRIBUTE: &str = "l-css-id";
 
+static PROPERTY_NAMES: LazyLock<Vec<String>> = LazyLock::new(|| {
+  (0..=CSSPropertyEnum::OffsetDistance as usize)
+    .map(|id| CSSProperty::from(id).to_string())
+    .collect()
+});
+
 #[must_use]
-pub(crate) fn to_preparsed_style_sheet(style_info: &StyleInfo) -> PreparsedStyleSheet {
+pub(crate) fn to_preparsed_style_sheet(style_info: &ArchivedRawStyleInfo) -> PreparsedStyleSheet {
   let mut importers = imported_by(style_info);
   let mut rules = Vec::new();
   for css_id in fragment_order(style_info) {
@@ -81,7 +93,7 @@ pub(crate) fn to_preparsed_style_sheet(style_info: &StyleInfo) -> PreparsedStyle
   PreparsedStyleSheet { rules }
 }
 
-fn fragment_order(style_info: &StyleInfo) -> Vec<i32> {
+fn fragment_order(style_info: &ArchivedRawStyleInfo) -> Vec<i32> {
   let mut ids: Vec<i32> = style_info.css_id_to_style_sheet.keys().copied().collect();
   ids.sort_unstable();
 
@@ -117,7 +129,7 @@ fn fragment_order(style_info: &StyleInfo) -> Vec<i32> {
   ordered
 }
 
-fn imported_by(style_info: &StyleInfo) -> HashMap<i32, BTreeSet<i32>> {
+fn imported_by(style_info: &ArchivedRawStyleInfo) -> HashMap<i32, BTreeSet<i32>> {
   let mut importers: HashMap<i32, BTreeSet<i32>> = HashMap::new();
   for &importer in style_info.css_id_to_style_sheet.keys() {
     let mut reached = HashSet::new();
@@ -157,7 +169,7 @@ fn scope_guard(importers: &BTreeSet<i32>) -> ScopeGuard {
   ScopeGuard::Guarded(guard)
 }
 
-fn live_imports(style_info: &StyleInfo, id: i32) -> impl Iterator<Item = i32> + '_ {
+fn live_imports(style_info: &ArchivedRawStyleInfo, id: i32) -> impl Iterator<Item = i32> + '_ {
   style_info
     .css_id_to_style_sheet
     .get(&id)
@@ -166,46 +178,46 @@ fn live_imports(style_info: &StyleInfo, id: i32) -> impl Iterator<Item = i32> + 
     .filter(move |import| *import != id && style_info.css_id_to_style_sheet.contains_key(import))
 }
 
-fn convert_rule(rule: &Rule, guard: Option<&str>) -> Option<PreparsedRule> {
-  match rule.kind {
-    RuleKind::Style => Some(PreparsedRule::Style {
-      selectors: scoped_selector_text(&rule.prelude.selectors, guard)?,
+fn convert_rule(rule: &ArchivedRule, guard: Option<&str>) -> Option<PreparsedRule> {
+  match rule.rule_type {
+    ArchivedRuleType::Declaration => Some(PreparsedRule::Style {
+      selectors: scoped_selector_text(&rule.prelude.selector_list, guard)?,
       declarations: declarations(&rule.declaration_block.declarations),
     }),
-    RuleKind::Keyframes => Some(PreparsedRule::Keyframes {
-      name: selector_text(&rule.prelude.selectors)?,
+    ArchivedRuleType::KeyFrames => Some(PreparsedRule::Keyframes {
+      name: selector_text(&rule.prelude.selector_list)?,
       keyframes: rule
-        .children
+        .nested_rules
         .iter()
         .filter_map(|keyframe| {
           Some(PreparsedKeyframe {
-            selector: selector_text(&keyframe.prelude.selectors)?,
+            selector: selector_text(&keyframe.prelude.selector_list)?,
             declarations: declarations(&keyframe.declaration_block.declarations),
           })
         })
         .collect(),
     }),
-    RuleKind::FontFace => Some(PreparsedRule::FontFace {
+    ArchivedRuleType::FontFace => Some(PreparsedRule::FontFace {
       descriptors: descriptor_text(&rule.declaration_block.declarations),
     }),
   }
 }
 
-fn selector_text(selectors: &[Selector]) -> Option<String> {
+fn selector_text(selectors: &[ArchivedSelector]) -> Option<String> {
   scoped_selector_text(selectors, None)
 }
 
-fn scoped_selector_text(selectors: &[Selector], guard: Option<&str>) -> Option<String> {
+fn scoped_selector_text(selectors: &[ArchivedSelector], guard: Option<&str>) -> Option<String> {
   if selectors.is_empty() {
     return None;
   }
-  let len = |component: &SimpleSelector| match component.kind {
-    SimpleSelectorKind::Type => document_tag(&component.value).len(),
+  let len = |component: &ArchivedOneSimpleSelector| match component.selector_type {
+    ArchivedOneSimpleSelectorType::TypeSelector => document_tag(&component.value).len(),
     _ => component.value.len() + 2,
   };
   let selector_len: usize = selectors
     .iter()
-    .flat_map(|selector| &selector.components)
+    .flat_map(|selector| selector.simple_selectors.iter())
     .map(len)
     .sum();
   let guard_len = guard.map_or(0, str::len);
@@ -216,7 +228,7 @@ fn scoped_selector_text(selectors: &[Selector], guard: Option<&str>) -> Option<S
       text.push(',');
     }
     let at = guard_index(selector);
-    let (before, after) = selector.components.split_at(at);
+    let (before, after) = selector.simple_selectors.split_at(at);
     for component in before {
       write_component(component, &mut text);
     }
@@ -230,70 +242,145 @@ fn scoped_selector_text(selectors: &[Selector], guard: Option<&str>) -> Option<S
   Some(text)
 }
 
-fn write_component(component: &SimpleSelector, text: &mut String) {
-  if component.kind == SimpleSelectorKind::Type {
-    text.push_str(document_tag(&component.value));
-  } else {
-    component.write_css_string(text);
-  }
+fn write_component(component: &ArchivedOneSimpleSelector, text: &mut String) {
+  let value = component.value.as_str();
+  let (before, value, after) = match component.selector_type {
+    ArchivedOneSimpleSelectorType::TypeSelector => ("", document_tag(value), ""),
+    ArchivedOneSimpleSelectorType::UnknownText
+    | ArchivedOneSimpleSelectorType::AttributeSelector => ("", value, ""),
+    ArchivedOneSimpleSelectorType::ClassSelector => (".", value, ""),
+    ArchivedOneSimpleSelectorType::IdSelector => ("#", value, ""),
+    ArchivedOneSimpleSelectorType::PseudoClassSelector => (":", value, ""),
+    ArchivedOneSimpleSelectorType::PseudoElementSelector => ("::", value, ""),
+    ArchivedOneSimpleSelectorType::UniversalSelector => ("*", "", ""),
+    ArchivedOneSimpleSelectorType::Combinator if value.trim().is_empty() => (" ", "", ""),
+    ArchivedOneSimpleSelectorType::Combinator => (" ", value, " "),
+  };
+  text.push_str(before);
+  text.push_str(value);
+  text.push_str(after);
 }
 
-fn guard_index(selector: &Selector) -> usize {
+fn guard_index(selector: &ArchivedSelector) -> usize {
   selector
-    .components
+    .simple_selectors
     .iter()
     .rposition(|component| {
       matches!(
-        component.kind,
-        SimpleSelectorKind::Class
-          | SimpleSelectorKind::Id
-          | SimpleSelectorKind::Attribute
-          | SimpleSelectorKind::Type
-          | SimpleSelectorKind::Universal
-          | SimpleSelectorKind::PseudoClass
+        component.selector_type,
+        ArchivedOneSimpleSelectorType::ClassSelector
+          | ArchivedOneSimpleSelectorType::IdSelector
+          | ArchivedOneSimpleSelectorType::AttributeSelector
+          | ArchivedOneSimpleSelectorType::TypeSelector
+          | ArchivedOneSimpleSelectorType::UniversalSelector
+          | ArchivedOneSimpleSelectorType::PseudoClassSelector
       )
     })
     .map_or(0, |index| index + 1)
 }
 
-fn declarations(block: &[ParsedDeclaration]) -> Vec<PreparsedDeclaration> {
+fn property_name(property: &ArchivedCSSProperty) -> Cow<'static, str> {
+  let id: CSSPropertyEnum = property
+    .id
+    .deserialize(&mut Infallible)
+    .unwrap_or_else(|never| match never {});
+  if id == CSSPropertyEnum::Unknown {
+    let name = property.unknown_name.as_ref();
+    Cow::Owned(name.map_or_else(String::new, |name| name.as_str().to_owned()))
+  } else {
+    Cow::Borrowed(&PROPERTY_NAMES[id as usize])
+  }
+}
+
+fn declarations(block: &[ArchivedParsedDeclaration]) -> Vec<PreparsedDeclaration> {
   block
     .iter()
-    .filter(|declaration| !declaration.property.name().is_empty())
-    .map(|declaration| {
-      let (value, important) = declaration.value_and_importance();
-      PreparsedDeclaration {
-        property: match declaration.property.id {
-          CssPropertyId::Unknown => Cow::Owned(declaration.property.name().to_owned()),
-          id => Cow::Borrowed(id.name()),
-        },
+    .filter_map(|declaration| {
+      let property = property_name(&declaration.property_id);
+      let (value, important) = value_and_importance(declaration);
+      (!property.is_empty()).then_some(PreparsedDeclaration {
+        property,
         value,
         important,
-      }
+      })
     })
     .collect()
 }
 
-fn descriptor_text(block: &[ParsedDeclaration]) -> String {
+fn descriptor_text(block: &[ArchivedParsedDeclaration]) -> String {
   let mut text = String::new();
   for declaration in block {
-    let name = declaration.property.name();
+    let name = property_name(&declaration.property_id);
     if name.is_empty() {
       continue;
     }
-    text.push_str(name);
+    text.push_str(&name);
     text.push(':');
-    declaration.write_value_text(&mut text);
+    for token in declaration.value_token_list.iter() {
+      text.push_str(&token.value);
+    }
     text.push(';');
   }
   text
 }
 
+fn value_and_importance(declaration: &ArchivedParsedDeclaration) -> (String, bool) {
+  let tokens = &declaration.value_token_list;
+  let end = value_end_before_important(declaration);
+  let mut text = String::with_capacity(tokens.iter().map(|token| token.value.len()).sum());
+  for token in &tokens[..end] {
+    text.push_str(&token.value);
+  }
+  (text, end < tokens.len() || declaration.is_important)
+}
+
+fn value_end_before_important(declaration: &ArchivedParsedDeclaration) -> usize {
+  let tokens = &declaration.value_token_list;
+  let significant = |index: usize| {
+    tokens[..index].iter().rposition(|token| {
+      !matches!(
+        token.token_type,
+        token_types::WHITESPACE_TOKEN | token_types::COMMENT_TOKEN
+      )
+    })
+  };
+  let all = tokens.len();
+  let Some(keyword) = significant(all) else {
+    return all;
+  };
+  let token = &tokens[keyword];
+  if token.token_type != token_types::IDENT_TOKEN || !token.value.eq_ignore_ascii_case("important")
+  {
+    return all;
+  }
+  let Some(bang) = significant(keyword) else {
+    return all;
+  };
+  let token = &tokens[bang];
+  if token.token_type != token_types::DELIM_TOKEN || token.value.as_str() != "!" {
+    return all;
+  }
+  significant(bang).map_or(0, |last| last + 1)
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::bundle::web::css_property::{CssProperty, ValueToken, token_types};
-  use crate::bundle::web::style_info::{DeclarationBlock, RulePrelude, StyleSheet};
+  use web_core_style_info::css_property::{ParsedDeclaration, ValueToken};
+  use web_core_style_info::raw_style_info::{
+    DeclarationBlock, OneSimpleSelector, OneSimpleSelectorType, RawStyleInfo, Rule, RulePrelude,
+    RuleType, Selector, StyleSheet,
+  };
+  use web_core_style_info::validation::{AlignedSection, check_style_info};
+
+  fn read<T>(info: &RawStyleInfo, read: impl FnOnce(&ArchivedRawStyleInfo) -> T) -> T {
+    let section = AlignedSection::new(&info.to_bytes().expect("the sheet serializes"));
+    read(check_style_info(&section).expect("a valid archive"))
+  }
+
+  fn lower(info: &RawStyleInfo) -> PreparsedStyleSheet {
+    read(info, to_preparsed_style_sheet)
+  }
 
   fn preparsed(property: &str, value: &str) -> PreparsedDeclaration {
     PreparsedDeclaration {
@@ -312,8 +399,8 @@ mod tests {
 
   fn class_selector(name: &str) -> Selector {
     Selector {
-      components: vec![SimpleSelector {
-        kind: SimpleSelectorKind::Class,
+      simple_selectors: vec![OneSimpleSelector {
+        selector_type: OneSimpleSelectorType::ClassSelector,
         value: name.to_owned(),
       }],
     }
@@ -321,20 +408,20 @@ mod tests {
 
   fn text_selector(text: &str) -> Selector {
     Selector {
-      components: vec![SimpleSelector {
-        kind: SimpleSelectorKind::UnknownText,
+      simple_selectors: vec![OneSimpleSelector {
+        selector_type: OneSimpleSelectorType::UnknownText,
         value: text.to_owned(),
       }],
     }
   }
 
-  fn declaration(id: CssPropertyId, value: &str) -> ParsedDeclaration {
+  fn declaration(id: CSSPropertyEnum, value: &str) -> ParsedDeclaration {
     ParsedDeclaration {
-      property: CssProperty {
+      property_id: CSSProperty {
         id,
         unknown_name: None,
       },
-      value_tokens: vec![ValueToken {
+      value_token_list: vec![ValueToken {
         token_type: token_types::IDENT_TOKEN,
         value: value.to_owned(),
       }],
@@ -344,17 +431,19 @@ mod tests {
 
   fn style_rule(selectors: Vec<Selector>, declarations: Vec<ParsedDeclaration>) -> Rule {
     Rule {
-      kind: RuleKind::Style,
-      prelude: RulePrelude { selectors },
+      rule_type: RuleType::Declaration,
+      prelude: RulePrelude {
+        selector_list: selectors,
+      },
       declaration_block: DeclarationBlock { declarations },
-      children: vec![],
+      nested_rules: vec![],
     }
   }
 
-  fn style_info(fragments: Vec<(i32, StyleSheet)>) -> StyleInfo {
-    StyleInfo {
-      css_id_to_style_sheet: fragments.into_iter().collect::<HashMap<_, _>>(),
-      style_text_size_hint: 0,
+  fn style_info(fragments: Vec<(i32, StyleSheet)>) -> RawStyleInfo {
+    RawStyleInfo {
+      css_id_to_style_sheet: fragments.into_iter().collect(),
+      style_content_str_size_hint: 0,
     }
   }
 
@@ -366,12 +455,12 @@ mod tests {
         imports: vec![],
         rules: vec![style_rule(
           vec![class_selector("basic")],
-          vec![declaration(CssPropertyId::Color, "red")],
+          vec![declaration(CSSPropertyEnum::Color, "red")],
         )],
       },
     )]);
 
-    let sheet = to_preparsed_style_sheet(&info);
+    let sheet = lower(&info);
     assert_eq!(
       sheet.rules,
       vec![PreparsedRule::Style {
@@ -389,12 +478,12 @@ mod tests {
         imports: vec![],
         rules: vec![style_rule(
           vec![class_selector("a"), class_selector("b")],
-          vec![declaration(CssPropertyId::Color, "red")],
+          vec![declaration(CSSPropertyEnum::Color, "red")],
         )],
       },
     )]);
 
-    let PreparsedRule::Style { selectors, .. } = &to_preparsed_style_sheet(&info).rules[0] else {
+    let PreparsedRule::Style { selectors, .. } = &lower(&info).rules[0] else {
       panic!("a style rule");
     };
     assert_eq!(selectors, ".a,.b");
@@ -402,8 +491,8 @@ mod tests {
 
   #[test]
   fn multi_token_values_are_reassembled_verbatim() {
-    let mut declaration = declaration(CssPropertyId::Border, "");
-    declaration.value_tokens = vec![
+    let mut declaration = declaration(CSSPropertyEnum::Border, "");
+    declaration.value_token_list = vec![
       ValueToken {
         token_type: token_types::DIMENSION_TOKEN,
         value: "1px".to_owned(),
@@ -433,8 +522,7 @@ mod tests {
       },
     )]);
 
-    let PreparsedRule::Style { declarations, .. } = &to_preparsed_style_sheet(&info).rules[0]
-    else {
+    let PreparsedRule::Style { declarations, .. } = &lower(&info).rules[0] else {
       panic!("a style rule");
     };
     assert_eq!(declarations[0].value, "1px solid #006400");
@@ -447,21 +535,21 @@ mod tests {
       StyleSheet {
         imports: vec![],
         rules: vec![Rule {
-          kind: RuleKind::Keyframes,
+          rule_type: RuleType::KeyFrames,
           prelude: RulePrelude {
-            selectors: vec![text_selector("spin")],
+            selector_list: vec![text_selector("spin")],
           },
           declaration_block: DeclarationBlock {
             declarations: vec![],
           },
-          children: vec![
+          nested_rules: vec![
             style_rule(
               vec![text_selector("from")],
-              vec![declaration(CssPropertyId::Opacity, "0")],
+              vec![declaration(CSSPropertyEnum::Opacity, "0")],
             ),
             style_rule(
               vec![text_selector("to")],
-              vec![declaration(CssPropertyId::Opacity, "1")],
+              vec![declaration(CSSPropertyEnum::Opacity, "1")],
             ),
           ],
         }],
@@ -469,7 +557,7 @@ mod tests {
     )]);
 
     assert_eq!(
-      to_preparsed_style_sheet(&info).rules,
+      lower(&info).rules,
       vec![PreparsedRule::Keyframes {
         name: "spin".to_owned(),
         keyframes: vec![
@@ -493,21 +581,21 @@ mod tests {
       StyleSheet {
         imports: vec![],
         rules: vec![Rule {
-          kind: RuleKind::Keyframes,
+          rule_type: RuleType::KeyFrames,
           prelude: RulePrelude {
-            selectors: vec![text_selector("reveal")],
+            selector_list: vec![text_selector("reveal")],
           },
           declaration_block: DeclarationBlock {
             declarations: vec![],
           },
-          children: vec![
+          nested_rules: vec![
             style_rule(
               vec![text_selector("entry 0%")],
-              vec![declaration(CssPropertyId::Opacity, "0")],
+              vec![declaration(CSSPropertyEnum::Opacity, "0")],
             ),
             style_rule(
               vec![text_selector("entry 100%, exit 0%")],
-              vec![declaration(CssPropertyId::Opacity, "1")],
+              vec![declaration(CSSPropertyEnum::Opacity, "1")],
             ),
           ],
         }],
@@ -515,7 +603,7 @@ mod tests {
     )]);
 
     assert_eq!(
-      to_preparsed_style_sheet(&info).rules,
+      lower(&info).rules,
       vec![PreparsedRule::Keyframes {
         name: "reveal".to_owned(),
         keyframes: vec![
@@ -534,25 +622,27 @@ mod tests {
 
   #[test]
   fn a_font_face_rule_becomes_a_descriptor_block() {
-    let mut src = declaration(CssPropertyId::Unknown, "url(a.ttf)");
-    src.property.unknown_name = Some("src".to_owned());
+    let mut src = declaration(CSSPropertyEnum::Unknown, "url(a.ttf)");
+    src.property_id.unknown_name = Some("src".to_owned());
     let info = style_info(vec![(
       0,
       StyleSheet {
         imports: vec![],
         rules: vec![Rule {
-          kind: RuleKind::FontFace,
-          prelude: RulePrelude { selectors: vec![] },
-          declaration_block: DeclarationBlock {
-            declarations: vec![declaration(CssPropertyId::FontFamily, "Custom"), src],
+          rule_type: RuleType::FontFace,
+          prelude: RulePrelude {
+            selector_list: vec![],
           },
-          children: vec![],
+          declaration_block: DeclarationBlock {
+            declarations: vec![declaration(CSSPropertyEnum::FontFamily, "Custom"), src],
+          },
+          nested_rules: vec![],
         }],
       },
     )]);
 
     assert_eq!(
-      to_preparsed_style_sheet(&info).rules,
+      lower(&info).rules,
       vec![PreparsedRule::FontFace {
         descriptors: "font-family:Custom;src:url(a.ttf);".to_owned(),
       }]
@@ -568,15 +658,14 @@ mod tests {
         rules: vec![style_rule(
           vec![class_selector("a")],
           vec![
-            declaration(CssPropertyId::Unknown, "1"),
-            declaration(CssPropertyId::Color, "red"),
+            declaration(CSSPropertyEnum::Unknown, "1"),
+            declaration(CSSPropertyEnum::Color, "red"),
           ],
         )],
       },
     )]);
 
-    let PreparsedRule::Style { declarations, .. } = &to_preparsed_style_sheet(&info).rules[0]
-    else {
+    let PreparsedRule::Style { declarations, .. } = &lower(&info).rules[0] else {
       panic!("a style rule");
     };
     assert_eq!(declarations.len(), 1);
@@ -590,9 +679,9 @@ mod tests {
       value: value.to_owned(),
     };
     let space = || token(token_types::WHITESPACE_TOKEN, " ");
-    let named = |name: &str, value_tokens: Vec<ValueToken>| ParsedDeclaration {
-      property: CssProperty::from_name(name),
-      value_tokens,
+    let named = |name: &str, value_token_list: Vec<ValueToken>| ParsedDeclaration {
+      property_id: name.into(),
+      value_token_list,
       is_important: false,
     };
     let declarations = vec![
@@ -645,8 +734,7 @@ mod tests {
       },
     )]);
 
-    let PreparsedRule::Style { declarations, .. } = &to_preparsed_style_sheet(&info).rules[0]
-    else {
+    let PreparsedRule::Style { declarations, .. } = &lower(&info).rules[0] else {
       panic!("a style rule");
     };
     assert_eq!(
@@ -663,8 +751,8 @@ mod tests {
 
   #[test]
   fn an_important_declaration_survives_lowering() {
-    let mut marked = declaration(CssPropertyId::Color, "");
-    marked.value_tokens = vec![
+    let mut marked = declaration(CSSPropertyEnum::Color, "");
+    marked.value_token_list = vec![
       ValueToken {
         token_type: token_types::IDENT_TOKEN,
         value: "red".to_owned(),
@@ -690,8 +778,7 @@ mod tests {
       },
     )]);
 
-    let PreparsedRule::Style { declarations, .. } = &to_preparsed_style_sheet(&info).rules[0]
-    else {
+    let PreparsedRule::Style { declarations, .. } = &lower(&info).rules[0] else {
       panic!("a style rule");
     };
     assert_eq!(declarations[0], important("color", "red"));
@@ -703,7 +790,7 @@ mod tests {
       imports,
       rules: vec![style_rule(
         vec![class_selector(class)],
-        vec![declaration(CssPropertyId::Color, class)],
+        vec![declaration(CSSPropertyEnum::Color, class)],
       )],
     };
     let info = style_info(vec![
@@ -712,7 +799,7 @@ mod tests {
       (2, fragment(vec![], "base")),
     ]);
 
-    let selectors: Vec<String> = to_preparsed_style_sheet(&info)
+    let selectors: Vec<String> = lower(&info)
       .rules
       .into_iter()
       .map(|rule| match rule {
@@ -729,7 +816,7 @@ mod tests {
       imports: vec![],
       rules: vec![style_rule(
         vec![class_selector(class)],
-        vec![declaration(CssPropertyId::Color, "red")],
+        vec![declaration(CSSPropertyEnum::Color, "red")],
       )],
     };
     let info = style_info(vec![
@@ -738,7 +825,7 @@ mod tests {
       (3, fragment("three")),
     ]);
 
-    let selectors: Vec<String> = to_preparsed_style_sheet(&info)
+    let selectors: Vec<String> = lower(&info)
       .rules
       .into_iter()
       .map(|rule| match rule {
@@ -772,13 +859,13 @@ mod tests {
           imports: vec![],
           rules: vec![style_rule(
             vec![class_selector("a")],
-            vec![declaration(CssPropertyId::Color, "red")],
+            vec![declaration(CSSPropertyEnum::Color, "red")],
           )],
         },
       ),
     ]);
 
-    assert_eq!(to_preparsed_style_sheet(&info).rules.len(), 1);
+    assert_eq!(lower(&info).rules.len(), 1);
   }
 
   fn order_of(fragments: &[(i32, &[i32])]) -> Vec<i32> {
@@ -788,7 +875,7 @@ mod tests {
         .map(|(id, imports)| (*id, sheet(imports.to_vec(), vec![])))
         .collect(),
     );
-    fragment_order(&info)
+    read(&info, fragment_order)
   }
 
   #[test]
@@ -824,7 +911,10 @@ mod tests {
         .map(|(id, imports)| (id, sheet(imports, vec![])))
         .collect(),
     );
-    assert_eq!(fragment_order(&info), (0..count).rev().collect::<Vec<_>>());
+    assert_eq!(
+      read(&info, fragment_order),
+      (0..count).rev().collect::<Vec<_>>()
+    );
   }
 
   #[test]
@@ -833,7 +923,7 @@ mod tests {
       imports,
       rules: vec![style_rule(
         vec![class_selector(class)],
-        vec![declaration(CssPropertyId::Color, "red")],
+        vec![declaration(CSSPropertyEnum::Color, "red")],
       )],
     };
     let info = style_info(vec![
@@ -841,7 +931,7 @@ mod tests {
       (1, fragment(vec![0], "b")),
     ]);
 
-    assert_eq!(to_preparsed_style_sheet(&info).rules.len(), 2);
+    assert_eq!(lower(&info).rules.len(), 2);
   }
 
   #[test]
@@ -853,7 +943,7 @@ mod tests {
           imports: vec![1, 1],
           rules: vec![style_rule(
             vec![class_selector("importer")],
-            vec![declaration(CssPropertyId::Color, "red")],
+            vec![declaration(CSSPropertyEnum::Color, "red")],
           )],
         },
       ),
@@ -863,13 +953,13 @@ mod tests {
           imports: vec![],
           rules: vec![style_rule(
             vec![class_selector("base")],
-            vec![declaration(CssPropertyId::Color, "red")],
+            vec![declaration(CSSPropertyEnum::Color, "red")],
           )],
         },
       ),
     ]);
 
-    let selectors: Vec<String> = to_preparsed_style_sheet(&info)
+    let selectors: Vec<String> = lower(&info)
       .rules
       .into_iter()
       .map(|rule| match rule {
@@ -880,12 +970,12 @@ mod tests {
     assert_eq!(selectors, [".base", ".importer"]);
   }
 
-  fn selector(components: &[(SimpleSelectorKind, &str)]) -> Selector {
+  fn selector(components: &[(OneSimpleSelectorType, &str)]) -> Selector {
     Selector {
-      components: components
+      simple_selectors: components
         .iter()
-        .map(|(kind, value)| SimpleSelector {
-          kind: *kind,
+        .map(|(kind, value)| OneSimpleSelector {
+          selector_type: kind.clone(),
           value: (*value).to_owned(),
         })
         .collect(),
@@ -897,11 +987,11 @@ mod tests {
   }
 
   fn red(selectors: Vec<Selector>) -> Rule {
-    style_rule(selectors, vec![declaration(CssPropertyId::Color, "red")])
+    style_rule(selectors, vec![declaration(CSSPropertyEnum::Color, "red")])
   }
 
-  fn lowered(info: &StyleInfo) -> Vec<String> {
-    to_preparsed_style_sheet(info)
+  fn lowered(info: &RawStyleInfo) -> Vec<String> {
+    lower(info)
       .rules
       .into_iter()
       .map(|rule| match rule {
@@ -920,7 +1010,7 @@ mod tests {
       .collect()
   }
 
-  fn scoped_once(components: &[(SimpleSelectorKind, &str)]) -> String {
+  fn scoped_once(components: &[(OneSimpleSelectorType, &str)]) -> String {
     let info = style_info(vec![(
       1,
       sheet(vec![], vec![red(vec![selector(components)])]),
@@ -930,7 +1020,7 @@ mod tests {
 
   #[test]
   fn importers_are_the_transitive_closure_plus_the_fragment_itself() {
-    use SimpleSelectorKind::Class;
+    use OneSimpleSelectorType::ClassSelector as Class;
     let info = style_info(vec![
       (0, sheet(vec![], vec![red(vec![selector(&[(Class, "g")])])])),
       (1, sheet(vec![2, 0], vec![])),
@@ -948,7 +1038,7 @@ mod tests {
 
   #[test]
   fn the_guard_ends_the_subject_compound() {
-    use SimpleSelectorKind::{Class, Combinator, Type};
+    use OneSimpleSelectorType::{ClassSelector as Class, Combinator, TypeSelector as Type};
     assert_eq!(
       scoped_once(&[(Class, "card"), (Combinator, ">"), (Type, "view")]),
       r#".card > view:where([l-css-id="1"])"#
@@ -972,7 +1062,10 @@ mod tests {
 
   #[test]
   fn a_pseudo_class_stays_before_the_guard_and_a_pseudo_element_after_it() {
-    use SimpleSelectorKind::{Class, PseudoClass, PseudoElement};
+    use OneSimpleSelectorType::{
+      ClassSelector as Class, PseudoClassSelector as PseudoClass,
+      PseudoElementSelector as PseudoElement,
+    };
     assert_eq!(
       scoped_once(&[(Class, "a"), (PseudoClass, "hover")]),
       r#".a:hover:where([l-css-id="1"])"#
@@ -989,7 +1082,9 @@ mod tests {
 
   #[test]
   fn a_bare_pseudo_element_subject_guards_the_compound_before_it() {
-    use SimpleSelectorKind::{Class, Combinator, PseudoElement};
+    use OneSimpleSelectorType::{
+      ClassSelector as Class, Combinator, PseudoElementSelector as PseudoElement,
+    };
     assert_eq!(
       scoped_once(&[
         (Class, "a"),
@@ -1002,7 +1097,9 @@ mod tests {
 
   #[test]
   fn universal_and_attribute_subjects_take_the_guard() {
-    use SimpleSelectorKind::{Attribute, Type, Universal};
+    use OneSimpleSelectorType::{
+      AttributeSelector as Attribute, TypeSelector as Type, UniversalSelector as Universal,
+    };
     assert_eq!(
       scoped_once(&[(Universal, "")]),
       r#"*:where([l-css-id="1"])"#
@@ -1019,7 +1116,7 @@ mod tests {
 
   #[test]
   fn a_selector_list_coalesces_importers_into_one_where_per_selector() {
-    use SimpleSelectorKind::Class;
+    use OneSimpleSelectorType::ClassSelector as Class;
     let info = style_info(vec![
       (
         1,
@@ -1044,7 +1141,10 @@ mod tests {
 
   #[test]
   fn multi_importer_guard_precedes_trailing_pseudo_elements() {
-    use SimpleSelectorKind::{Class, Combinator, PseudoClass, PseudoElement, Type};
+    use OneSimpleSelectorType::{
+      ClassSelector as Class, Combinator, PseudoClassSelector as PseudoClass,
+      PseudoElementSelector as PseudoElement, TypeSelector as Type,
+    };
     let info = style_info(vec![
       (
         1,
@@ -1079,7 +1179,7 @@ mod tests {
 
   #[test]
   fn an_import_cycle_scopes_each_member_for_both() {
-    use SimpleSelectorKind::Class;
+    use OneSimpleSelectorType::ClassSelector as Class;
     let info = style_info(vec![
       (
         1,
@@ -1101,7 +1201,7 @@ mod tests {
 
   #[test]
   fn a_fragment_importing_only_the_global_one() {
-    use SimpleSelectorKind::Class;
+    use OneSimpleSelectorType::ClassSelector as Class;
     let info = style_info(vec![
       (0, sheet(vec![], vec![red(vec![selector(&[(Class, "g")])])])),
       (
@@ -1115,25 +1215,27 @@ mod tests {
   #[test]
   fn keyframes_and_font_faces_stay_global() {
     let keyframes = Rule {
-      kind: RuleKind::Keyframes,
+      rule_type: RuleType::KeyFrames,
       prelude: RulePrelude {
-        selectors: vec![text_selector("spin")],
+        selector_list: vec![text_selector("spin")],
       },
       declaration_block: DeclarationBlock {
         declarations: vec![],
       },
-      children: vec![style_rule(
+      nested_rules: vec![style_rule(
         vec![text_selector("to")],
-        vec![declaration(CssPropertyId::Opacity, "1")],
+        vec![declaration(CSSPropertyEnum::Opacity, "1")],
       )],
     };
     let font_face = Rule {
-      kind: RuleKind::FontFace,
-      prelude: RulePrelude { selectors: vec![] },
-      declaration_block: DeclarationBlock {
-        declarations: vec![declaration(CssPropertyId::FontFamily, "Custom")],
+      rule_type: RuleType::FontFace,
+      prelude: RulePrelude {
+        selector_list: vec![],
       },
-      children: vec![],
+      declaration_block: DeclarationBlock {
+        declarations: vec![declaration(CSSPropertyEnum::FontFamily, "Custom")],
+      },
+      nested_rules: vec![],
     };
     let info = style_info(vec![
       (1, sheet(vec![], vec![keyframes, font_face])),
@@ -1145,7 +1247,7 @@ mod tests {
     );
   }
 
-  fn unscoped(components: &[(SimpleSelectorKind, &str)]) -> String {
+  fn unscoped(components: &[(OneSimpleSelectorType, &str)]) -> String {
     let info = style_info(vec![(
       0,
       sheet(vec![], vec![red(vec![selector(components)])]),
@@ -1155,7 +1257,9 @@ mod tests {
 
   #[test]
   fn the_type_selector_svg_is_written_as_lynx_svg() {
-    use SimpleSelectorKind::{Class, Combinator, PseudoClass, Type};
+    use OneSimpleSelectorType::{
+      ClassSelector as Class, Combinator, PseudoClassSelector as PseudoClass, TypeSelector as Type,
+    };
     assert_eq!(unscoped(&[(Type, "svg")]), "lynx-svg");
     assert_eq!(
       unscoped(&[(Type, "svg"), (Class, "icon"), (PseudoClass, "hover")]),
@@ -1173,7 +1277,9 @@ mod tests {
 
   #[test]
   fn the_type_selectors_input_and_textarea_are_written_as_the_fields() {
-    use SimpleSelectorKind::{Class, Combinator, PseudoClass, Type};
+    use OneSimpleSelectorType::{
+      ClassSelector as Class, Combinator, PseudoClassSelector as PseudoClass, TypeSelector as Type,
+    };
     assert_eq!(unscoped(&[(Type, "input")]), "x-input");
     assert_eq!(unscoped(&[(Type, "textarea")]), "x-textarea");
     assert_eq!(
@@ -1195,12 +1301,145 @@ mod tests {
 
   #[test]
   fn nothing_but_the_type_selector_svg_is_renamed() {
-    use SimpleSelectorKind::{Attribute, Class, Id, PseudoClass, Type};
+    use OneSimpleSelectorType::{
+      AttributeSelector as Attribute, ClassSelector as Class, IdSelector as Id,
+      PseudoClassSelector as PseudoClass, TypeSelector as Type,
+    };
     assert_eq!(unscoped(&[(Class, "svg")]), ".svg");
     assert_eq!(unscoped(&[(Id, "svg")]), "#svg");
     assert_eq!(unscoped(&[(Attribute, "[svg]")]), "[svg]");
     assert_eq!(unscoped(&[(PseudoClass, "not(svg)")]), ":not(svg)");
     assert_eq!(unscoped(&[(Type, "x-svg")]), "x-svg");
     assert_eq!(unscoped(&[(Type, "view")]), "view");
+  }
+
+  #[test]
+  fn selector_text_keeps_the_encoder_shapes() {
+    use OneSimpleSelectorType::{
+      AttributeSelector, ClassSelector, Combinator, IdSelector, PseudoClassSelector,
+      PseudoElementSelector, TypeSelector,
+    };
+    assert_eq!(
+      unscoped(&[
+        (ClassSelector, "card"),
+        (Combinator, " "),
+        (TypeSelector, "view"),
+        (AttributeSelector, "[type=submit]"),
+        (PseudoClassSelector, "nth-child(4n+1)"),
+      ]),
+      ".card view[type=submit]:nth-child(4n+1)"
+    );
+    assert_eq!(
+      unscoped(&[
+        (IdSelector, "a"),
+        (Combinator, ">"),
+        (PseudoElementSelector, "placeholder"),
+      ]),
+      "#a > ::placeholder"
+    );
+  }
+
+  fn valued(tokens: &[(u8, &str)]) -> ParsedDeclaration {
+    ParsedDeclaration {
+      property_id: CSSPropertyEnum::Color.into(),
+      value_token_list: tokens
+        .iter()
+        .map(|(token_type, value)| ValueToken {
+          token_type: *token_type,
+          value: (*value).to_owned(),
+        })
+        .collect(),
+      is_important: false,
+    }
+  }
+
+  const WS: u8 = token_types::WHITESPACE_TOKEN;
+  const IDENT: u8 = token_types::IDENT_TOKEN;
+  const BANG: u8 = token_types::DELIM_TOKEN;
+  const STRING: u8 = token_types::STRING_TOKEN;
+  const COMMENT: u8 = token_types::COMMENT_TOKEN;
+
+  fn lowered_value(declaration: ParsedDeclaration) -> (String, bool) {
+    let info = style_info(vec![(
+      0,
+      sheet(
+        vec![],
+        vec![style_rule(vec![class_selector("a")], vec![declaration])],
+      ),
+    )]);
+    let rules = lower(&info).rules;
+    let [PreparsedRule::Style { declarations, .. }] = &rules[..] else {
+      panic!("one style rule");
+    };
+    (declarations[0].value.clone(), declarations[0].important)
+  }
+
+  #[test]
+  fn a_trailing_important_marker_is_split_off_the_value() {
+    let declaration = valued(&[(IDENT, "red"), (WS, " "), (BANG, "!"), (IDENT, "important")]);
+    assert_eq!(lowered_value(declaration), ("red".to_owned(), true));
+  }
+
+  #[test]
+  fn the_marker_is_recognized_without_whitespace_and_in_any_case() {
+    for tokens in [
+      vec![(IDENT, "red"), (BANG, "!"), (IDENT, "important")],
+      vec![(IDENT, "red"), (WS, " "), (BANG, "!"), (IDENT, "IMPORTANT")],
+      vec![
+        (IDENT, "red"),
+        (WS, " "),
+        (BANG, "!"),
+        (WS, " "),
+        (IDENT, "Important"),
+      ],
+      vec![
+        (IDENT, "red"),
+        (COMMENT, "/* x */"),
+        (BANG, "!"),
+        (IDENT, "important"),
+      ],
+    ] {
+      assert_eq!(
+        lowered_value(valued(&tokens)),
+        ("red".to_owned(), true),
+        "{tokens:?}"
+      );
+    }
+  }
+
+  #[test]
+  fn a_value_that_only_looks_like_the_marker_is_left_alone() {
+    let keyword = valued(&[(IDENT, "important")]);
+    assert_eq!(lowered_value(keyword), ("important".to_owned(), false));
+
+    let quoted = valued(&[(STRING, "\"x !important\"")]);
+    assert_eq!(
+      lowered_value(quoted),
+      ("\"x !important\"".to_owned(), false)
+    );
+  }
+
+  #[test]
+  fn a_non_ascii_space_stays_part_of_the_value() {
+    let declaration = valued(&[
+      (IDENT, "red\u{a0}"),
+      (WS, " "),
+      (BANG, "!"),
+      (IDENT, "important"),
+    ]);
+    assert_eq!(lowered_value(declaration), ("red\u{a0}".to_owned(), true));
+  }
+
+  #[test]
+  fn the_wire_flag_is_still_honored_when_it_is_set() {
+    let mut declaration = valued(&[(IDENT, "red")]);
+    declaration.is_important = true;
+    assert_eq!(lowered_value(declaration), ("red".to_owned(), true));
+  }
+
+  #[test]
+  fn a_value_that_is_only_a_marker_leaves_an_empty_value() {
+    let declaration = valued(&[(BANG, "!"), (IDENT, "important")]);
+    assert_eq!(lowered_value(declaration), (String::new(), true));
   }
 }

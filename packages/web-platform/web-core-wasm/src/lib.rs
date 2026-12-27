@@ -15,8 +15,8 @@
 //! The wire format is defined once, in `docs/ui-ops.md`, and both the Rust
 //! writer here and the TypeScript reader in `ts/ops.ts` follow it.
 //!
-//! `engine` is the engine over a `web_core_engine` document; `bundle` decodes a
-//! `.web.bundle`; `realm` is what the main-thread
+//! `engine` is the engine over a `web_core_engine` document; `bundle` decodes the
+//! sections of a `.web.bundle`; `realm` is what the main-thread
 //! script realm's host members need beyond the document (the card's function
 //! bodies and boot text, the document claim, the open dispatches);
 //! `binding` exposes them to the engine's program and is compiled only for

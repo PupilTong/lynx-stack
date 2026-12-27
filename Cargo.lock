@@ -6520,7 +6520,6 @@ dependencies = [
 name = "web-core-wasm"
 version = "0.0.0"
 dependencies = [
- "bytecheck",
  "cssparser",
  "rkyv",
  "rustc-hash",
@@ -6531,6 +6530,7 @@ dependencies = [
  "url",
  "wasm-bindgen",
  "web-core-engine",
+ "web-core-style-info",
 ]
 
 [[package]]

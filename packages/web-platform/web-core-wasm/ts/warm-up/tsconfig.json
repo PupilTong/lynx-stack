@@ -13,5 +13,10 @@
     "rootDir": "..",
     "outDir": "../../dist/types",
   },
-  "files": ["index.ts", "files.d.ts", "../engine/web_core_wasm.d.ts"],
+  "files": [
+    "index.ts",
+    "files.d.ts",
+    "../runtime/protocol.ts",
+    "../engine/web_core_wasm.d.ts",
+  ],
 }

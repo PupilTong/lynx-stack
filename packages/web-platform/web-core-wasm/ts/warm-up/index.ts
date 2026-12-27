@@ -7,8 +7,8 @@
 //
 // The calls are those a card's boot makes, in its order: the engine, a font,
 // the bundle, the page, then a flush each for a box, a styled box in it, a
-// text and a scroller with a picture. The card is `card.xml`, a bundle by the
-// time the program is built, and the font is Ahem, a file of 22 KB. Both are
+// text and a scroller with a picture. The card is `card.xml`, the sections of a
+// bundle by the time the program is built, and the font is Ahem, a file of 22 KB. Both are
 // in the program, so the sample makes no request. The font covers all of the
 // sample's text, so no fallback font is asked for and no missing one is
 // reported; what the engine asks is dropped here. Ahem has no kerning or
@@ -31,7 +31,15 @@ function warmUp(module: WebAssembly.Module): void {
   const engine = new Engine(400, 800, 1, true);
   engine.registerFont('Ahem', new FontFile(font));
   engine.setBaseUrl(URL_OF_SAMPLE);
-  engine.loadBundle(bundle, URL_OF_SAMPLE);
+  engine.loadBundle(
+    URL_OF_SAMPLE,
+    bundle.config,
+    bundle.styleInfo,
+    bundle.customSectionsStyleInfo,
+    bundle.lepusCode,
+    bundle.manifest,
+    bundle.customSections,
+  );
   engine.takeBackgroundBodies();
   engine.bootText(1, 400, 800);
   engine.mainThreadBody(URL_OF_SAMPLE);

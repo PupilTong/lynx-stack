@@ -30,6 +30,7 @@
     "build:wasm": "bash ../web-core-style-engine/scripts/prepare-stylo.sh && node scripts/build-wasm.ts",
     "check:applier": "node scripts/applier-check.ts",
     "check:audio": "node scripts/audio-check.ts",
+    "check:bundle": "node scripts/bundle-check.ts",
     "check:card": "node scripts/card-check.ts",
     "check:engine-realm": "node scripts/engine-realm-check.ts",
     "check:exported-animations": "node scripts/exported-animations-check.ts",
@@ -46,8 +47,10 @@
     "test:builtins": "rstest run",
     "test:type": "tsc -b"
   },
+  "dependencies": {
+    "@lynx-js/web-core": "workspace:*"
+  },
   "devDependencies": {
-    "@lynx-js/web-core": "workspace:*",
     "@lynx-js/web-core-wasm-fixtures": "workspace:*",
     "@rstest/core": "catalog:rstest",
     "@types/node": "^26.6.11",

@@ -29,7 +29,6 @@
     "client/index.ts",
     "client/lynx-view.ts",
     "client/instance.ts",
-    "client/fetch-event.ts",
     "client/document-style.ts",
     "client/types.ts",
     "runtime/index.ts",
@@ -62,5 +61,6 @@
     "runtime/font-file.ts",
     "runtime/fonts.ts",
     "runtime/protocol.ts",
+    "runtime/resource-loader.ts",
   ],
 }

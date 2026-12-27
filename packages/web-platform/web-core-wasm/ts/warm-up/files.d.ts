@@ -10,7 +10,7 @@ declare module '*.ttf' {
 }
 
 declare module '*.xml' {
-  /** The `.web.bundle` the file was encoded as. */
-  const bytes: Uint8Array<ArrayBuffer>;
-  export default bytes;
+  /** The sections of the `.web.bundle` the file was encoded as. */
+  const bundle: import('../runtime/protocol.ts').BundleSections;
+  export default bundle;
 }

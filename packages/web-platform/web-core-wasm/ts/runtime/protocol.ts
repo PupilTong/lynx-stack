@@ -23,11 +23,12 @@
 //
 // What a realm loads after boot (a lazy or external bundle, a split chunk)
 // is fetched by the instance, which dispatches the element's `fetch` event,
-// and answered by message (`LoadMessage`, `LoadedMessage`), on the channel of
-// the realm that asked. A bundle is the engine's to ask for and to decode
-// whichever realm wanted it, so the BTS asks the engine (`BackgroundToEngine`'s
-// `fetch`) and hears back on the port, where the container's bodies arrive
-// first.
+// and answered by message, on the channel of the realm that asked: a script
+// with `LoadMessage` and `LoadedMessage`, a bundle, taken apart into its
+// sections, with `LoadBundleMessage` and `BundleLoadedMessage`. A bundle is the
+// engine's to ask for whichever realm wanted it, so the BTS asks the engine
+// (`BackgroundToEngine`'s `fetch`) and hears back on the port, where the
+// container's bodies arrive first.
 //
 // The set is shaped for the engine and the script runtimes, which add
 // members and message kinds here rather than a second channel; the engine
@@ -135,6 +136,20 @@ export interface I18nResource {
 }
 
 /**
+ * What the engine reads of a bundle, each part absent when the bundle has no
+ * such section: the page configuration as JSON text, and the other sections as
+ * the bytes the bundle has (`resource-loader.ts`).
+ */
+export interface BundleSections {
+  config?: string;
+  styleInfo?: Uint8Array;
+  customSectionsStyleInfo?: Uint8Array;
+  lepusCode?: Uint8Array;
+  manifest?: Uint8Array;
+  customSections?: Uint8Array;
+}
+
+/**
  * Starts the card, after every `font` message. `background` is the engine's end
  * of the channel to the BTS Worker.
  */
@@ -150,8 +165,8 @@ export interface StartMessage {
    * styles are a `<style>` in the page.
    */
   baseUrl: string;
-  /** The bytes of the card's bundle. */
-  bundle: ArrayBuffer;
+  /** The card's bundle. */
+  bundle: BundleSections;
   background: MessagePort;
   screen: ScreenMetrics;
   initData: unknown;
@@ -388,7 +403,7 @@ export interface GlobalEventMessage {
 }
 
 /**
- * Asks the main thread for the bytes at `url`, an absolute URL. `id` matches
+ * Asks the main thread for the script at `url`, an absolute URL. `id` matches
  * the answer; each realm numbers its own.
  */
 export interface LoadMessage {
@@ -405,6 +420,19 @@ export interface LoadedMessage {
   type: 'loaded';
   id: number;
   answer: { url: string; bytes: ArrayBuffer } | { error: string };
+}
+
+/** Asks the main thread for the bundle at `url`, an absolute URL no other request is waiting for. */
+export interface LoadBundleMessage {
+  type: 'loadBundle';
+  url: string;
+}
+
+/** The answer to the `loadBundle` of `url`: the bundle, or the failure's text. */
+export interface BundleLoadedMessage {
+  type: 'bundleLoaded';
+  url: string;
+  answer: { bundle: BundleSections } | { error: string };
 }
 
 /** The answer to `elementRect` number `id`. */
@@ -466,6 +494,7 @@ export type MainToEngine =
   | UpdateI18nResourcesMessage
   | GlobalEventMessage
   | LoadedMessage
+  | BundleLoadedMessage
   | ElementRectResultMessage
   | MethodAnsweredMessage
   | DisposeMessage;
@@ -658,6 +687,7 @@ export type EngineToMain =
   | ScriptErrorMessage
   | UpdatedMessage
   | LoadMessage
+  | LoadBundleMessage
   | DisposedMessage
   | TerminateBackgroundMessage
   | SwitchExposureMessage

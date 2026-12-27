@@ -18,8 +18,8 @@
 // The boot is over in the task that began it. After an engine error the program
 // reports it once and ignores the rest.
 //
-// `start` carries the bundle's bytes and the port to the BTS Worker. The engine
-// decodes the bundle once and mounts its sheets; the background function bodies
+// `start` carries the bundle's sections and the port to the BTS Worker. The engine
+// decodes them once and mounts its sheets; the background function bodies
 // go to the BTS before anything else on that port, so the BTS answers its loads
 // from memory. Then the realm is evaluated and boots: the card's entry runs,
 // the BTS is connected and the first screen is flushed. Messages the BTS sends
@@ -54,6 +54,7 @@ import './page-errors.ts';
 import type { Engine } from '../engine/web_core_wasm.js';
 import type {
   BackgroundToEngine,
+  BundleLoadedMessage,
   ConnectEngine,
   DisposeMessage,
   ElementRectResultMessage,
@@ -74,6 +75,7 @@ import { context } from './host/context.ts';
 import { installI18n, updateI18nResources } from './i18n.ts';
 import {
   answerBackgroundFetch,
+  bundleLoaded,
   deliverBackground,
   deliverIntersections,
   dispatchExposureRecords,
@@ -326,7 +328,16 @@ async function start(message: StartMessage): Promise<void> {
     message.timelines.view,
   );
   created.setBaseUrl(message.baseUrl);
-  created.loadBundle(new Uint8Array(message.bundle), message.cardUrl);
+  const { bundle } = message;
+  created.loadBundle(
+    message.cardUrl,
+    bundle.config,
+    bundle.styleInfo,
+    bundle.customSectionsStyleInfo,
+    bundle.lepusCode,
+    bundle.manifest,
+    bundle.customSections,
+  );
   if (message.injectedStyle !== '') {
     created.adoptInjectedStyle(message.injectedStyle);
   }
@@ -361,6 +372,7 @@ async function start(message: StartMessage): Promise<void> {
 type Queued = Exclude<
   MainToEngine,
   | LoadedMessage
+  | BundleLoadedMessage
   | ElementRectResultMessage
   | MethodAnsweredMessage
   | DisposeMessage
@@ -462,6 +474,9 @@ function receive(message: MainToEngine): void {
   switch (message.type) {
     case 'loaded':
       if (!failed) loaded(message);
+      return;
+    case 'bundleLoaded':
+      if (!failed) bundleLoaded(message);
       return;
     case 'elementRectResult':
       if (!failed) elementRectAnswered(message);

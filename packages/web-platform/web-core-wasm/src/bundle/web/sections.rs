@@ -65,6 +65,12 @@ pub(super) fn decode_utf16_json(
   bytes: &[u8],
   section: &'static str,
 ) -> Result<serde_json::Value, DecodeError> {
-  let text = decode_utf16_text(bytes, section)?;
-  serde_json::from_str(&text).map_err(|source| DecodeError::Json { section, source })
+  decode_json(&decode_utf16_text(bytes, section)?, section)
+}
+
+pub(super) fn decode_json(
+  text: &str,
+  section: &'static str,
+) -> Result<serde_json::Value, DecodeError> {
+  serde_json::from_str(text).map_err(|source| DecodeError::Json { section, source })
 }

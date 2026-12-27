@@ -17,11 +17,10 @@
 //! once (`ts/engine-realm/host/host.ts`), so nothing here is ever replaced and the
 //! sections of every container share one map.
 //!
-//! Bytes that are no web bundle install nothing and are no error: the fetch
-//! succeeded, and a load of a section under that URL finds none. A container's page
-//! configuration and `StyleInfo` are not read: page policy is the card's,
-//! and a fetched container's CSS applies when a script adopts one of its
-//! named sheets.
+//! A container's page
+//! configuration and `StyleInfo` are decoded and not kept: page policy is the
+//! card's, and a fetched container's CSS applies when a script adopts one of
+//! its named sheets.
 //!
 //! The boot text is `web_core_engine::lynx::page`'s `boot_module`, written with the bundle's page configuration, the screen the main thread
 //! measured, the entry's URL and the BTS boot's URL.
@@ -33,8 +32,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::bundle::FunctionBodyTable;
 use crate::bundle::section_url::{bundle_style_url, named_style_url};
-use crate::bundle::{FunctionBodyTable, web};
+use crate::bundle::web::{self, BundleSections};
 use rustc_hash::FxHashMap;
 use url::Url;
 use web_core_engine::lynx::page::script::{BootModule, boot_module};
@@ -105,17 +105,14 @@ impl CardSources {
   pub(crate) fn install_container(
     &mut self,
     url: &Url,
-    bytes: &[u8],
+    sections: &BundleSections,
   ) -> Result<Vec<(Url, String)>, String> {
-    if !web::looks_like_web_bundle(bytes) {
-      return Ok(Vec::new());
-    }
     let template =
-      web::decode(bytes).map_err(|error| format!("{url} could not be decoded: {error}"))?;
+      web::decode(sections).map_err(|error| format!("{url} could not be decoded: {error}"))?;
     let table = template
       .function_body_table(url)
       .map_err(|conflict| conflict.to_string())?;
-    self.hold(url, table.main_thread, template.named_style_sheets());
+    self.hold(url, table.main_thread, template.named_style_sheets);
     Ok(table.background)
   }
 

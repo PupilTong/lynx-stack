@@ -19,6 +19,8 @@
         "../web-core-style-engine/patches/**",
         "../web-core-style-engine/scripts/**",
         "../web-core-style-engine/src/**",
+        "../web-core-style-info/Cargo.toml",
+        "../web-core-style-info/src/**",
         "$TURBO_ROOT$/vendor/stylo/Cargo.toml",
         "$TURBO_ROOT$/rust-toolchain.toml",
         "$TURBO_ROOT$/Cargo.toml",
@@ -31,6 +33,7 @@
       "inputs": [
         "ts/**",
         "scripts/build*.ts",
+        "scripts/bundle-sections.ts",
         "tsconfig*.json",
         "package.json",
         "../web-core-layout/tests/fixtures/Ahem*"

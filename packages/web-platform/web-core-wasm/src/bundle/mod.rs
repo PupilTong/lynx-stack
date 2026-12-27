@@ -2,13 +2,13 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! Decode the Lynx web binary template (`.web.bundle`) into what a runtime
+//! Decode the sections of a Lynx web binary template (`.web.bundle`) into what a runtime
 //! mounts and runs: the page's configuration, its style sheets in the
 //! engine's pre-parsed vocabulary, and each script section as a function body
 //! under the URL it is loaded by.
 //!
-//! The style sections use the rkyv 0.7 wire model. This module does no
-//! IO and launches no view.
+//! The model of the style sections is `web-core-style-info`'s. This module does
+//! no IO and launches no view.
 #![deny(unsafe_code)]
 #![warn(clippy::undocumented_unsafe_blocks)]
 

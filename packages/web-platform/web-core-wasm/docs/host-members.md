@@ -181,14 +181,26 @@ goes on otherwise: a synchronous load of a URL outside every installed container
 
 ## Loads
 
-What a card loads after boot is fetched by the instance, which dispatches the
-element's `fetch` event, through the function that fetched the card's bundle
-(`fetchBytes`, `ts/runtime/instance.ts`): a realm posts `load`, and `loaded`
-answers with the body and the URL that answered.
+What a card loads is fetched for its element, whose `fetch` event is dispatched
+first (`ts/runtime/resource-loader.ts`): a bundle by the document's decode worker,
+which takes it apart, a script on the main thread. A realm posts `loadBundle` for
+the one and `load` for the other, and `bundleLoaded` or `loaded` answers. The
+card's own bundle is loaded in the same way and its sections go to the engine with
+`start`.
 
+- **The decode worker** (`ts/decode-worker/`) is `@lynx-js/web-core/decode-worker`,
+  started by the document's first load and shared by its views. The page waits for
+  its `ready`, answers each `heartbreak`, and posts one `load` per bundle, with the
+  response of a `fetch` listener if one answered. `StyleInfo`,
+  `CustomSectionsStyleInfo`, `LepusCode` and `Manifest` are asked for as the bytes
+  the bundle has (`rawSections`), `CustomSections` always comes so, and
+  `Configurations` comes decoded and goes on as JSON text. The sections are
+  collected and given on after `done`; an `error` gives none of them. The worker
+  names a load by its URL alone, so a second load of a URL waits for the end of
+  the first. No bundle is kept after its load.
 - **A bundle** (`fetchResource`) is always asked for and installed by the
   engine. The BTS asks it with `fetch` on the port. `installContainer`
-  decodes the bytes and keeps the main-thread bodies and the named style
+  decodes the sections and keeps the main-thread bodies and the named style
   sheets by URL; the background bodies go to the BTS as `container`; only
   then does either realm's future settle, so a script that goes on finds the
   container's sections in both realms, whichever realm asked. Overlapping
@@ -197,8 +209,8 @@ answers with the body and the URL that answered.
   start, so a card that fetches itself makes no request; web-core answers it
   from the map its template manager also loaded the card into
   (`TemplateManager.ts:65-75`), whose key is the URL as it was written, where
-  the resolved URL is compared here. A failure is not remembered. Bytes that are
-  not a web bundle are a successful fetch that installs nothing.
+  the resolved URL is compared here. A failure is not remembered. A file
+  that is no bundle is a failed load.
 - **A script** (`requestModule`, a split chunk) is asked for by the realm
   that runs it. It is compiled in its delivery and not kept here; `web-core-wasm:module`
   keeps the module.

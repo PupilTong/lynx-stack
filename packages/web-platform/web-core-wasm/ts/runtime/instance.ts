@@ -12,10 +12,10 @@
 // engine is on this thread, and the two exchange only the messages of
 // `protocol.ts`, so neither runs inside the other (`microtask-delivery.ts`).
 //
-// Every resource a card's scripts load is fetched here, through the
-// element's `fetch` event or with `fetch`. The bundle is requested while the
-// engine's realm is made and its bytes go with `start`, so every synchronous
-// load a realm makes later is answered from memory.
+// Every resource a card's scripts load is fetched for the element
+// (`resource-loader.ts`). The bundle is requested while the engine's realm is
+// made and its sections go with `start`, so every synchronous load a realm
+// makes later is answered from memory.
 //
 // A card script's error is web-core's `error` event and the card goes on; an
 // error of the engine or the applier is the same event and ends the card,
@@ -98,9 +98,10 @@ import {
   fallbackFonts,
   missingFontMessage,
 } from './fonts.ts';
-import { dispatchLynxFetchEvent } from '../client/fetch-event.ts';
+import { fetchScript, loadBundle } from './resource-loader.ts';
 import type {
   BackgroundToMain,
+  BundleLoadedMessage,
   ElementRectMessage,
   EngineToMain,
   FallbackAnsweredMessage,
@@ -126,31 +127,6 @@ function screenMetrics(config: BrowserConfig | undefined): ScreenMetrics {
     pixelWidth: config?.pixelWidth ?? screen.availWidth * pixelRatio,
     pixelHeight: config?.pixelHeight ?? screen.availHeight * pixelRatio,
   };
-}
-
-interface Fetched {
-  /** The URL that answered, `url` itself for a response a page made. */
-  url: string;
-  bytes: ArrayBuffer;
-}
-
-/** The body of the response at `url`, through the element's `fetch` event or `fetch`. */
-async function fetchBytes(host: HTMLElement, url: string): Promise<Fetched> {
-  const request = new Request(url);
-  const response =
-    await (dispatchLynxFetchEvent(host, request) ?? fetch(request));
-  if (
-    !(response instanceof Response) || response.type === 'error'
-    || response.type === 'opaque' || response.type === 'opaqueredirect'
-  ) {
-    throw new TypeError(`${url} was answered with no readable response`);
-  }
-  if (!response.ok) {
-    throw new TypeError(
-      `${url} was answered with status ${String(response.status)}`,
-    );
-  }
-  return { url: response.url || url, bytes: await response.arrayBuffer() };
 }
 
 interface Size {
@@ -392,10 +368,10 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     } as const;
     Promise.all([
       engineFonts(),
-      fetchBytes(this.#host, cardUrl),
+      loadBundle(this.#host, cardUrl),
       this.#engine.ready,
     ])
-      .then(async ([fonts, { bytes: bundle }]) => {
+      .then(async ([fonts, bundle]) => {
         if (this.#stopped) return;
         await this.#engine.takeInstance();
         if (this.#stopped) return;
@@ -577,7 +553,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     { id, url }: LoadMessage,
     reply: (message: LoadedMessage, transfer: Transferable[]) => void,
   ): void {
-    fetchBytes(this.#host, url).then(
+    fetchScript(this.#host, url).then(
       (fetched) => {
         if (!this.#stopped) {
           reply({ type: 'loaded', id, answer: fetched }, [fetched.bytes]);
@@ -593,6 +569,25 @@ export class EngineLynxViewInstance implements LynxViewInstance {
             },
           }, []);
         }
+      },
+    );
+  }
+
+  /** Loads a container a script asked for. */
+  #loadContainer(url: string): void {
+    const answer = (answer: BundleLoadedMessage['answer']): void => {
+      if (!this.#stopped) {
+        this.#engine.post({ type: 'bundleLoaded', url, answer });
+      }
+    };
+    loadBundle(this.#host, url).then(
+      (bundle) => {
+        answer({ bundle });
+      },
+      (error: unknown) => {
+        answer({
+          error: error instanceof Error ? error.message : String(error),
+        });
       },
     );
   }
@@ -750,6 +745,9 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         this.#load(message, (answer) => {
           this.#engine.post(answer);
         });
+        return;
+      case 'loadBundle':
+        this.#loadContainer(message.url);
         return;
       case 'animate':
       case 'controlAnimation':

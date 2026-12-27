@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use crate::bundle::section_url::named_style_url;
-use crate::bundle::web;
+use crate::bundle::web::{self, BundleSections};
 use smallvec::SmallVec;
 use url::Url;
 use web_core_engine::link::event::{EventDetail, ListenerKinds};
@@ -45,7 +45,7 @@ fn container() -> Url {
 
 fn sources(engine: &mut Engine) -> CardSources {
   let mut loaded = engine
-    .load_bundle(fixtures::fixture("basic-bindtap").page)
+    .load_bundle(&fixtures::sections("basic-bindtap"))
     .expect("the fixture decodes");
   let config = loaded.page_config;
   let sheets = std::mem::take(&mut loaded.named_style_sheets);
@@ -96,7 +96,7 @@ fn an_installed_container_answers_its_bodies_and_named_sheets() {
   let mut sources = sources(&mut engine);
   let url = Url::parse("https://cdn.example/lazy.bundle?v=1").unwrap();
   let background = sources
-    .install_container(&url, fixtures::fixture("css-custom-sections").page)
+    .install_container(&url, &fixtures::sections("css-custom-sections"))
     .expect("the container installs");
   let mut urls = background.iter().map(|(at, _)| at.as_str());
   let first = urls.next().expect("a background body");
@@ -120,38 +120,52 @@ fn an_installed_container_answers_its_bodies_and_named_sheets() {
 }
 
 #[test]
-fn bytes_that_are_no_container_install_nothing_and_a_broken_one_fails() {
+fn a_container_with_a_broken_section_installs_nothing() {
   let mut engine = engine();
   let mut sources = sources(&mut engine);
-  let url = Url::parse("https://cdn.example/data").unwrap();
-  assert_eq!(
-    sources.install_container(&url, b"plain text"),
-    Ok(Vec::new())
-  );
-  let page = fixtures::fixture("basic-bindtap").page;
-  let error = sources
-    .install_container(&url, &page[..page.len() / 2])
-    .unwrap_err();
-  assert!(
-    error.starts_with("https://cdn.example/data could not be decoded: "),
-    "{error}"
-  );
+  let url = Url::parse("https://cdn.example/lazy.bundle").unwrap();
+  let sections = fixtures::sections("css-custom-sections");
+  let truncated = |bytes: &Option<Vec<u8>>| {
+    let bytes = bytes.as_ref().expect("the fixture has the section");
+    Some(bytes[..bytes.len() / 2].to_vec())
+  };
+  for broken in [
+    BundleSections {
+      manifest: truncated(&sections.manifest),
+      ..sections.clone()
+    },
+    BundleSections {
+      style_info: truncated(&sections.style_info),
+      ..sections.clone()
+    },
+  ] {
+    let error = sources.install_container(&url, &broken).unwrap_err();
+    assert!(
+      error.starts_with("https://cdn.example/lazy.bundle could not be decoded: "),
+      "{error}"
+    );
+    assert!(
+      sources
+        .main_thread_body("https://cdn.example/lazy.bundle/root.js")
+        .is_none()
+    );
+  }
 }
 
 #[test]
 fn a_style_sheet_is_named_by_its_url() {
   let mut engine = engine();
   let mut sources = sources(&mut engine);
-  let named: Vec<String> = web::decode(fixtures::fixture("css-custom-sections").page)
+  let named: Vec<String> = web::decode(&fixtures::sections("css-custom-sections"))
     .unwrap()
-    .named_style_sheets()
+    .named_style_sheets
     .into_keys()
     .collect();
   let lazy = Url::parse("https://cdn.example/lazy.bundle").unwrap();
   let sheet = named_style_url(&lazy, named.first().expect("a named sheet"));
   assert!(sources.style_sheet_at(sheet.as_str()).is_none());
   sources
-    .install_container(&lazy, fixtures::fixture("css-custom-sections").page)
+    .install_container(&lazy, &fixtures::sections("css-custom-sections"))
     .unwrap();
   assert!(matches!(
     sources.style_sheet_at(sheet.as_str()),

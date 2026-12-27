@@ -1,0 +1,232 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+//
+// Checks how a bundle is loaded (`ts/runtime/resource-loader.ts` and the decode
+// worker) in headless Chrome: the request and its `fetch` event, what a load
+// answers for a bundle, for Lynx XML, and for what is neither, that a bundle
+// which breaks in a later section gives nothing, that loads of one URL do not
+// mix, and that the document has one decode worker.
+//
+// Run after `pnpm turbo build --filter @lynx-js/web-core-wasm`:
+//   node scripts/bundle-check.ts [--chrome <path>]
+
+import { encodeLynxXML } from '@lynx-js/web-core/encode';
+
+import { bundleSections } from './bundle-sections.ts';
+import {
+  check,
+  evaluate,
+  runCheckPage,
+  same,
+  waitFor,
+} from './chrome-check.ts';
+
+const xml = (color: string): string =>
+  `<lynx engine-version="4.2"><style>.a { color: ${color} }</style><script thread="main">
+const page = __CreatePage('0', 0)
+__SetClasses(page, 'a')
+__FlushElementTree()
+</script></lynx>`;
+
+function encode(color: string): Uint8Array<ArrayBuffer> {
+  const encoded = encodeLynxXML(xml(color));
+  if (!encoded.success) throw new Error(encoded.message);
+  return Uint8Array.from(encoded.buffer);
+}
+const red = encode('red');
+const blue = encode('blue');
+
+const files: Record<string, string | Uint8Array> = {
+  '/red.web.bundle': red,
+  '/blue.web.bundle': blue,
+  '/cut.web.bundle': red.subarray(0, red.length - 20),
+  '/label.web.bundle': Uint8Array.from([...red, 8, 0, 0, 0, 0, 0, 0, 0]),
+  '/card.xml': xml('red'),
+  '/other.bin': 'neither a bundle nor a card',
+  '/card.json': '{"styleInfo":{}}',
+};
+/** The `Accept` header of each request, by path. */
+const accepts: [string, string | undefined][] = [];
+
+const html = `<!doctype html><meta charset="utf-8"><body><script type="module">
+window.errors = []
+document.addEventListener('error', (event) => { if (event.detail) errors.push([event.target.id, event.detail.error.message, event.detail.release, event.detail.fileName]) }, true)
+window.loads = []
+document.addEventListener('load', (event) => { if (event.target.localName === 'lynx-view') loads.push(event.target.id) }, true)
+await import('/dist/client/index.js')
+const { loadBundle } = await import('/dist/runtime/resource-loader.js')
+const describe = (sections) => Object.fromEntries(Object.entries(sections).map(([name, value]) => [name, typeof value === 'string' ? JSON.parse(value) : value.constructor.name + ' ' + [...value].join()]).sort(([a], [b]) => a < b ? -1 : 1))
+window.load = (path, listener) => {
+  const target = new EventTarget()
+  if (listener) target.addEventListener('fetch', listener)
+  return loadBundle(target, location.origin + path).then(describe, (error) => error.name + ': ' + error.message)
+}
+window.bytes = async (path) => (await fetch(path)).arrayBuffer()
+window.openCard = (id, url) => {
+  const view = document.createElement('lynx-view')
+  view.id = id
+  view.style.cssText = 'display: block; width: 300px; height: 100px'
+  view.url = url
+  document.body.append(view)
+}
+window.ready = true
+</script>`;
+
+function described(bundle: Uint8Array): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(bundleSections(bundle)).map(([name, value]) => [
+      name,
+      typeof value === 'string'
+        ? JSON.parse(value) as unknown
+        : `Uint8Array ${[...(value as Uint8Array)].join()}`,
+    ]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)),
+  );
+}
+
+async function run(): Promise<void> {
+  same(
+    await evaluate(`load('/red.web.bundle')`),
+    described(red),
+    'a load gives each section with the bytes the bundle has',
+  );
+  const asked = accepts.find(([path]) => path === '/red.web.bundle');
+  check(
+    asked?.[1] === 'application/octet-stream, application/json',
+    `the request has an Accept header: ${JSON.stringify(asked)}`,
+  );
+  same(
+    await evaluate(
+      `new Promise((resolve) => load('/red.web.bundle', (event) => { event.respondWith(bytes('/red.web.bundle').then((body) => new Response(body))); resolve([event.type, event.request.url === location.origin + '/red.web.bundle', event.request.headers.get('Accept'), event.bubbles, event.composed]) }))`,
+    ),
+    ['fetch', true, asked?.[1], true, true],
+    'the fetch event has the same request',
+  );
+
+  const requests = accepts.length;
+  const answered = (response: string): Promise<unknown> =>
+    evaluate(
+      `load('/none.web.bundle', (event) => event.respondWith(${response}))`,
+    );
+  same(
+    await answered(
+      `bytes('/blue.web.bundle').then((body) => new Response(body))`,
+    ),
+    described(blue),
+    'a listener answers for the network',
+  );
+  check(
+    !accepts.slice(requests).some(([path]) => path === '/none.web.bundle'),
+    'and the bundle is not requested',
+  );
+  const failures: [string, unknown, string][] = [
+    [
+      'a missing bundle',
+      await evaluate(`load('/none.web.bundle')`),
+      'Error: Failed to fetch template: Not Found',
+    ],
+    [
+      'an answer with another status',
+      await answered(
+        `new Response('x', { status: 201, statusText: 'Created' })`,
+      ),
+      'Error: Failed to fetch template: Created',
+    ],
+    [
+      'an answer that is no response',
+      await answered(`'text'`),
+      'TypeError: respondWith() did not resolve to a Response.',
+    ],
+    [
+      'an answer that rejects',
+      await answered(`Promise.reject(new Error('offline'))`),
+      'TypeError: The fetch event response was rejected: offline',
+    ],
+    [
+      'an unknown section after whole ones',
+      await evaluate(`load('/label.web.bundle')`),
+      'Error: Unknown section label: 8',
+    ],
+  ];
+  for (const [what, failure, text] of failures) same(failure, text, what);
+  const texts = await evaluate<unknown[]>(
+    `Promise.all(['/cut.web.bundle', '/other.bin', '/card.json'].map((path) => load(path)))`,
+  );
+  for (const text of texts) console.log(String(text));
+  check(
+    texts.every((text) => typeof text === 'string'),
+    'a cut bundle, a file that is none and a JSON artifact fail',
+  );
+  check(
+    String(texts[2]).includes('Cannot post raw sections of'),
+    `a JSON artifact fails with the worker's reason: ${String(texts[2])}`,
+  );
+
+  const compiled = await evaluate<Record<string, unknown> | string>(
+    `load('/card.xml')`,
+  );
+  same(
+    typeof compiled === 'string' ? compiled : Object.keys(compiled),
+    Object.keys(described(red)),
+    'Lynx XML is compiled to the sections of a bundle',
+  );
+
+  same(
+    await evaluate(
+      `Promise.all([
+        load('/same.web.bundle', (event) => event.respondWith(new Promise((resolve) => setTimeout(resolve, 50)).then(() => bytes('/red.web.bundle')).then((body) => new Response(body)))),
+        load('/same.web.bundle', (event) => event.respondWith(bytes('/blue.web.bundle').then((body) => new Response(body)))),
+        load('/same.web.bundle', (event) => event.respondWith(bytes('/cut.web.bundle').then((body) => new Response(body)))).then((failed) => typeof failed),
+      ])`,
+    ),
+    [described(red), described(blue), 'string'],
+    'three loads of one URL at once each get their own answer',
+  );
+
+  await evaluate(
+    `(openCard('one', '/red.web.bundle'), openCard('two', '/red.web.bundle'), openCard('xml', '/card.xml'), openCard('cut', '/label.web.bundle'), openCard('json', '/card.json'), void 0)`,
+  );
+  await waitFor(
+    `loads.length === 3 && errors.length === 2`,
+    'three views are drawn and two fail',
+  );
+  same(
+    await evaluate(`[loads.toSorted(), errors.toSorted()]`),
+    [
+      ['one', 'two', 'xml'],
+      [
+        ['cut', 'Unknown section label: 8', '', ''],
+        ['json', String(texts[2]).replace(/^Error: /, ''), '', ''],
+      ],
+    ],
+    'a failed load is an error event of its view',
+  );
+  same(
+    await evaluate(
+      `['xml', 'cut'].map((id) => document.getElementById(id).shadowRoot.querySelector('[l-root].a') !== null)`,
+    ),
+    [true, false],
+    'nothing of the broken bundle is drawn',
+  );
+  same(
+    await evaluate(
+      `performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('/dist/decode-worker/index.js')).length`,
+    ),
+    1,
+    'the document has started one decode worker',
+  );
+}
+
+await runCheckPage({
+  name: 'bundle check',
+  needs: ['client/index.js', 'decode-worker/index.js'],
+  html,
+  serve(url, headers) {
+    accepts.push([url.pathname, headers.accept]);
+    const text = files[url.pathname];
+    return text === undefined
+      ? undefined
+      : { text, type: 'application/octet-stream' };
+  },
+  run,
+});

@@ -1037,7 +1037,7 @@ fn a_document_a_bundle_replaces_still_asks() {
   let started = page.engine.page_config();
   page
     .engine
-    .load_bundle(crate::fixtures::fixture("basic-class-selector").page)
+    .load_bundle(&crate::fixtures::sections("basic-class-selector"))
     .expect("decodes");
   assert_ne!(started, page.engine.page_config());
   let han = page.el(ROOT, "text", "");

@@ -87,6 +87,13 @@ const encoded = encodeLynxXML(
 );
 if (!encoded.success) throw new Error(encoded.message);
 const bad = encoded.buffer;
+/** The header of `bad`, then a section of scripts (3) with one byte of content. */
+const broken = Uint8Array.from([
+  ...bad.subarray(0, 12),
+  ...[3, 0, 0, 0],
+  ...[1, 0, 0, 0],
+  ...[7],
+]);
 
 const NONCE = 'bm9uY2U=';
 const POLICY =
@@ -145,7 +152,8 @@ function watch(event: DevToolsEvent): void {
       type: string;
       url: string;
     };
-    if (type === 'worker') {
+    // The decode worker is the document's and outlives every view.
+    if (type === 'worker' && !url.includes('/dist/decode-worker/')) {
       liveWorkers.set(event.params['sessionId'] as string, url);
     }
   } else if (event.method === 'Target.detachedFromTarget') {
@@ -352,8 +360,11 @@ async function checkFreed(): Promise<void> {
   await workersEnd('a view with two cards');
   await forget();
 
-  await evaluate(`void openCard('failed', '/roboto.ttf')`);
-  await waitFor(`errors.length === 1`, 'a view whose bundle is none fails');
+  await evaluate(`void openCard('failed', '/broken.web.bundle')`);
+  await waitFor(
+    `errors.length === 1`,
+    'a view whose bundle has a broken section fails',
+  );
   check(
     await evaluate<boolean>(`engines[0].pointer !== undefined`),
     'it had an engine',
@@ -974,6 +985,9 @@ await runCheckPage({
     if (url.pathname === '/card.web.bundle') return { file: bundle };
     if (url.pathname === '/bad.web.bundle') {
       return { text: bad, type: 'application/octet-stream' };
+    }
+    if (url.pathname === '/broken.web.bundle') {
+      return { text: broken, type: 'application/octet-stream' };
     }
     if (url.pathname === '/roboto.ttf') return { file: roboto };
     return undefined;

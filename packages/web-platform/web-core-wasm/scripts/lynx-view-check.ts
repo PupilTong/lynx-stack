@@ -88,7 +88,7 @@ window.sheetsBefore = document.adoptedStyleSheets.length
 
 await import('/dist/client/index.js')
 window.instanceModule = await import('/dist/client/instance.js')
-window.fetchModule = await import('/dist/client/fetch-event.js')
+window.loader = await import('/dist/runtime/resource-loader.js')
 window.ready = true
 </script>
 </body></html>`;
@@ -504,16 +504,15 @@ async function run(): Promise<void> {
     'cached native module calls resolve once a handler is assigned',
   );
 
-  // The fetch event.
+  // The fetch event, as a script's load fires it. `bundle-check.ts` has a bundle's.
   same(
     await evaluate(`(async () => {
-      const { LynxFetchEvent, dispatchLynxFetchEvent } = fetchModule
+      const { fetchScript } = loader
+      const textOf = ({ bytes }) => new TextDecoder().decode(bytes)
       const out = {}
-      const loose = new LynxFetchEvent('fetch', { request: new Request('https://example.com/a') })
-      try { loose.respondWith(new Response('x')); out.undispatched = 'no throw' } catch (e) { out.undispatched = e.name }
       const v = document.createElement('lynx-view')
       document.body.append(v)
-      out.noListener = dispatchLynxFetchEvent(v, new Request('https://example.com/b')) === undefined
+      out.noListener = textOf(await fetchScript(v, location.origin + '/shim/runtime.js'))
       let kept
       let secondName = 'no throw'
       let laterCalled = false
@@ -526,28 +525,30 @@ async function run(): Promise<void> {
       }
       document.addEventListener('fetch', first)
       document.addEventListener('fetch', () => { laterCalled = true })
-      const answer = dispatchLynxFetchEvent(v, new Request('https://example.com/c'))
+      const answer = await fetchScript(v, 'https://example.com/c')
       out.second = secondName
       out.laterCalled = laterCalled
-      out.answer = answer === undefined ? null : await (await answer).text()
+      out.answer = [answer.url, textOf(answer)]
       try { kept.respondWith(new Response('late')); out.afterDispatch = 'no throw' } catch (e) { out.afterDispatch = e.name }
-      out.flags = [kept.bubbles, kept.composed, kept instanceof LynxFetchEvent]
+      const loose = new kept.constructor('fetch', { request: new Request('https://example.com/a') })
+      try { loose.respondWith(new Response('x')); out.undispatched = 'no throw' } catch (e) { out.undispatched = e.name }
+      out.flags = [kept.bubbles, kept.composed]
       document.removeEventListener('fetch', first)
       v.remove()
       return out
     })()`),
     {
-      undispatched: 'InvalidStateError',
-      noListener: true,
+      noListener: 'export {}\n',
       request: 'https://example.com/c',
       target: true,
       second: 'InvalidStateError',
       laterCalled: false,
-      answer: 'body',
+      answer: ['https://example.com/c', 'body'],
       afterDispatch: 'InvalidStateError',
-      flags: [true, true, true],
+      undispatched: 'InvalidStateError',
+      flags: [true, true],
     },
-    'LynxFetchEvent and dispatchLynxFetchEvent',
+    'the fetch event of a script',
   );
 }
 

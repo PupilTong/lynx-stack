@@ -2,16 +2,47 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! Tests decoding real `.web.bundle` files produced by the package
-//! `web-core-wasm-fixtures`.
+//! Tests decoding the sections of real `.web.bundle` files produced by the
+//! package `web-core-wasm-fixtures`.
 
-use super::style_info::{RuleKind, Selector, StyleInfo};
-use super::{DecodeError, MAGIC_0, MAGIC_1, SectionLabel, decode};
+use web_core_engine::lynx::page::{PageConfig, PreparsedRule, PreparsedStyleSheet};
+use web_core_style_info::css_property::ParsedDeclaration;
+use web_core_style_info::raw_style_info::{
+  DeclarationBlock, OneSimpleSelector, OneSimpleSelectorType, RawStyleInfo, Rule, RulePrelude,
+  RuleType, Selector,
+};
+use web_core_style_info::raw_style_info_map::RawStyleInfoMap;
+use web_core_style_info::validation::{CheckError, MAX_RULE_DEPTH};
+
+use super::{BundleSections, DecodeError, WebTemplate, decode};
 use crate::fixtures;
+
+fn style_rules(sheet: &PreparsedStyleSheet) -> Vec<(&str, Vec<String>)> {
+  sheet
+    .rules
+    .iter()
+    .map(|rule| match rule {
+      PreparsedRule::Style {
+        selectors,
+        declarations,
+      } => (
+        selectors.as_str(),
+        declarations
+          .iter()
+          .map(|d| {
+            assert!(!d.important, "Lynx never emits !important");
+            format!("{}:{}", d.property, d.value)
+          })
+          .collect(),
+      ),
+      other => panic!("a style rule, not {other:?}"),
+    })
+    .collect()
+}
 
 #[test]
 fn decodes_card_with_css() {
-  let template = decode(fixtures::fixture("basic-class-selector").page).unwrap();
+  let template = decode(&fixtures::sections("basic-class-selector")).unwrap();
 
   assert_eq!(template.config["cardType"], "react");
   assert_ne!(
@@ -34,45 +65,22 @@ fn decodes_card_with_css() {
   );
 
   assert!(template.custom_sections.as_ref().unwrap().is_object());
-
-  let style_info = template.style_info.as_ref().unwrap();
-  assert_eq!(style_info.css_id_to_style_sheet.len(), 1);
-  let sheet = &style_info.css_id_to_style_sheet[&0];
-  assert_eq!(sheet.imports, [] as [i32; 0]);
-  assert_eq!(sheet.rules.len(), 1);
-  let rule = &sheet.rules[0];
-  assert_eq!(rule.kind, RuleKind::Style);
-  assert_eq!(rule.children.len(), 0);
-  let selectors: Vec<String> = rule
-    .prelude
-    .selectors
-    .iter()
-    .map(Selector::to_css_string)
-    .collect();
-  assert_eq!(selectors, [".basic"]);
-  let declarations: Vec<String> = rule
-    .declaration_block
-    .declarations
-    .iter()
-    .map(|d| format!("{}:{}", d.property.name(), d.value_text()))
-    .collect();
   assert_eq!(
-    declarations,
-    ["background-color:pink", "height:100px", "width:100px"]
-  );
-  assert!(
-    rule
-      .declaration_block
-      .declarations
-      .iter()
-      .all(|d| !d.is_important),
-    "Lynx never emits !important"
+    style_rules(template.style_sheet.as_ref().unwrap()),
+    [(
+      ".basic",
+      vec![
+        "background-color:pink".to_owned(),
+        "height:100px".to_owned(),
+        "width:100px".to_owned()
+      ]
+    )]
   );
 }
 
 #[test]
 fn decodes_card_with_empty_style_info() {
-  let template = decode(fixtures::fixture("basic-bindtap").page).unwrap();
+  let template = decode(&fixtures::sections("basic-bindtap")).unwrap();
 
   assert_eq!(template.config["cardType"], "react");
   assert_ne!(
@@ -80,127 +88,86 @@ fn decodes_card_with_empty_style_info() {
     Some("true")
   );
   assert!(template.lepus_code.contains_key("root"));
-
-  let style_info = template.style_info.as_ref().unwrap();
-  assert!(style_info.css_id_to_style_sheet.is_empty());
+  assert_eq!(template.style_sheet.unwrap().rules, []);
 }
 
 #[test]
 fn decodes_large_style_info() {
-  let template = decode(fixtures::fixture("basic-performance-large-css").page).unwrap();
+  let template = decode(&fixtures::sections("basic-performance-large-css")).unwrap();
 
-  let style_info = template.style_info.as_ref().unwrap();
-  let rule_count: usize = style_info
-    .css_id_to_style_sheet
-    .values()
-    .map(|sheet| sheet.rules.len())
-    .sum();
+  let sheet = template.style_sheet.unwrap();
   assert!(
-    rule_count > 100,
-    "expected a large stylesheet, got {rule_count} rules"
+    sheet.rules.len() > 100,
+    "expected a large stylesheet, got {} rules",
+    sheet.rules.len()
   );
-
-  for sheet in style_info.css_id_to_style_sheet.values() {
-    for rule in &sheet.rules {
-      for declaration in &rule.declaration_block.declarations {
-        assert_ne!(declaration.property.name(), "");
-        assert_ne!(declaration.value_text(), "");
-      }
+  for rule in &sheet.rules {
+    let PreparsedRule::Style { declarations, .. } = rule else {
+      continue;
+    };
+    for declaration in declarations {
+      assert_ne!(declaration.property, "");
+      assert_ne!(declaration.value, "");
     }
   }
 }
 
 #[test]
-fn rejects_bad_magic() {
-  let err = decode(b"NOTABUNDLE__????").unwrap_err();
-  assert!(matches!(err, DecodeError::BadMagic { .. }), "{err}");
+fn an_absent_section_leaves_its_part_empty() {
+  let template = decode(&BundleSections::default()).unwrap();
+  assert!(template.config.is_empty());
+  assert!(template.lepus_code.is_empty());
+  assert!(template.manifest.is_empty());
+  assert!(template.custom_sections.is_none());
+  assert!(template.style_sheet.is_none());
+  assert!(template.named_style_sheets.is_empty());
 }
 
 #[test]
-fn rejects_future_version() {
-  let mut bytes = Vec::new();
-  bytes.extend_from_slice(&MAGIC_0.to_le_bytes());
-  bytes.extend_from_slice(&MAGIC_1.to_le_bytes());
-  bytes.extend_from_slice(&2u32.to_le_bytes());
-  let err = decode(&bytes).unwrap_err();
-  assert!(matches!(err, DecodeError::UnsupportedVersion(2)), "{err}");
-}
-
-#[test]
-fn rejects_truncated_section() {
-  let bundle = fixtures::fixture("basic-class-selector").page;
-  let err = decode(&bundle[..bundle.len() - 100]).unwrap_err();
+fn rejects_a_truncated_string_map() {
+  let mut sections = fixtures::sections("basic-class-selector");
+  let manifest = sections.manifest.as_mut().unwrap();
+  manifest.truncate(manifest.len() - 100);
+  let err = decode(&sections).unwrap_err();
   assert!(matches!(err, DecodeError::UnexpectedEof { .. }), "{err}");
 }
 
 #[test]
-fn rejects_unknown_section_label() {
-  let mut bytes = Vec::new();
-  bytes.extend_from_slice(&MAGIC_0.to_le_bytes());
-  bytes.extend_from_slice(&MAGIC_1.to_le_bytes());
-  bytes.extend_from_slice(&1u32.to_le_bytes());
-  bytes.extend_from_slice(&99u32.to_le_bytes());
-  bytes.extend_from_slice(&0u32.to_le_bytes());
-  let err = decode(&bytes).unwrap_err();
-  assert!(matches!(err, DecodeError::UnknownSection(99)), "{err}");
-}
-
-fn section_rules(style_info: &StyleInfo) -> Vec<(String, Vec<String>)> {
-  assert_eq!(
-    style_info
-      .css_id_to_style_sheet
-      .keys()
-      .copied()
-      .collect::<Vec<_>>(),
-    [0],
-    "a CSS custom section is one sheet under css id 0"
-  );
-  style_info.css_id_to_style_sheet[&0]
-    .rules
-    .iter()
-    .map(|rule| {
-      (
-        rule
-          .prelude
-          .selectors
-          .iter()
-          .map(Selector::to_css_string)
-          .collect::<Vec<_>>()
-          .join(","),
-        rule
-          .declaration_block
-          .declarations
-          .iter()
-          .map(|d| format!("{}:{}", d.property.name(), d.value_text()))
-          .collect(),
-      )
+fn rejects_a_configuration_that_is_no_object() {
+  for (config, json) in [("[]", true), ("{", false)] {
+    let err = decode(&BundleSections {
+      config: Some(config.to_owned()),
+      ..BundleSections::default()
     })
-    .collect()
+    .unwrap_err();
+    assert_eq!(
+      matches!(err, DecodeError::InvalidSection { .. }),
+      json,
+      "{err}"
+    );
+  }
 }
 
 #[test]
-fn decodes_css_custom_sections_into_the_style_info_map() {
-  let template = decode(fixtures::fixture("css-custom-sections").page).unwrap();
+fn decodes_css_custom_sections_into_named_style_sheets() {
+  let template = decode(&fixtures::sections("css-custom-sections")).unwrap();
 
+  let sheets = &template.named_style_sheets;
   assert_eq!(
-    template
-      .custom_sections_style_info
-      .keys()
-      .map(String::as_str)
-      .collect::<Vec<_>>(),
+    sheets.keys().map(String::as_str).collect::<Vec<_>>(),
     ["A &/中", "CSS"]
   );
   assert_eq!(
-    section_rules(&template.custom_sections_style_info["CSS"]),
+    style_rules(&sheets["CSS"]),
     [(
-      ".from-css-section".to_owned(),
+      ".from-css-section",
       vec!["width:80px".to_owned(), "background-color:blue".to_owned()]
     )]
   );
   assert_eq!(
-    section_rules(&template.custom_sections_style_info["A &/中"]),
+    style_rules(&sheets["A &/中"]),
     [(
-      ".from-named-section".to_owned(),
+      ".from-named-section",
       vec![
         "height:40px".to_owned(),
         "background-color:green".to_owned()
@@ -220,39 +187,119 @@ fn decodes_css_custom_sections_into_the_style_info_map() {
       .all(|section| section.get("encoding").and_then(|e| e.as_str()) != Some("CSS")),
     "a CSS section is no longer JSON: {sections:?}"
   );
-  let style_info = template.style_info.as_ref().unwrap();
-  let selectors: Vec<String> = style_info.css_id_to_style_sheet[&0].rules[0]
-    .prelude
-    .selectors
-    .iter()
-    .map(Selector::to_css_string)
-    .collect();
-  assert_eq!(selectors, [".page"]);
-}
-
-#[test]
-fn rejects_a_corrupt_custom_sections_style_info_section() {
-  let mut bytes = fixtures::fixture("css-custom-sections").page.to_vec();
-  let mut offset = 12;
-  let (start, len) = loop {
-    let label = u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
-    let len = u32::from_le_bytes(bytes[offset + 4..offset + 8].try_into().unwrap()) as usize;
-    if label == SectionLabel::CustomSectionsStyleInfo as u32 {
-      break (offset + 8, len);
-    }
-    offset += 8 + len;
-  };
-  bytes[start + len - 16..start + len].fill(0xFF);
-  let err = decode(&bytes).unwrap_err();
-  assert!(
-    matches!(err, DecodeError::CustomSectionsStyleInfo(_)),
-    "{err}"
+  assert_eq!(
+    style_rules(template.style_sheet.as_ref().unwrap())[0].0,
+    ".page"
   );
 }
 
 #[test]
+fn rejects_corrupt_style_sections() {
+  let sections = fixtures::sections("css-custom-sections");
+  let corrupt = |bytes: &Option<Vec<u8>>| {
+    let mut bytes = bytes.clone().unwrap();
+    let end = bytes.len();
+    bytes[end - 16..].fill(0xFF);
+    Some(bytes)
+  };
+  let err = decode(&BundleSections {
+    custom_sections_style_info: corrupt(&sections.custom_sections_style_info),
+    ..sections.clone()
+  })
+  .unwrap_err();
+  assert!(
+    matches!(err, DecodeError::CustomSectionsStyleInfo(_)),
+    "{err}"
+  );
+  let err = decode(&BundleSections {
+    style_info: corrupt(&sections.style_info),
+    ..sections
+  })
+  .unwrap_err();
+  assert!(matches!(err, DecodeError::StyleInfo(_)), "{err}");
+}
+
+fn rule(value: &str, nested_rules: Vec<Rule>) -> Rule {
+  Rule {
+    rule_type: RuleType::Declaration,
+    prelude: RulePrelude {
+      selector_list: vec![Selector {
+        simple_selectors: vec![OneSimpleSelector {
+          selector_type: OneSimpleSelectorType::ClassSelector,
+          value: "a".to_owned(),
+        }],
+      }],
+    },
+    declaration_block: DeclarationBlock {
+      declarations: vec![ParsedDeclaration::new("color".to_owned(), value.to_owned())],
+    },
+    nested_rules,
+  }
+}
+
+fn style_info(rule: Rule) -> RawStyleInfo {
+  let mut style_info = RawStyleInfo::default();
+  style_info.push_rule(0, rule);
+  style_info
+}
+
+#[test]
+fn a_section_over_one_mebibyte_decodes() {
+  let value = "x".repeat(2 * 1024 * 1024);
+  let bytes = style_info(rule(&value, vec![]))
+    .to_bytes()
+    .unwrap()
+    .to_vec();
+  assert!(bytes.len() > 1 << 20);
+  let template = decode(&BundleSections {
+    style_info: Some(bytes),
+    ..BundleSections::default()
+  })
+  .expect("a large section is not refused");
+  assert_eq!(
+    style_rules(&template.style_sheet.unwrap()),
+    [(".a", vec![format!("color:{value}")])]
+  );
+}
+
+#[test]
+fn both_style_sections_keep_the_rule_depth_limit() {
+  let nested = |depth: usize| {
+    let mut deepest = rule("red", vec![]);
+    for _ in 1..depth {
+      deepest = rule("red", vec![deepest]);
+    }
+    style_info(deepest)
+  };
+  let sheet = |depth| BundleSections {
+    style_info: Some(nested(depth).to_bytes().unwrap().to_vec()),
+    ..BundleSections::default()
+  };
+  let named = |depth| {
+    let mut map = RawStyleInfoMap::default();
+    map.insert("CSS".to_owned(), nested(depth));
+    BundleSections {
+      custom_sections_style_info: Some(map.to_bytes().unwrap().to_vec()),
+      ..BundleSections::default()
+    }
+  };
+  assert!(decode(&sheet(MAX_RULE_DEPTH)).is_ok());
+  assert!(decode(&named(MAX_RULE_DEPTH)).is_ok());
+  assert!(matches!(
+    decode(&sheet(MAX_RULE_DEPTH + 1)),
+    Err(DecodeError::StyleInfo(CheckError::RuleNestingTooDeep))
+  ));
+  assert!(matches!(
+    decode(&named(MAX_RULE_DEPTH + 1)),
+    Err(DecodeError::CustomSectionsStyleInfo(
+      CheckError::RuleNestingTooDeep
+    ))
+  ));
+}
+
+#[test]
 fn a_page_flag_is_on_only_for_the_string_true() {
-  let template = super::WebTemplate {
+  let template = WebTemplate {
     config: serde_json::from_str(
       r#"{
                 "enableCSSSelector": "true",
@@ -263,11 +310,11 @@ fn a_page_flag_is_on_only_for_the_string_true() {
             }"#,
     )
     .expect("a JSON object"),
-    ..super::WebTemplate::default()
+    ..WebTemplate::default()
   };
   assert_eq!(
     template.page_config(),
-    web_core_engine::lynx::page::PageConfig {
+    PageConfig {
       default_display_linear: false,
       default_overflow_visible: false,
       enable_css_selector: true,

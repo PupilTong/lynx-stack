@@ -105,6 +105,7 @@ pub(crate) use self::text::{FontError, FontLoad, RunOffset};
 pub(crate) use self::text::{MISSING_ALIAS, MISSING_FONT};
 pub(crate) use self::text_field::FieldEdit;
 use self::text_field::{TextFields, dispatch_focus_events, is_control};
+use crate::bundle::web::{self, BundleSections};
 use crate::ops::{FINISH_FIRST_SCREEN, FieldBasis, Kind, NONE, OpWriter};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -298,11 +299,14 @@ impl Engine {
     self.base_url = Some(base);
   }
 
-  pub(crate) fn load_bundle(&mut self, bytes: &[u8]) -> Result<LoadedBundle, BundleError> {
+  pub(crate) fn load_bundle(
+    &mut self,
+    sections: &BundleSections,
+  ) -> Result<LoadedBundle, BundleError> {
     if self.writer.sequence() != 0 || !self.document.document_element().child_ids().is_empty() {
       return Err(BundleError::DocumentInUse);
     }
-    let template = crate::bundle::web::decode(bytes).map_err(BundleError::Decode)?;
+    let template = web::decode(sections).map_err(BundleError::Decode)?;
     let config = template.page_config();
     if SheetConfig::of(config) != SheetConfig::of(self.config) {
       self.components = Components::default();
@@ -314,8 +318,8 @@ impl Engine {
       self.text.register_all(&mut self.document);
     }
     self.config = config;
-    if let Some(sheet) = template.style_sheet() {
-      web_core_engine::lynx::page::style::add_preparsed_style_sheet(&mut self.document, &sheet);
+    if let Some(sheet) = &template.style_sheet {
+      web_core_engine::lynx::page::style::add_preparsed_style_sheet(&mut self.document, sheet);
     }
     Ok(LoadedBundle::from_template(template, config))
   }
