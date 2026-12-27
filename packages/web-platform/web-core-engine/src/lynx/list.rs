@@ -1700,9 +1700,7 @@ mod tests {
 
   fn carried(document: &mut LynxDocument, list: NodeId) -> Option<(Vector2D<f32>, ScrollBehavior)> {
     document.layout_with_relevance();
-    document
-      .scroll_request(list)
-      .map(|request| (request.target, request.behavior))
+    document.requested_scroll(list)
   }
 
   #[test]
@@ -1867,7 +1865,7 @@ mod tests {
         Vector2D::new(0.0, 30.0),
         "{params}"
       );
-      assert_eq!(document.pending_scroll_request(list), None, "{params}");
+      assert_eq!(document.requested_scroll(list), None, "{params}");
     }
   }
 
@@ -1956,7 +1954,7 @@ mod tests {
       MethodOutcome::Done
     );
     assert_eq!(
-      document.pending_scroll_request(list),
+      document.requested_scroll(list),
       None,
       "`scrollToPosition` records nothing"
     );
@@ -2003,7 +2001,7 @@ mod tests {
         Vector2D::new(0.0, 40.0),
         "{params}"
       );
-      assert_eq!(document.pending_scroll_request(list), None, "{params}");
+      assert_eq!(document.requested_scroll(list), None, "{params}");
     }
     assert_eq!(
       scroll_to_position(&mut document, list, r#"{"position":3}"#),
@@ -2054,7 +2052,7 @@ mod tests {
         "{params}"
       );
       assert_eq!(document.scroll_offset(list), Vector2D::zero(), "{params}");
-      assert_eq!(document.pending_scroll_request(list), None, "{params}");
+      assert_eq!(document.requested_scroll(list), None, "{params}");
     }
   }
 
@@ -2209,17 +2207,14 @@ mod tests {
         ),
         MethodOutcome::Done
       );
-      let pending = document.pending_auto_scroll(list).expect("recorded");
-      assert_eq!(
-        (pending.rate, pending.horizontal, pending.stop_at_edge),
-        (30.0, horizontal, false)
-      );
+      let running = Some((30.0, horizontal, false));
+      assert_eq!(document.running_auto_scroll(list), running);
       assert_eq!(
         invoke(&mut document, list, "autoScroll", r#"{"start":true}"#),
         MethodOutcome::Failed(MethodError::InvalidParams),
         "no rate"
       );
-      assert_eq!(document.pending_auto_scroll(list), Some(pending));
+      assert_eq!(document.running_auto_scroll(list), running);
     }
   }
 
@@ -2240,7 +2235,7 @@ mod tests {
         "{name}"
       );
     }
-    assert_eq!(document.pending_scroll_request(list), None);
+    assert_eq!(document.requested_scroll(list), None);
   }
 
   fn edge_list(attributes: &[(&str, &str)]) -> (LynxDocument, ComponentEvents, NodeId) {
@@ -2597,15 +2592,10 @@ mod tests {
         } else {
           Vector2D::new(0.0, offset)
         };
-        let request = carried(&mut document, list);
+        document.layout_with_relevance();
         assert_eq!(
           document.scroll_offset(list),
           expected_offset,
-          "{attributes:?}"
-        );
-        assert_eq!(
-          request,
-          Some((expected_offset, ScrollBehavior::Instant)),
           "{attributes:?}"
         );
         assert_eq!(value(&document, list, "--list-initial-index"), index);
@@ -2658,10 +2648,7 @@ mod tests {
     document.layout_with_relevance();
     assert_eq!(document.scroll_offset(list).y, 300.0);
     document.scroll_to(list, Vector2D::new(0.0, 50.0));
-    let serial = document
-      .pending_scroll_request(list)
-      .expect("not yet acknowledged");
-    document.acknowledge_scroll_request(list, serial);
+    assert_eq!(document.take_scroll_moves().len(), 1);
     (document, list, cells)
   }
 

@@ -744,9 +744,7 @@ pub(super) mod tests {
 
   fn carried(document: &mut LynxDocument, view: NodeId) -> Option<(Vector2D<f32>, ScrollBehavior)> {
     document.layout_with_relevance();
-    document
-      .scroll_request(view)
-      .map(|request| (request.target, request.behavior))
+    document.requested_scroll(view)
   }
 
   fn invoke(document: &mut LynxDocument, view: NodeId, name: &str, params: &str) -> MethodOutcome {
@@ -942,7 +940,7 @@ pub(super) mod tests {
         Vector2D::new(0.0, 30.0),
         "{params}"
       );
-      assert_eq!(document.pending_scroll_request(view), None, "{params}");
+      assert_eq!(document.requested_scroll(view), None, "{params}");
     }
   }
 
@@ -959,12 +957,9 @@ pub(super) mod tests {
       scroll_to(&mut document, view, r#"{"index":0}"#),
       Err(InvalidParams)
     );
-    assert_eq!(document.pending_scroll_request(view), None);
+    assert_eq!(document.requested_scroll(view), None);
     assert_eq!(scroll_to(&mut document, view, r#"{"offset":40}"#), Ok(()));
-    assert_eq!(
-      carried(&mut document, view),
-      Some((Vector2D::zero(), ScrollBehavior::Instant))
-    );
+    assert_eq!(document.scroll_offset(view), Vector2D::zero());
   }
 
   #[test]
@@ -1131,7 +1126,7 @@ pub(super) mod tests {
         "{params}"
       );
       assert_eq!(document.scroll_offset(view), Vector2D::zero(), "{params}");
-      assert_eq!(document.pending_scroll_request(view), None, "{params}");
+      assert_eq!(document.requested_scroll(view), None, "{params}");
     }
   }
 
@@ -1167,12 +1162,6 @@ pub(super) mod tests {
     );
   }
 
-  fn auto(document: &LynxDocument, view: NodeId) -> Option<(f32, bool, bool)> {
-    document
-      .pending_auto_scroll(view)
-      .map(|request| (request.rate, request.horizontal, request.stop_at_edge))
-  }
-
   #[test]
   fn auto_scroll_starts_on_the_scrolling_axis_and_stops_without_start() {
     let (mut document, view) = vertical(5);
@@ -1185,16 +1174,17 @@ pub(super) mod tests {
       ),
       MethodOutcome::Done
     );
-    assert_eq!(auto(&document, view), Some((60.0, false, true)));
+    assert_eq!(
+      document.running_auto_scroll(view),
+      Some((60.0, false, true))
+    );
     assert_eq!(document.scroll_offset(view), Vector2D::zero());
-    assert_eq!(document.pending_scroll_request(view), None);
-    let started = document.pending_auto_scroll(view).expect("recorded").serial;
+    assert_eq!(document.requested_scroll(view), None);
 
     for stop in [r#"{"rate":60}"#, r#"{"rate":60,"start":false}"#, "{}"] {
+      auto_scroll(&mut document, view, r#"{"rate":60,"start":true}"#, false).expect("valid params");
       auto_scroll(&mut document, view, stop, false).expect("valid params");
-      let stopped = document.pending_auto_scroll(view).expect("recorded");
-      assert_eq!(stopped.rate, 0.0, "{stop}");
-      assert!(stopped.serial > started, "{stop}: a newer change");
+      assert_eq!(document.running_auto_scroll(view), None, "{stop}");
     }
 
     let (mut document, view) = scroller(Some(("scroll-x", "")), 5);
@@ -1207,7 +1197,10 @@ pub(super) mod tests {
       ),
       MethodOutcome::Done
     );
-    assert_eq!(auto(&document, view), Some((-45.5, true, true)));
+    assert_eq!(
+      document.running_auto_scroll(view),
+      Some((-45.5, true, true))
+    );
   }
 
   #[test]
@@ -1231,7 +1224,7 @@ pub(super) mod tests {
       ),
     ] {
       auto_scroll(&mut document, view, params, false).expect("valid params");
-      let (rate, horizontal, stop_at_edge) = auto(&document, view).expect("recorded");
+      let (rate, horizontal, stop_at_edge) = document.running_auto_scroll(view).expect("recorded");
       assert!((rate - expected.0).abs() < 0.001, "{params}: got {rate}");
       assert_eq!(
         (horizontal, stop_at_edge),
@@ -1245,7 +1238,7 @@ pub(super) mod tests {
   fn auto_scroll_refuses_a_start_without_a_rate() {
     let (mut document, view) = vertical(5);
     auto_scroll(&mut document, view, r#"{"rate":60,"start":true}"#, false).expect("valid params");
-    let pending = document.pending_auto_scroll(view);
+    let running = document.running_auto_scroll(view);
     for params in [
       r#"{"start":true}"#,
       r#"{"rate":0,"start":true}"#,
@@ -1261,7 +1254,7 @@ pub(super) mod tests {
         MethodOutcome::Failed(MethodError::InvalidParams),
         "{params}"
       );
-      assert_eq!(document.pending_auto_scroll(view), pending, "{params}");
+      assert_eq!(document.running_auto_scroll(view), running, "{params}");
     }
   }
 
@@ -1299,7 +1292,7 @@ pub(super) mod tests {
         "{name}"
       );
     }
-    assert_eq!(document.pending_scroll_request(view), None);
+    assert_eq!(document.requested_scroll(view), None);
   }
 
   pub(crate) fn heard(
@@ -1679,15 +1672,10 @@ pub(super) mod tests {
     for (index, offset) in [("0", 0.0), ("1", 300.0), ("2", 600.0)] {
       let (mut document, view, children) =
         vertical_indexed(&[("initial-scroll-to-index", index)], 4);
-      let request = carried(&mut document, view);
+      document.layout_with_relevance();
       assert_eq!(
         document.scroll_offset(view),
         Vector2D::new(0.0, offset),
-        "{index}"
-      );
-      assert_eq!(
-        request,
-        Some((Vector2D::new(0.0, offset), ScrollBehavior::Instant)),
         "{index}"
       );
       assert_eq!(
@@ -1784,10 +1772,7 @@ pub(super) mod tests {
     assert_eq!(document.scroll_offset(view).y, 600.0);
 
     document.scroll_to(view, Vector2D::new(0.0, 50.0));
-    let serial = document
-      .pending_scroll_request(view)
-      .expect("not yet acknowledged");
-    document.acknowledge_scroll_request(view, serial);
+    assert_eq!(document.take_scroll_moves().len(), 1);
     document.set_attribute(view, "initial-scroll-to-index", "2");
     document.write_style(
       children[0],

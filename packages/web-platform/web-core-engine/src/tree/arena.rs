@@ -41,7 +41,6 @@ use crate::layout::relevance::{Freshness, Relevance, RelevanceTable};
 use crate::layout::text_block::TextBlockStore;
 use crate::observe::Observation;
 use crate::scroll::motion::ScrollMotion;
-use crate::scroll::{AutoScrollRequest, ScrollRequest};
 use crate::tree::anonymous::AnonymousBoxes;
 use crate::tree::custom::{DefinitionId, UsedDisplay};
 use crate::tree::node::Node;
@@ -641,14 +640,9 @@ pub(crate) struct DocumentLayoutState {
   pub(crate) initial_targets: Vec<(NodeId, NodeId)>,
   pub(crate) initial_target_candidates: Vec<NodeId>,
   pub(crate) snapping_containers: Vec<NodeId>,
-  pub(crate) scroll_motion: Option<Box<ScrollMotion>>,
-  pub(crate) scroll_requests: FxHashMap<NodeId, ScrollRequest>,
+  pub(crate) scroll_motion: Box<ScrollMotion>,
   pub(crate) scroll_offsets: FxHashMap<NodeId, euclid::default::Vector2D<f32>>,
   pub(crate) scroll_anchors: FxHashMap<NodeId, crate::scroll::anchoring::ScrollAnchor>,
-  pub(crate) scroll_reaches: FxHashMap<NodeId, euclid::default::Vector2D<f32>>,
-  pub(crate) next_scroll_request: NonZeroU64,
-  pub(crate) auto_scroll_requests: Vec<(NodeId, AutoScrollRequest)>,
-  pub(crate) instant_scrolls: SmallVec<[(NodeId, euclid::default::Vector2D<f32>); 2]>,
   pub(crate) sticky_containing_blocks: Vec<StickyContainingBlock>,
   pub(crate) anchored: FxHashMap<NodeId, AnchoredBox>,
   pub(crate) anchor_pending: PendingReads,
@@ -707,14 +701,9 @@ impl DocumentLayoutState {
       initial_targets: Vec::new(),
       initial_target_candidates: Vec::new(),
       snapping_containers: Vec::new(),
-      scroll_motion: None,
-      scroll_requests: FxHashMap::default(),
+      scroll_motion: Box::default(),
       scroll_offsets: FxHashMap::default(),
       scroll_anchors: FxHashMap::default(),
-      scroll_reaches: FxHashMap::default(),
-      next_scroll_request: NonZeroU64::MIN,
-      auto_scroll_requests: Vec::new(),
-      instant_scrolls: SmallVec::new(),
       sticky_containing_blocks: Vec::new(),
       anchored: FxHashMap::default(),
       anchor_pending: PendingReads::default(),
@@ -821,23 +810,12 @@ impl DocumentLayoutState {
     }
     self.initial_target_candidates.retain(|node| *node != slot);
     self.snapping_containers.retain(|node| *node != slot);
-    if let Some(motion) = self.scroll_motion.as_deref_mut() {
-      motion.forget(slot);
-    }
-    if !self.scroll_requests.is_empty() {
-      self.scroll_requests.remove(&slot);
-    }
+    self.scroll_motion.forget(slot);
     if !self.scroll_offsets.is_empty() {
       self.scroll_offsets.remove(&slot);
     }
     if !self.scroll_anchors.is_empty() {
       self.scroll_anchors.remove(&slot);
-    }
-    if !self.scroll_reaches.is_empty() {
-      self.scroll_reaches.remove(&slot);
-    }
-    if !self.auto_scroll_requests.is_empty() {
-      self.auto_scroll_requests.retain(|(node, _)| *node != slot);
     }
     if !self.anchored.is_empty() {
       self.anchored.remove(&slot);
@@ -932,13 +910,8 @@ impl DocumentLayoutState {
       initial_target_candidates: _,
       snapping_containers: _,
       scroll_motion: _,
-      scroll_requests: _,
       scroll_offsets: _,
       scroll_anchors: _,
-      scroll_reaches: _,
-      next_scroll_request: _,
-      auto_scroll_requests: _,
-      instant_scrolls: _,
       sticky_containing_blocks: _,
       anchored: _,
       anchor_pending: _,
@@ -1006,13 +979,8 @@ impl DocumentLayoutState {
       initial_target_candidates: _,
       snapping_containers: _,
       scroll_motion: _,
-      scroll_requests: _,
       scroll_offsets: _,
       scroll_anchors: _,
-      scroll_reaches: _,
-      next_scroll_request: _,
-      auto_scroll_requests: _,
-      instant_scrolls: _,
       sticky_containing_blocks: _,
       anchored: _,
       anchor_pending: _,
@@ -1109,9 +1077,6 @@ mod tests {
     layout
       .scroll_offsets
       .insert(freed, euclid::default::Vector2D::new(7.0, 0.0));
-    layout
-      .scroll_reaches
-      .insert(freed, euclid::default::Vector2D::new(0.0, 120.0));
     let node = arenas.remove_node(freed);
     layout.remove(freed);
     assert_eq!(node.text(), Some("1"), "the content leaves with its node");
@@ -1132,7 +1097,6 @@ mod tests {
       layout.scroll_offsets.is_empty(),
       "a freed scroll container's offset leaves with it"
     );
-    assert!(layout.scroll_reaches.is_empty(), "and so does its reach");
   }
 
   #[test]

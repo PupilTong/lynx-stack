@@ -95,24 +95,18 @@ fn a_row_growing_above_the_shown_ones_moves_the_offset_with_them() {
 }
 
 #[test]
-fn a_pending_smooth_re_aim_moves_with_the_adjustment_and_a_new_request_forbids_it() {
-  let target = |page: &Page| page.doc.dom.scroll_request(page.scroller).unwrap().target.y;
+fn a_smooth_scroll_moves_with_the_adjustment() {
   let mut page = page("");
   page.scroll(105.0);
   let to = Vector2D::new(0.0, 300.0);
   let smooth = crate::scroll::ScrollBehavior::Smooth;
   page.doc.dom.scroll_to_with(page.scroller, to, smooth);
-  let call = page
-    .doc
-    .dom
-    .pending_scroll_request(page.scroller)
-    .expect("recorded");
   page.grow(0, 50.0);
-  assert_eq!((page.offset(), target(&page)), (105.0, 300.0));
-
-  page.doc.dom.reaim_scroll(page.scroller, call, to, smooth);
-  page.grow(0, 60.0);
-  assert_eq!((page.offset(), target(&page)), (115.0, 310.0));
+  assert_eq!(page.offset(), 135.0);
+  assert_eq!(
+    page.doc.dom.requested_scroll(page.scroller),
+    Some((Vector2D::new(0.0, 330.0), smooth))
+  );
 }
 
 #[test]

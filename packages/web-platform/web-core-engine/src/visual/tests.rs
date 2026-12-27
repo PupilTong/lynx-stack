@@ -8,13 +8,12 @@
 //! animation leave on the screen.
 #![allow(clippy::float_cmp)]
 
-use euclid::default::{Point2D, Size2D, Vector2D};
+use euclid::default::{Point2D, Vector2D};
 
-use super::{ScrollSlot, stacking};
+use super::{offset_window_axis, relevance_window_axis, stacking};
 use crate::layout::skips_contents;
-use crate::scroll::ScrollAxes;
 use crate::test_common::Doc;
-use crate::tree::document::{DOCUMENT_ELEMENT_NODE_ID, NodeId};
+use crate::tree::document::NodeId;
 
 const BASE: &str = "
     page { display: flex; flex-direction: column; position: relative;
@@ -232,29 +231,15 @@ fn a_scrolled_box_switches_to_its_fallback_and_back() {
   );
 }
 
-fn slot(offset: Vector2D<f32>, reach: Vector2D<f32>, circular_y: bool) -> ScrollSlot {
-  ScrollSlot {
-    node: DOCUMENT_ELEMENT_NODE_ID,
-    parent: None,
-    bounce: ScrollAxes::NONE,
-    circular: ScrollAxes {
-      x: false,
-      y: circular_y,
-    },
-    offset,
-    max_offset: Vector2D::new(400.0, 2000.0),
-    scrollport: Size2D::new(100.0, 100.0),
-    viewport_axes: [Vector2D::new(1.0, 0.0), Vector2D::new(0.0, 1.0)],
-    request: None,
-    anchor_shift: Vector2D::zero(),
-    reach,
-  }
-}
-
 fn window(offset: f32, reach: f32) -> (f32, f32) {
-  let (low, high) =
-    slot(Vector2D::new(0.0, offset), Vector2D::new(0.0, reach), false).relevance_window();
-  (low.y, high.y)
+  let (max, extent) = (2000.0, 100.0);
+  relevance_window_axis(
+    offset_window_axis(offset, max, extent, false),
+    reach,
+    max,
+    extent,
+    false,
+  )
 }
 
 #[test]
@@ -278,23 +263,12 @@ fn a_reach_stretches_the_window_on_its_own_side_up_to_three_scrollports() {
 
 #[test]
 fn a_circular_axis_admits_its_whole_range_whatever_the_reach() {
-  let slot = slot(
-    Vector2D::new(200.0, 200.0),
-    Vector2D::new(50.0, 150.0),
-    true,
-  );
+  let window = offset_window_axis(200.0, 2000.0, 100.0, true);
+  assert_eq!(window, (0.0, 2000.0));
   assert_eq!(
-    slot.relevance_window(),
-    (Vector2D::new(100.0, 0.0), Vector2D::new(350.0, 2000.0))
+    relevance_window_axis(window, 150.0, 2000.0, 100.0, true),
+    window
   );
-}
-
-#[test]
-fn a_pending_request_target_wins_over_the_reach() {
-  let mut slot = slot(Vector2D::new(0.0, 500.0), Vector2D::new(0.0, 150.0), false);
-  slot.request = Some(Vector2D::new(0.0, 300.0));
-  let (low, high) = slot.relevance_window();
-  assert_eq!((low.y, high.y), (200.0, 600.0));
 }
 
 #[test]

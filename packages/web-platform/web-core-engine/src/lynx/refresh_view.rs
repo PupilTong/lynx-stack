@@ -644,10 +644,7 @@ mod tests {
 
     fn at_rest(&mut self) {
       self.document.layout_with_relevance();
-      let container = self.container();
-      if let Some(serial) = self.document.pending_scroll_request(container) {
-        self.document.acknowledge_scroll_request(container, serial);
-      }
+      let _ = self.document.take_scroll_moves();
     }
 
     fn invoke(&mut self, name: &str, params: &str) -> MethodOutcome {
@@ -662,12 +659,8 @@ mod tests {
 
     fn pending(&mut self) -> Option<(Vector2D<f32>, ScrollBehavior)> {
       let container = self.container();
-      self.document.pending_scroll_request(container)?;
       self.document.layout_with_relevance();
-      self
-        .document
-        .scroll_request(container)
-        .map(|request| (request.target, request.behavior))
+      self.document.requested_scroll(container)
     }
   }
 
@@ -1007,9 +1000,7 @@ mod tests {
     element_under(&mut document, view, REFRESH_FOOTER_TAG, "height: 50px");
     document.layout_with_relevance();
     let container = super::container(&document, view).expect("every refresh view has one");
-    if let Some(serial) = document.pending_scroll_request(container) {
-      document.acknowledge_scroll_request(container, serial);
-    }
+    let _ = document.take_scroll_moves();
     let at_rest = document.scroll_offset(container);
     assert_eq!(
       at_rest,
@@ -1027,7 +1018,7 @@ mod tests {
       MethodOutcome::Done
     );
     assert_eq!(document.scroll_offset(container), at_rest);
-    assert_eq!(document.pending_scroll_request(container), None);
+    assert_eq!(document.requested_scroll(container), None);
   }
 
   #[test]
@@ -1057,12 +1048,12 @@ mod tests {
       let container = built.container();
       if style.is_empty() {
         assert!(
-          built.document.pending_scroll_request(container).is_some(),
+          built.document.requested_scroll(container).is_some(),
           "the last call, `autoStartRefresh`, is pending"
         );
       } else {
         assert_eq!(built.document.scroll_box(container), None, "no box");
-        assert_eq!(built.document.pending_scroll_request(container), None);
+        assert_eq!(built.document.requested_scroll(container), None);
       }
     }
   }

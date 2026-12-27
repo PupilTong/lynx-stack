@@ -9,12 +9,9 @@
 //!
 //! Where the draft leaves a choice to the engine, this follows Blink, which
 //! is what web-core's lists get from a browser. Only the block axis is
-//! adjusted, as this engine lays out horizontal-tb only. Two containers are
-//! left unanchored: one that snaps on the block axis, which re-snapping
-//! keeps on its area, and one with a pending programmatic scroll, whose
-//! target owns its position until the host has carried it out. A smooth
-//! re-aim of a scroll the host runs already owns none: the container is
-//! adjusted as under the scroll it continues, and its target with it.
+//! adjusted, as this engine lays out horizontal-tb only. A container that
+//! snaps on the block axis is left unanchored: re-snapping keeps it on its
+//! area.
 //!
 //! Not Blink, and not the draft: a `content-visibility: auto` box that
 //! skips its contents is no candidate, nor is anything under it. Its size
@@ -30,19 +27,11 @@
 //!
 //! Not implemented: the suppression trigger "an element in the container
 //! became or stopped being absolutely positioned", and §2.2's `scroll`
-//! event, which the runtime fires from the host's reports.
+//! event.
 //!
-//! Where the document drives its scrolls ([`super::motion`]), an adjustment
-//! moves the offset and, by the same distance, whatever holds or moves the
-//! container; the sum below is then only what a list compares its target in.
-//!
-//! Where a host owns the offset it is scrolling, an adjustment travels as
-//! a distance, not a position: each container keeps the sum of every
-//! adjustment, the host applies whatever part it has not yet, and every
-//! offset it reports names the sum it had applied, so the document can add
-//! what a report made before the host saw an adjustment is missing. A
-//! layout's clamp when the scrolling area shrinks is one more adjustment in
-//! the same sum.
+//! An adjustment moves the offset and, by the same distance, whatever holds or
+//! moves the container ([`super::motion`]). Each container keeps the sum of its
+//! adjustments, in which a list compares its target.
 
 use crate::layout_engine::style::PositionProperty;
 use euclid::default::{Rect, Vector2D};
@@ -118,11 +107,6 @@ impl Document {
     if scroll_box.offset.y == 0.0
       || scroll_box.wrap_period().1.is_some()
       || snaps_on_block_axis(style)
-      || self
-        .layout_state()
-        .scroll_requests
-        .get(&scroller)
-        .is_some_and(|request| request.oldest_valid_post() == request.serial)
     {
       return None;
     }
@@ -194,14 +178,9 @@ impl Document {
       let state = self.layout_state_mut();
       state.scroll_offsets.insert(slot, target);
       state.output.note_relevance_moved(slot);
-      if let Some(motion) = state.scroll_motion.as_deref_mut() {
-        motion.shift(slot, Vector2D::new(0.0, moved));
-        motion.note_unannounced(slot);
-      }
+      state.scroll_motion.shift(slot, Vector2D::new(0.0, moved));
+      state.scroll_motion.note_unannounced(slot);
       state.scroll_anchors.entry(scroller).or_default().shift.y += moved;
-      if let Some(request) = state.scroll_requests.get_mut(&scroller) {
-        request.target.y += moved;
-      }
     }
   }
 
@@ -355,8 +334,7 @@ impl Document {
 }
 
 impl Document {
-  #[must_use]
-  pub fn scroll_anchor_shift(&self, id: NodeId) -> Vector2D<f32> {
+  pub(crate) fn scroll_anchor_shift(&self, id: NodeId) -> Vector2D<f32> {
     self
       .slot(id)
       .and_then(|slot| self.layout_state().scroll_anchors.get(&slot))

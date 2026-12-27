@@ -159,7 +159,7 @@ fn scroll_with_options(
     clamp_to_range(axis("left", current.x), max.x),
     clamp_to_range(axis("top", current.y), max.y),
   );
-  if target != current || document.pending_scroll_request(element).is_some() {
+  if target != current || document.is_scroll_moving(element) {
     document.scroll_to_with(element, target, behavior);
   }
   Ok(())
@@ -272,7 +272,7 @@ mod tests {
       MethodOutcome::Done
     );
     assert_eq!(document.scroll_offset(view), Vector2D::new(0.0, 200.0));
-    assert!(document.pending_scroll_request(view).is_some());
+    assert!(document.requested_scroll(view).is_some());
   }
 
   #[test]
@@ -318,7 +318,7 @@ mod tests {
       MethodOutcome::Done
     );
     assert_eq!(document.scroll_offset(view), Vector2D::zero());
-    assert!(document.pending_scroll_request(view).is_some());
+    assert!(document.requested_scroll(view).is_some());
     document.layout_with_relevance();
     let (target, behavior) = carried(&mut document, view).expect("the request stands");
     assert_eq!(target, Vector2D::new(0.0, 200.0));
@@ -354,7 +354,7 @@ mod tests {
     );
     assert_eq!(document.scroll_offset(inner), Vector2D::new(0.0, 300.0));
     assert_eq!(document.scroll_offset(outer), Vector2D::zero());
-    assert_eq!(document.pending_scroll_request(outer), None);
+    assert_eq!(document.requested_scroll(outer), None);
   }
 
   #[test]
@@ -386,7 +386,7 @@ mod tests {
         "{params}"
       );
       assert_eq!(document.scroll_offset(view), Vector2D::zero(), "{params}");
-      assert_eq!(document.pending_scroll_request(view), None, "{params}");
+      assert_eq!(document.requested_scroll(view), None, "{params}");
     }
   }
 
@@ -494,9 +494,7 @@ mod tests {
 
   fn carried(document: &mut LynxDocument, view: NodeId) -> Option<(Vector2D<f32>, ScrollBehavior)> {
     document.layout_with_relevance();
-    document
-      .scroll_request(view)
-      .map(|request| (request.target, request.behavior))
+    document.requested_scroll(view)
   }
 
   #[test]
@@ -574,7 +572,7 @@ mod tests {
         );
       }
       assert_eq!(document.scroll_offset(view), Vector2D::zero(), "{behavior}");
-      assert_eq!(document.pending_scroll_request(view), None, "{behavior}");
+      assert_eq!(document.requested_scroll(view), None, "{behavior}");
     }
   }
 
@@ -590,7 +588,7 @@ mod tests {
         );
       }
       assert_eq!(document.scroll_offset(view), Vector2D::zero(), "{params}");
-      assert_eq!(document.pending_scroll_request(view), None, "{params}");
+      assert_eq!(document.requested_scroll(view), None, "{params}");
     }
   }
 
@@ -620,7 +618,7 @@ mod tests {
         );
       }
       assert_eq!(document.scroll_offset(view), Vector2D::zero(), "{params}");
-      assert_eq!(document.pending_scroll_request(view), None, "{params}");
+      assert_eq!(document.requested_scroll(view), None, "{params}");
     }
   }
 
@@ -697,7 +695,7 @@ mod tests {
           "{name}"
         );
         assert_eq!(document.scroll_offset(view), Vector2D::zero(), "{name}");
-        assert_eq!(document.pending_scroll_request(view), None, "{name}");
+        assert_eq!(document.requested_scroll(view), None, "{name}");
         assert_eq!(
           call(&mut document, view, name, r#"{"behavior":"bogus"}"#),
           MethodOutcome::Failed(MethodError::InvalidParams),

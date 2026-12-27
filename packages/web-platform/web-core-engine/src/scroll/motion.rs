@@ -11,16 +11,11 @@
 //! the clamp in [`super`]). Nothing here reads a clock or sets a timer:
 //! `advance_scrolls` moves everything to a time and says whether to call again.
 //!
-//! **Transitional.** This state is an optional field of the document.
-//! `drive_scrolls` creates it; without it the browser scrolls and reports, as
-//! [`super::request`] describes. The absent state, and with it the request
-//! serials, the reported reach and the sum of anchor corrections as a
-//! protocol, exist only until the runtime is moved over, which deletes them.
-//!
 //! A gesture is one press and the fling it leaves. It holds each container it
 //! moved, with the offset that one started from, until it ends; the held
 //! containers then settle on their snap positions. A glide either settles a
-//! container or carries out a request. The two differ in who may stop them: a
+//! container or carries out a request, and a request that yields gives way to
+//! one that does not. The two differ in who may stop them: a
 //! press stops what the user's own input left moving, and only a drag that
 //! moves something takes a requested glide over ([`super::drag`]).
 //!
@@ -131,6 +126,7 @@ struct Fling {
 enum GlideCause {
   Settle,
   Request,
+  Yielding,
 }
 
 #[derive(Debug)]
@@ -362,33 +358,19 @@ fn nearest_copy(scroll_box: &ScrollBox, target: Vector2D<f32>) -> Vector2D<f32> 
 }
 
 impl Document {
-  pub fn drive_scrolls(&mut self) {
-    self
-      .layout_state_mut()
-      .scroll_motion
-      .get_or_insert_default();
-  }
-
   pub fn set_mouse_drag_scrolls(&mut self, scrolls: bool) {
     self.motion_mut().mouse_drags = scrolls;
   }
 
-  pub(crate) fn scroll_motion(&self) -> Option<&ScrollMotion> {
-    self.layout_state().scroll_motion.as_deref()
+  pub(crate) fn scroll_motion(&self) -> &ScrollMotion {
+    &self.layout_state().scroll_motion
   }
 
   pub(super) fn motion_mut(&mut self) -> &mut ScrollMotion {
-    self
-      .layout_state_mut()
-      .scroll_motion
-      .as_deref_mut()
-      .expect("the document drives its scrolls")
+    &mut self.layout_state_mut().scroll_motion
   }
 
   pub fn advance_scrolls(&mut self, now: f64) -> bool {
-    if self.scroll_motion().is_none() {
-      return false;
-    }
     self.advance_flings(now);
     self.advance_glides(now);
     self.advance_auto_scrolls(now);
@@ -398,35 +380,56 @@ impl Document {
 
   #[must_use]
   pub fn scrolls_move(&self) -> bool {
-    self.scroll_motion().is_some_and(|motion| {
-      !motion.flings.is_empty()
-        || !motion.glides.is_empty()
-        || !motion.wheels.is_empty()
-        || !motion.rested.is_empty()
-        || motion
-          .auto_scrolls
-          .iter()
-          .any(|run| self.auto_scroll_room(run).is_some_and(|room| room > 0.0))
-    })
+    let motion = self.scroll_motion();
+    !motion.flings.is_empty()
+      || !motion.glides.is_empty()
+      || !motion.wheels.is_empty()
+      || !motion.rested.is_empty()
+      || motion
+        .auto_scrolls
+        .iter()
+        .any(|run| self.auto_scroll_room(run).is_some_and(|room| room > 0.0))
   }
 
   #[must_use]
   pub fn is_scroll_moving(&self, id: NodeId) -> bool {
-    self.scroll_motion().is_some_and(|motion| {
-      motion.is_moved(id)
-        || motion.is_rested(id)
-        || motion
-          .auto_scrolls
-          .iter()
-          .any(|run| run.node == id && self.auto_scroll_room(run).is_some_and(|room| room > 0.0))
-    })
+    let motion = self.scroll_motion();
+    motion.is_moved(id)
+      || motion.is_rested(id)
+      || motion
+        .auto_scrolls
+        .iter()
+        .any(|run| run.node == id && self.auto_scroll_room(run).is_some_and(|room| room > 0.0))
+  }
+
+  #[cfg(test)]
+  pub(crate) fn requested_scroll(&self, id: NodeId) -> Option<(Vector2D<f32>, ScrollBehavior)> {
+    let motion = self.scroll_motion();
+    let mut target = self.scroll_offset(id);
+    let mut glides = false;
+    for glide in &motion.glides {
+      if glide.node == id && glide.cause != GlideCause::Settle {
+        glide.axis.set(&mut target, glide.target);
+        glides = true;
+      }
+    }
+    if glides {
+      return Some((target, ScrollBehavior::Smooth));
+    }
+    motion
+      .is_unreported(id)
+      .then_some((target, ScrollBehavior::Instant))
+  }
+
+  #[cfg(test)]
+  pub(crate) fn running_auto_scroll(&self, id: NodeId) -> Option<(f32, bool, bool)> {
+    let runs = &self.scroll_motion().auto_scrolls;
+    let run = runs.iter().find(|run| run.node == id)?;
+    Some((run.rate, run.axis == Axis::X, run.stop_at_edge))
   }
 
   pub(crate) fn take_scroll_moves(&mut self) -> SmallVec<[ScrollMoved; 2]> {
     let mut taken = SmallVec::new();
-    if self.scroll_motion().is_none() {
-      return taken;
-    }
     for rested in &mut self.motion_mut().rested {
       rested.reported = true;
     }
@@ -645,9 +648,7 @@ impl Document {
   }
 
   pub(crate) fn settle_rested(&mut self) {
-    let Some(motion) = self.layout_state_mut().scroll_motion.as_deref_mut() else {
-      return;
-    };
+    let motion = self.motion_mut();
     let mut settling: SmallVec<[NodeId; 1]> = SmallVec::new();
     motion.rested.retain(|rested| {
       if rested.reported {
@@ -744,7 +745,7 @@ impl Document {
     now: f64,
   ) -> Option<f32> {
     let took = |hold: &&Hold| hold.gesture == gesture && axis.flag(hold.took_last);
-    let hold = self.scroll_motion()?.holds.iter().find(took)?;
+    let hold = self.scroll_motion().holds.iter().find(took)?;
     let (node, origin) = (hold.node, axis.of(hold.origin));
     let scroll_box = self.scroll_box(node)?;
     let positions = self.snap_positions(node)?;
@@ -881,21 +882,19 @@ impl Document {
   }
 
   fn stop_flings_through(&mut self, id: NodeId) {
-    let through: SmallVec<[GestureId; 1]> =
-      self.scroll_motion().map_or_else(SmallVec::new, |motion| {
-        let reaches = |fling: &&Fling| {
-          self
-            .scroll_chain(fling.from)
-            .iter()
-            .any(|(link, _)| *link == id)
-        };
-        motion
-          .flings
-          .iter()
-          .filter(reaches)
-          .map(|fling| fling.gesture)
-          .collect()
-      });
+    let reaches = |fling: &&Fling| {
+      self
+        .scroll_chain(fling.from)
+        .iter()
+        .any(|(link, _)| *link == id)
+    };
+    let through: SmallVec<[GestureId; 1]> = self
+      .scroll_motion()
+      .flings
+      .iter()
+      .filter(reaches)
+      .map(|fling| fling.gesture)
+      .collect();
     for gesture in through {
       let motion = self.motion_mut();
       motion.flings.retain(|fling| fling.gesture != gesture);
@@ -924,9 +923,16 @@ impl Document {
     yields_to_pointer: bool,
     keeps_speed: bool,
   ) -> Option<Vector2D<f32>> {
-    if yields_to_pointer && self.motion_mut().is_held(id) {
+    let motion = self.scroll_motion();
+    let requested = |glide: &Glide| glide.node == id && glide.cause == GlideCause::Request;
+    if yields_to_pointer && (motion.is_held(id) || motion.glides.iter().any(requested)) {
       return None;
     }
+    let cause = if yields_to_pointer {
+      GlideCause::Yielding
+    } else {
+      GlideCause::Request
+    };
     self.stop_flings_through(id);
     self.motion_mut().wheels.retain(|wheel| wheel.node != id);
     match behavior {
@@ -952,10 +958,10 @@ impl Document {
         });
         for glide in &mut self.motion_mut().glides {
           if glide.node == id {
-            glide.cause = GlideCause::Request;
+            glide.cause = cause;
           }
         }
-        self.glide_to(id, scroll_box, to, GlideCause::Request, speed, since);
+        self.glide_to(id, scroll_box, to, cause, speed, since);
       }
     }
     Some(target)
@@ -983,19 +989,14 @@ impl Document {
     }
   }
 
-  pub(crate) fn aim_scroll(&mut self, id: NodeId) -> bool {
-    let Some(motion) = self.layout_state_mut().scroll_motion.as_deref_mut() else {
-      return false;
-    };
+  pub(crate) fn aim_scroll(&mut self, id: NodeId) {
+    let motion = self.motion_mut();
     motion.end_aim(id);
     motion.aimed.push(id);
-    true
   }
 
   pub(crate) fn is_scroll_aimed(&self, id: NodeId) -> bool {
-    self
-      .scroll_motion()
-      .is_some_and(|motion| motion.aimed.contains(&id))
+    self.scroll_motion().aimed.contains(&id)
   }
 
   pub(super) fn end_scroll_aim(&mut self, id: NodeId) {
@@ -1027,7 +1028,7 @@ impl Document {
 
   fn auto_scroll_room(&self, run: &AutoScroll) -> Option<f32> {
     let scroll_box = self.scroll_box(run.node)?;
-    if self.scroll_motion()?.is_moved(run.node) {
+    if self.scroll_motion().is_moved(run.node) {
       return None;
     }
     if run.axis.flag(scroll_box.wrap_axes()) {
@@ -1081,9 +1082,7 @@ impl Document {
 
   pub(super) fn motion_reach(&self, id: NodeId, scroll_box: &ScrollBox) -> Vector2D<f32> {
     let mut reach = Vector2D::zero();
-    let Some(motion) = self.scroll_motion() else {
-      return reach;
-    };
+    let motion = self.scroll_motion();
     let fling = motion.flings.iter().find(|fling| {
       self
         .scroll_chain(fling.from)
@@ -1121,12 +1120,10 @@ impl Document {
   }
 
   pub(crate) fn read_snapped_areas(&self) -> SmallVec<[SnappedBefore; 1]> {
-    let Some(motion) = self
-      .scroll_motion()
-      .filter(|_| self.has_laid_out() && self.layout_owed())
-    else {
+    if !self.has_laid_out() || !self.layout_owed() {
       return SmallVec::new();
-    };
+    }
+    let motion = self.scroll_motion();
     let read = |&scroller: &NodeId| {
       if motion.is_moved(scroller) || motion.has_auto_scroll(scroller) || motion.is_rested(scroller)
       {
@@ -1153,9 +1150,6 @@ impl Document {
   }
 
   pub(crate) fn resnap_after_layout(&mut self, before: &[SnappedBefore]) {
-    if self.scroll_motion().is_none() {
-      return;
-    }
     let containers: SmallVec<[NodeId; 4]> =
       SmallVec::from_slice(&self.layout_state().snapping_containers);
     for id in containers {
@@ -1201,11 +1195,10 @@ impl Document {
   }
 
   pub(super) fn fit_motion_to_layout(&mut self) {
-    let Some(mut motion) = self.layout_state_mut().scroll_motion.take() else {
-      return;
-    };
+    let mut motion = std::mem::take(self.motion_mut());
     for node in motion.moving_nodes() {
-      if !self.is_connected(node) {
+      let gone = !self.has_layout_box(node) && !self.in_skipped_subtree(node);
+      if gone || !self.is_connected(node) {
         motion.forget(node);
       }
     }
@@ -1219,7 +1212,7 @@ impl Document {
       }
       true
     });
-    self.layout_state_mut().scroll_motion = Some(motion);
+    *self.motion_mut() = motion;
   }
 }
 

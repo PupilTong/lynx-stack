@@ -35,8 +35,7 @@ struct Page {
 impl Page {
   fn new() -> Self {
     let components = Components::default();
-    let mut document = components.new_document(Viewport::new(400.0, 800.0), PageConfig::default());
-    document.drive_scrolls();
+    let document = components.new_document(Viewport::new(400.0, 800.0), PageConfig::default());
     Self {
       components,
       document,
@@ -178,12 +177,11 @@ fn a_move_the_browser_made_fires_once_and_its_echo_nothing() {
   let adopted = |at_rest: bool| AdoptedScroll {
     offset: Vector2D::new(0.0, 40.0),
     at_rest,
-    ..AdoptedScroll::default()
   };
   for at_rest in [false, false, true, true] {
     page
       .components
-      .adopt_scroll(&mut page.document, HEARD, view, &adopted(at_rest));
+      .adopt_scroll(&mut page.document, view, adopted(at_rest));
     page.report();
   }
   assert_eq!(

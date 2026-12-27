@@ -623,8 +623,8 @@ mod tests {
   fn carried(document: &mut LynxDocument, pager: NodeId) -> Option<(f32, ScrollBehavior)> {
     document.layout_with_relevance();
     document
-      .scroll_request(pager)
-      .map(|request| (request.target.x, request.behavior))
+      .requested_scroll(pager)
+      .map(|(target, behavior)| (target.x, behavior))
   }
 
   #[test]
@@ -671,11 +671,10 @@ mod tests {
           expected,
           "{spelling:?} {attributes:?}"
         );
-        if index == "-1" {
-          assert_eq!(request, None);
-        } else {
-          assert_eq!(request, Some((offset, ScrollBehavior::Instant)));
-        }
+        assert_eq!(
+          request,
+          (offset != 0.0).then_some((offset, ScrollBehavior::Instant))
+        );
       }
     }
   }
@@ -736,20 +735,7 @@ mod tests {
     let (mut document, pager, items) = initial_pager(SPELLINGS[0], &[("select-index", "2")], 4);
     document.layout_with_relevance();
     document.scroll_to(pager, Vector2D::new(0.0, 0.0));
-    document.write_style(items[0], "opacity: 0.5");
-    assert_eq!(
-      carried(&mut document, pager),
-      Some((400.0, ScrollBehavior::Instant))
-    );
-    assert_eq!(
-      offset_x(&document, pager),
-      0.0,
-      "the request still carried is the first layout's, which the host has handled"
-    );
-    let serial = document
-      .pending_scroll_request(pager)
-      .expect("not yet acknowledged");
-    document.acknowledge_scroll_request(pager, serial);
+    assert_eq!(document.take_scroll_moves().len(), 1);
     document.write_style(items[1], "opacity: 0.5");
     assert_eq!(carried(&mut document, pager), None);
     assert_eq!(offset_x(&document, pager), 0.0);
@@ -889,9 +875,7 @@ mod tests {
     pager: NodeId,
   ) -> Option<(Vector2D<f32>, ScrollBehavior)> {
     document.layout_with_relevance();
-    document
-      .scroll_request(pager)
-      .map(|request| (request.target, request.behavior))
+    document.requested_scroll(pager)
   }
 
   #[test]
@@ -911,7 +895,7 @@ mod tests {
     assert_eq!(
       document.scroll_offset(pager),
       Vector2D::new(400.0, 0.0),
-      "smooth by default: the host moves it"
+      "smooth by default: a glide moves it"
     );
     assert_eq!(
       pending(&mut document, pager),
@@ -997,7 +981,7 @@ mod tests {
         "{index}"
       );
       assert_eq!(document.scroll_offset(pager), Vector2D::zero(), "{index}");
-      assert_eq!(document.pending_scroll_request(pager), None, "{index}");
+      assert_eq!(document.requested_scroll(pager), None, "{index}");
     }
   }
 
@@ -1044,7 +1028,7 @@ mod tests {
         "{params}"
       );
       assert_eq!(document.scroll_offset(pager), Vector2D::zero(), "{params}");
-      assert_eq!(document.pending_scroll_request(pager), None, "{params}");
+      assert_eq!(document.requested_scroll(pager), None, "{params}");
     }
   }
 
@@ -1061,7 +1045,7 @@ mod tests {
       );
       assert_eq!(document.scroll_offset(pager), Vector2D::zero(), "{style}");
       document.layout_with_relevance();
-      assert_eq!(document.pending_scroll_request(pager), None, "{style}");
+      assert_eq!(document.requested_scroll(pager), None, "{style}");
     }
   }
 
@@ -1091,7 +1075,7 @@ mod tests {
       Ok(())
     );
     assert_eq!(document.scroll_offset(outer), Vector2D::zero());
-    assert_eq!(document.pending_scroll_request(outer), None);
+    assert_eq!(document.requested_scroll(outer), None);
   }
 
   use crate::link::event::EventDetail;

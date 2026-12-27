@@ -198,24 +198,31 @@ mod tests {
     let (mut document, scroller, pages) = paged("", 4);
     document.set_inline_style(pages[2], "scroll-initial-target: nearest");
     document.layout_with_relevance();
-    assert_eq!(document.driven_scrollers().as_slice(), [scroller]);
-    let request = document.scroll_request(scroller).expect("requested");
-    assert_eq!(request.target, Vector2D::new(0.0, 200.0));
-    assert_eq!(request.behavior, ScrollBehavior::Instant);
-    document.acknowledge_scroll_request(scroller, request.serial);
+    assert_eq!(
+      document.requested_scroll(scroller),
+      Some((Vector2D::new(0.0, 200.0), ScrollBehavior::Instant))
+    );
+    let _ = document.take_scroll_moves();
 
     document.scroll_to(scroller, Vector2D::new(0.0, 50.0));
     document.set_inline_style(pages[0], "height: 120px");
     document.layout_with_relevance();
-    assert_eq!(document.scroll_request(scroller), None, "honoured already");
+    assert_eq!(
+      document.requested_scroll(scroller),
+      None,
+      "honoured already"
+    );
 
     document.set_inline_style(pages[1], "display: none; scroll-initial-target: nearest");
     document.layout_with_relevance();
-    assert_eq!(document.scroll_request(scroller), None, "no box, no target");
+    assert_eq!(
+      document.requested_scroll(scroller),
+      None,
+      "no box, no target"
+    );
     document.set_inline_style(pages[1], "scroll-initial-target: nearest");
     document.layout_with_relevance();
-    let request = document.scroll_request(scroller).expect("a new target");
-    assert_eq!(request.target, Vector2D::new(0.0, 120.0));
+    assert_eq!(document.scroll_offset(scroller), Vector2D::new(0.0, 120.0));
 
     document.drop_subtree(pages[1]);
     document.set_inline_style(pages[2], "");
@@ -233,38 +240,28 @@ mod tests {
   }
 
   #[test]
-  fn a_new_target_at_the_current_offset_still_reaches_the_host() {
+  fn a_honoured_target_that_moves_the_container_is_one_move() {
     let (mut document, scroller, pages) = paged("", 4);
     document.layout_with_relevance();
-    document.scroll_to(scroller, Vector2D::new(0.0, 100.0));
-    document.set_inline_style(pages[1], "scroll-initial-target: nearest");
-    document.layout_with_relevance();
-    let request = document.scroll_request(scroller).expect("requested");
-    assert_eq!(request.target, Vector2D::new(0.0, 100.0));
-  }
-
-  #[test]
-  fn a_honoured_target_that_moves_the_container_is_recorded_for_the_host() {
-    let (mut document, scroller, pages) = paged("", 4);
-    document.layout_with_relevance();
-    assert!(!document.has_instant_scrolls(), "no target, no move");
+    assert!(
+      document.take_scroll_moves().is_empty(),
+      "no target, no move"
+    );
 
     document.scroll_to(scroller, Vector2D::new(0.0, 50.0));
     document.set_inline_style(pages[2], "scroll-initial-target: nearest");
     document.layout_with_relevance();
     assert_eq!(document.scroll_offset(scroller), Vector2D::new(0.0, 200.0));
-    assert_eq!(
-      document.take_instant_scrolls().as_slice(),
-      [(scroller, Vector2D::new(0.0, 50.0))],
-      "the container, with its offset before the move"
-    );
+    let moves = document.take_scroll_moves();
+    assert_eq!(moves.len(), 1);
+    assert_eq!(moves[0].delta, Vector2D::new(0.0, 150.0));
 
     document.scroll_to(scroller, Vector2D::new(0.0, 100.0));
     document.set_inline_style(pages[2], "");
     document.set_inline_style(pages[1], "scroll-initial-target: nearest");
     document.layout_with_relevance();
     assert!(
-      !document.has_instant_scrolls(),
+      document.take_scroll_moves().is_empty(),
       "a target at the current offset moves nothing"
     );
   }

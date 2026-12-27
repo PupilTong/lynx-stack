@@ -1470,9 +1470,7 @@ mod tests {
   ) -> Option<(Vector2D<f32>, ScrollBehavior)> {
     let content = scroller(document, swiper);
     document.layout_with_relevance();
-    document
-      .scroll_request(content)
-      .map(|request| (request.target, request.behavior))
+    document.requested_scroll(content)
   }
 
   #[test]
@@ -1760,7 +1758,7 @@ mod tests {
     assert_eq!(
       document.scroll_offset(scroller(&document, swiper)),
       Vector2D::zero(),
-      "the host moves it"
+      "a glide moves it"
     );
     assert_eq!(
       pending(&mut document, swiper),
@@ -1829,7 +1827,7 @@ mod tests {
         "{index}"
       );
       assert_eq!(document.scroll_offset(content), Vector2D::zero(), "{index}");
-      assert_eq!(document.pending_scroll_request(content), None, "{index}");
+      assert_eq!(document.requested_scroll(content), None, "{index}");
     }
   }
 
@@ -1858,7 +1856,7 @@ mod tests {
         Vector2D::zero(),
         "{params}"
       );
-      assert_eq!(document.pending_scroll_request(content), None, "{params}");
+      assert_eq!(document.requested_scroll(content), None, "{params}");
     }
   }
 
@@ -1942,7 +1940,7 @@ mod tests {
       Ok(())
     );
     assert_eq!(document.scroll_offset(content), Vector2D::zero());
-    assert_eq!(document.pending_scroll_request(content), None);
+    assert_eq!(document.requested_scroll(content), None);
   }
 
   #[test]
@@ -1959,7 +1957,7 @@ mod tests {
       Ok(())
     );
     assert_eq!(document.scroll_offset(content), Vector2D::zero());
-    assert_eq!(document.pending_scroll_request(content), None);
+    assert_eq!(document.requested_scroll(content), None);
 
     let (start, ..) = rect(&document, last);
     assert!(start > 0.0, "the last item lies past the first");
@@ -2004,15 +2002,14 @@ mod tests {
   fn turned(
     document: &mut LynxDocument,
     swiper: NodeId,
-  ) -> Option<(Vector2D<f32>, ScrollBehavior, bool)> {
+  ) -> Option<(Vector2D<f32>, ScrollBehavior)> {
     super::turn(document, swiper);
     let content = scroller(document, swiper);
-    document.pending_scroll_request(content)?;
+    let requested = document.requested_scroll(content)?;
+    document.scroll_to_with(content, requested.0, ScrollBehavior::Instant);
     document.layout_with_relevance();
-    let request = document.scroll_request(content)?;
-    document.scroll_to(content, request.target);
-    document.acknowledge_scroll_request(content, request.serial);
-    Some((request.target, request.behavior, request.yields_to_pointer))
+    let _ = document.take_scroll_moves();
+    Some(requested)
   }
 
   #[test]
@@ -2024,20 +2021,12 @@ mod tests {
       let label = format!("{} vertical={}", case.mode, case.vertical);
       assert_eq!(
         turned(&mut document, swiper),
-        Some((
-          main_axis(case.vertical, second),
-          ScrollBehavior::Smooth,
-          true
-        )),
+        Some((main_axis(case.vertical, second), ScrollBehavior::Smooth)),
         "{label}"
       );
       assert_eq!(
         turned(&mut document, swiper),
-        Some((
-          main_axis(case.vertical, third),
-          ScrollBehavior::Smooth,
-          true
-        )),
+        Some((main_axis(case.vertical, third), ScrollBehavior::Smooth)),
         "{label}"
       );
       assert_eq!(turned(&mut document, swiper), None, "{label}: the last");
@@ -2046,7 +2035,7 @@ mod tests {
 
   #[test]
   fn a_turn_wraps_from_the_last_item_only_when_circular() {
-    for (circular, expected) in [("", Some(0.0)), ("true", Some(0.0)), ("false", None)] {
+    for (circular, expected) in [("", Some(600.0)), ("true", Some(600.0)), ("false", None)] {
       let mut document = document();
       let (swiper, _) = build(
         &mut document,
@@ -2057,7 +2046,7 @@ mod tests {
       document.layout_with_relevance();
       document.scroll_to(scroller(&document, swiper), Vector2D::new(400.0, 0.0));
       assert_eq!(
-        turned(&mut document, swiper).map(|(target, ..)| target.x),
+        turned(&mut document, swiper).map(|(target, _)| target.x),
         expected,
         "circular={circular:?}"
       );
@@ -2070,7 +2059,7 @@ mod tests {
       let (mut document, swiper, _) = row(3);
       document.scroll_to(scroller(&document, swiper), Vector2D::new(from, 0.0));
       assert_eq!(
-        turned(&mut document, swiper).map(|(target, ..)| target.x),
+        turned(&mut document, swiper).map(|(target, _)| target.x),
         Some(to),
         "from {from}"
       );
@@ -2078,7 +2067,7 @@ mod tests {
   }
 
   #[test]
-  fn smooth_scroll_makes_the_turn_instant_and_the_document_still_waits() {
+  fn smooth_scroll_makes_the_turn_instant() {
     for value in ["", "true", "false"] {
       let (mut document, swiper, _) = row(3);
       document.set_attribute(swiper, "smooth-scroll", value);
@@ -2086,12 +2075,7 @@ mod tests {
       super::turn(&mut document, swiper);
       assert_eq!(
         document.scroll_offset(scroller(&document, swiper)),
-        Vector2D::zero(),
-        "{value:?}: not moved by the document"
-      );
-      assert_eq!(
-        pending(&mut document, swiper),
-        Some((Vector2D::new(200.0, 0.0), ScrollBehavior::Instant)),
+        Vector2D::new(200.0, 0.0),
         "{value:?}"
       );
     }
@@ -2116,12 +2100,12 @@ mod tests {
     document.layout_with_relevance();
     super::turn(&mut document, swiper);
     let content = scroller(&document, swiper);
-    assert_eq!(document.pending_scroll_request(content), None);
+    assert_eq!(document.requested_scroll(content), None);
 
     let (mut document, swiper, _) = row(0);
     super::turn(&mut document, swiper);
     let content = scroller(&document, swiper);
-    assert_eq!(document.pending_scroll_request(content), None);
+    assert_eq!(document.requested_scroll(content), None);
   }
 
   #[test]
@@ -2249,7 +2233,7 @@ mod tests {
     let armed = autoplays.next_deadline().expect("started");
 
     autoplays.run_due(&mut document, ClockInstant::now());
-    assert_eq!(document.pending_scroll_request(content), None, "not due");
+    assert_eq!(document.requested_scroll(content), None, "not due");
     assert_eq!(autoplays.next_deadline(), Some(armed));
 
     let late = armed + Duration::from_millis(30);

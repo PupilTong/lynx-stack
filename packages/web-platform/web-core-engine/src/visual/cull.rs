@@ -17,8 +17,8 @@
 //! or a curve whose reach is not known, admits.
 //!
 //! - **Scrolling.** The order is built unscrolled, and each scroll container contributes the window
-//!   of offsets it can take before the host lays the page out again
-//!   ([`ScrollSlot::relevance_window`](super::ScrollSlot)).
+//!   of offsets it can take before the page is laid out again
+//!   (`Document::scroll_relevance_window`).
 //! - **Blur.** A `filter: blur()` draws its content 3σ wide of its box, so inside such a group the
 //!   viewport is grown by the sum of 3σ over the enclosing blurred groups, and of a box's clip
 //!   chain only the links below the innermost blurred group's own chain cut it: the links further
@@ -87,9 +87,11 @@ impl CullPlan {
     let ratio = f64::from(device.device_pixel_ratio().get());
     self.viewport = cull_rect(device.viewport_size(), ratio);
     self.windows.clear();
-    self
-      .windows
-      .extend(order.slots.iter().map(super::ScrollSlot::relevance_window));
+    self.windows.extend(order.slots.iter().map(|slot| {
+      document
+        .scroll_relevance_window(slot.node)
+        .unwrap_or_default()
+    }));
     self.resolve_clips(order);
     self.layer_inflate.clear();
     self.blur_roots.clear();

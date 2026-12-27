@@ -156,7 +156,6 @@ fn new_document(components: &Components, viewport: Viewport, config: PageConfig)
   document.set_indefinite_viewport_height(viewport.auto_height);
   document.set_layout_grid(Some(BLINK_LAYOUT_UNITS_PER_PX));
   document.set_circular_items_drawn_once();
-  document.drive_scrolls();
   document.text_context_mut().request_fallbacks();
   document.register_last_resort_font(text::MISSING_FONT.clone());
   document.add_user_agent_stylesheet(&BUILT_CELL_SHEET);

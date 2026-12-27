@@ -40,7 +40,7 @@ use crate::layout_engine::style::{
   Contain, ContentVisibility, Overflow, PositionProperty, visibility,
 };
 use crate::layout_engine::tree::{Layout, LayoutTree};
-use euclid::default::{Point2D, Rect, Size2D, Transform3D, Vector2D};
+use euclid::default::{Point2D, Rect, Size2D, Transform3D};
 use rustc_hash::FxHashSet;
 use stylo::computed_values::backface_visibility::T as BackfaceVisibility;
 use stylo::computed_values::transform_style::T as TransformStyle;
@@ -255,26 +255,10 @@ impl<'doc> Builder<'doc, '_> {
         circular: scroll_box.circular,
         offset: scroll_box.offset,
         max_offset: scroll_box.max_offset(),
-        scrollport: scroll_box.scrollport,
         viewport_axes: [
           euclid::vec2(world.m11, world.m12),
           euclid::vec2(world.m21, world.m22),
         ],
-        request: self
-          .state
-          .scroll_requests
-          .get(&node)
-          .map(|request| request.admitted_by(&scroll_box).target),
-        anchor_shift: self.state.scroll_anchors.get(&slot).map_or_else(
-          Vector2D::zero,
-          crate::scroll::anchoring::ScrollAnchor::shift,
-        ),
-        reach: self
-          .state
-          .scroll_reaches
-          .get(&slot)
-          .copied()
-          .unwrap_or_default(),
       },
     ))
   }

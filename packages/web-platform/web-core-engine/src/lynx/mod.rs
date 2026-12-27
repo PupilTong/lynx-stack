@@ -98,9 +98,7 @@ pub use self::layout_change::{LAYOUT_CHANGE_EVENT, LayoutChangeObserver, TEXT_LA
 use self::list_target::ListTargets;
 use self::lynx_svg::is_svg;
 pub use self::scroll_container::{SCROLL_END_EVENT, SCROLL_EVENT};
-pub use self::scroll_coordinator::{
-  SCROLL_COORDINATOR_SLOT_TAG, SCROLL_COORDINATOR_TAG, X_FOLDVIEW_SLOT_TAG, X_FOLDVIEW_TAG,
-};
+pub use self::scroll_coordinator::{SCROLL_COORDINATOR_TAG, X_FOLDVIEW_TAG};
 use self::swiper::Autoplays;
 pub use self::text::LYNX_TEXT_TAGS;
 use self::text::SelectionReports;

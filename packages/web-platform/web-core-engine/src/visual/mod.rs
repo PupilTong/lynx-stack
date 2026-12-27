@@ -54,7 +54,7 @@ use rustc_hash::FxHashSet;
 pub use self::relevance::{CONTENT_VISIBILITY_AUTO_STATE_CHANGE, ContentVisibilityChange};
 use self::space::{Space, SpaceKind};
 use self::sticky::StickySlot;
-use crate::scroll::{ScrollAxes, wrap_period_axis};
+use crate::scroll::ScrollAxes;
 use crate::tree::document::{Document, NodeId};
 
 #[derive(Debug, Default)]
@@ -128,11 +128,7 @@ struct ScrollSlot {
   circular: ScrollAxes,
   offset: Vector2D<f32>,
   max_offset: Vector2D<f32>,
-  scrollport: Size2D<f32>,
   viewport_axes: [Vector2D<f32>; 2],
-  request: Option<Vector2D<f32>>,
-  anchor_shift: Vector2D<f32>,
-  reach: Vector2D<f32>,
 }
 
 impl ScrollSlot {
@@ -141,39 +137,6 @@ impl ScrollSlot {
       && self.max_offset == Vector2D::zero()
       && self.bounce == ScrollAxes::NONE
       && self.circular == ScrollAxes::NONE
-      && self.anchor_shift == Vector2D::zero()
-      && self.request.is_none()
-  }
-
-  fn relevance_window(&self) -> (Vector2D<f32>, Vector2D<f32>) {
-    let toward = self
-      .request
-      .map_or(self.reach, |target| target - self.offset);
-    let axis = |circular: bool, offset: f32, toward: f32, max: f32, extent: f32| {
-      let wraps = wrap_period_axis(circular, max, extent).is_some();
-      relevance_window_axis(
-        offset_window_axis(offset, max, extent, wraps),
-        toward,
-        max,
-        extent,
-        wraps,
-      )
-    };
-    let (low_x, high_x) = axis(
-      self.circular.x,
-      self.offset.x,
-      toward.x,
-      self.max_offset.x,
-      self.scrollport.width,
-    );
-    let (low_y, high_y) = axis(
-      self.circular.y,
-      self.offset.y,
-      toward.y,
-      self.max_offset.y,
-      self.scrollport.height,
-    );
-    (Vector2D::new(low_x, low_y), Vector2D::new(high_x, high_y))
   }
 }
 

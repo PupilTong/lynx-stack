@@ -63,8 +63,8 @@ pub(super) const SCROLL_COORDINATOR_HEADER_TAG: &str = "scroll-coordinator-heade
 pub(super) const X_FOLDVIEW_HEADER_TAG: &str = "x-foldview-header-ng";
 pub(super) const SCROLL_COORDINATOR_TOOLBAR_TAG: &str = "scroll-coordinator-toolbar";
 pub(super) const X_FOLDVIEW_TOOLBAR_TAG: &str = "x-foldview-toolbar-ng";
-pub const SCROLL_COORDINATOR_SLOT_TAG: &str = "scroll-coordinator-slot";
-pub const X_FOLDVIEW_SLOT_TAG: &str = "x-foldview-slot-ng";
+pub(super) const SCROLL_COORDINATOR_SLOT_TAG: &str = "scroll-coordinator-slot";
+pub(super) const X_FOLDVIEW_SLOT_TAG: &str = "x-foldview-slot-ng";
 pub(super) const SCROLL_COORDINATOR_SLOT_DRAG_TAG: &str = "scroll-coordinator-slot-drag";
 pub(super) const X_FOLDVIEW_SLOT_DRAG_TAG: &str = "x-foldview-slot-drag-ng";
 
@@ -759,9 +759,7 @@ mod tests {
     coordinator: NodeId,
   ) -> Option<(Vector2D<f32>, ScrollBehavior)> {
     document.layout_with_relevance();
-    document
-      .scroll_request(coordinator)
-      .map(|request| (request.target, request.behavior))
+    document.requested_scroll(coordinator)
   }
 
   fn foldable(spelling: Spelling) -> (LynxDocument, NodeId) {
@@ -951,7 +949,7 @@ mod tests {
           "{spelling:?} {params}"
         );
         assert_eq!(
-          document.pending_scroll_request(coordinator),
+          document.requested_scroll(coordinator),
           None,
           "{spelling:?} {params}"
         );
@@ -1020,7 +1018,7 @@ mod tests {
           "{spelling:?} {name}"
         );
       }
-      assert_eq!(document.pending_scroll_request(coordinator), None);
+      assert_eq!(document.requested_scroll(coordinator), None);
       assert_eq!(document.scroll_offset(coordinator), Vector2D::zero());
     }
   }

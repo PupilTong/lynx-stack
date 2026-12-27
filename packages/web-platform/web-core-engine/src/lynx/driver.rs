@@ -4,8 +4,7 @@
 
 //! What a runtime keeps beside its document to drive the components: the
 //! queue their events wait in, the pictures they asked for, the autoplay
-//! deadlines, the reported text selections and the scrollers whose
-//! `scrollend` is owed.
+//! deadlines and the reported text selections.
 //!
 //! Every method works on the document it is given and queues; none enters
 //! JavaScript. A runtime calls them where its own turn of work has the
@@ -13,16 +12,10 @@
 //! dispatches the queue when it may enter JavaScript, through
 //! [`Components::dispatch_of`](crate::lynx::Components::dispatch_of).
 //!
-//! Where the document drives its scrolls itself, [`Components::report_scrolls`]
-//! queues their events after input, a frame or a layout moved something, and
-//! [`Components::adopt_scroll`] takes a move the browser made, of which only
-//! the offset and `at_rest` are read. An offset the document already has is
-//! no move, so an echo of a written one does nothing.
-//!
-//! Otherwise the host scrolls the elements it draws and reports offsets that can be
-//! older than the document's own: a script scroll the host has not seen yet,
-//! or an anchor shift. [`AdoptedScroll`] names what the host knew, so that the
-//! older offset neither overwrites the script's nor loses the shift.
+//! [`Components::report_scrolls`] queues the events of the scrollers after
+//! input, a frame or a layout moved something, and [`Components::adopt_scroll`]
+//! takes a move the browser made. An offset the document already has is no
+//! move, so an echo of a written one does nothing.
 //!
 //! A list's `scrollToPosition` keeps its target cell until the list stands on
 //! it: a runtime calls [`Components::follow_list_targets`] after a layout and
@@ -30,8 +23,6 @@
 //!
 //! Which event names a page listens to is the runtime's to know, because a
 //! listener can live outside the document's own registrations.
-
-use std::num::NonZeroU64;
 
 use crate::link::clock::ClockInstant;
 use crate::link::layout::Layout;
@@ -52,7 +43,6 @@ pub struct Components {
   autoplays: Autoplays,
   list_targets: ListTargets,
   selections: SelectionReports,
-  scrolling: SmallVec<[NodeId; 4]>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -61,13 +51,9 @@ pub struct HeardScrolls {
   pub scroll_end: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct AdoptedScroll {
   pub offset: Vector2D<f32>,
-  pub reach: Vector2D<f32>,
-  pub request: Option<NonZeroU64>,
-  pub taken_over: Option<NonZeroU64>,
-  pub anchor_shift: Vector2D<f32>,
   pub at_rest: bool,
 }
 
@@ -130,16 +116,6 @@ impl Components {
     self.events.queue_text_layout(node, &lines, width, height);
   }
 
-  pub fn queue_instant_scrolls(&mut self, document: &mut LynxDocument, heard: HeardScrolls) {
-    for (node, previous) in document.take_instant_scrolls() {
-      if heard.scroll {
-        let delta = document.scroll_offset(node) - previous;
-        self.events.queue_scroll(node, SCROLL_EVENT, delta);
-      }
-      self.note_scrolling(node);
-    }
-  }
-
   pub fn report_scrolls(
     &mut self,
     document: &mut LynxDocument,
@@ -159,7 +135,8 @@ impl Components {
       moved.push(node);
     }
     if !moved.is_empty() {
-      self.finish_adopting(document, &moved);
+      document.advance_scroll_timelines(&moved);
+      document.redetermine_scrolled_fallbacks();
     }
     moved
   }
@@ -168,69 +145,7 @@ impl Components {
     self.list_targets.follow(document)
   }
 
-  pub fn adopt_scroll(
-    &mut self,
-    document: &mut LynxDocument,
-    heard: HeardScrolls,
-    node: NodeId,
-    scroll: &AdoptedScroll,
-  ) -> bool {
-    if document.scroll_motion().is_some() {
-      document.place_adopted_scroll(node, scroll.offset, scroll.at_rest);
-      return true;
-    }
-    if let Some(handled) = scroll.request {
-      document.acknowledge_auto_scroll(node, handled);
-    }
-    if let Some(taken_over) = scroll.taken_over {
-      self.list_targets.taken_over(node, taken_over);
-    }
-    if let Some(pending) = document.scroll_request(node) {
-      let oldest = pending.oldest_valid_post();
-      let Some(handled) = scroll.request.filter(|handled| *handled >= oldest) else {
-        return false;
-      };
-      document.acknowledge_scroll_request(node, handled);
-    }
-    let before = document.scroll_offset(node);
-    let unapplied = document.scroll_anchor_shift(node) - scroll.anchor_shift;
-    let applied = document.scroll_to(node, scroll.offset + unapplied);
-    document.set_scroll_reach(node, scroll.reach);
-    if applied != before {
-      if heard.scroll {
-        self
-          .events
-          .queue_scroll(node, SCROLL_EVENT, applied - before);
-      }
-      self.note_scrolling(node);
-    }
-    if scroll.at_rest && document.pending_scroll_request(node).is_none() {
-      self.list_targets.arrived(node);
-    }
-    if scroll.at_rest
-      && let Some(index) = self.scrolling.iter().position(|&held| held == node)
-    {
-      self.scrolling.swap_remove(index);
-      if heard.scroll_end {
-        self
-          .events
-          .queue_scroll(node, SCROLL_END_EVENT, Vector2D::zero());
-      }
-    }
-    true
-  }
-
-  pub fn finish_adopting(&mut self, document: &mut LynxDocument, adopted: &[NodeId]) {
-    if !self.scrolling.is_empty() {
-      self.scrolling.retain(|node| document.get(*node).is_some());
-    }
-    document.advance_scroll_timelines(adopted);
-    document.redetermine_scrolled_fallbacks();
-  }
-
-  fn note_scrolling(&mut self, node: NodeId) {
-    if !self.scrolling.contains(&node) {
-      self.scrolling.push(node);
-    }
+  pub fn adopt_scroll(&self, document: &mut LynxDocument, node: NodeId, scroll: AdoptedScroll) {
+    document.place_adopted_scroll(node, scroll.offset, scroll.at_rest);
   }
 }

@@ -50,7 +50,6 @@ fn page(css: &str, rows: &[f32]) -> Page {
       row
     })
     .collect();
-  document.drive_scrolls();
   document.layout();
   Page {
     document,
@@ -893,7 +892,6 @@ fn list_in_a_pager(css: &str) -> Nested {
     document.add_class(content, "content");
     document.append_child(list, content);
   }
-  document.drive_scrolls();
   document.layout();
   let list = document.get(pager).expect("the pager").child_ids()[0];
   Nested {
@@ -1084,27 +1082,6 @@ fn input_that_is_no_number_changes_nothing() {
   assert!(!page.wheel(f32::INFINITY));
   page.drag_to(480.0);
   close(page.y(), 12.0);
-}
-
-#[test]
-fn a_document_whose_host_scrolls_is_unchanged() {
-  let mut document = Document::new(device(), "page");
-  document.add_stylesheet(
-    "page { display: flex; width: 100px; height: 100px; overflow: scroll; }
-     view { flex-shrink: 0; width: 100px; height: 1000px; }",
-    StylesheetOrigin::Author,
-  );
-  let root = document.document_element().id();
-  let content = document.create_element("view");
-  document.append_child(root, content);
-  document.layout();
-  let to = Vector2D::new(0.0, 50.0);
-  document.scroll_to_with(root, to, ScrollBehavior::Smooth);
-  assert!(document.pending_scroll_request(root).is_some());
-  assert!(!document.advance_scrolls(1.0));
-  assert!(!document.scrolls_move());
-  assert!(document.take_scroll_moves().is_empty());
-  assert_eq!(document.scroll_offset(root), Vector2D::zero());
 }
 
 #[test]

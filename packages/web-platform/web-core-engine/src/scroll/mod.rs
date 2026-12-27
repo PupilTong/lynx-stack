@@ -18,12 +18,10 @@
 //! writes the clamp back, so the area growing again does not carry the
 //! container out to where it stood.
 //!
-//! Two hosts are possible until the runtime is moved over. The engine moves the
-//! containers itself once `Document::drive_scrolls` was called ([`motion`],
-//! [`drag`]); before that the browser scrolls and reports where it is
-//! ([`request`]). A `circular` axis of `overscroll-behavior` has no
-//! boundary, so every offset and snap position on it is normalized into its
-//! period instead of clamped.
+//! The engine moves the containers itself ([`motion`], [`drag`], [`request`]);
+//! a runtime shows the offsets, and gives back what a browser moved by itself.
+//! A `circular` axis of `overscroll-behavior` has no boundary, so every offset
+//! and snap position on it is normalized into its period instead of clamped.
 //!
 //! Deliberate limits:
 //! - Only element boxes scroll. There is no viewport scrolling area: page scrolling is a
@@ -72,7 +70,6 @@ mod sticky_geometry_tests;
 pub use drag::{PointerAnswer, WheelAnswer, WheelUnit};
 pub use into_view::{ScrollIntoViewContainer, ScrollIntoViewOptions, ScrollLogicalPosition};
 pub use request::ScrollBehavior;
-pub(crate) use request::{AutoScrollRequest, ScrollRequest};
 pub use snap::{SnapAxis, SnapPoint};
 
 impl ScrollAxes {
@@ -305,48 +302,12 @@ impl Document {
       .map(|(&scroller, &offset)| (scroller, offset))
       .collect();
     for (scroller, offset) in stored {
-      if self.scroll_motion().is_some() {
-        self.clamp_driven_scroll(scroller, offset);
-        continue;
-      }
-      if self.pending_scroll_request(scroller).is_some() {
-        continue;
-      }
-      let (Some(style), Some(scroll_box)) = (self.paint_style(scroller), self.scroll_box(scroller))
-      else {
+      let Some(scroll_box) = self.scroll_box(scroller) else {
         continue;
       };
-      let (snaps_x, snaps_y) = snap::snapping_axes(style);
-      let (period_x, period_y) = scroll_box.wrap_period();
-      let clamped = Vector2D::new(
-        if snaps_x || period_x.is_some() {
-          offset.x
-        } else {
-          scroll_box.offset.x
-        },
-        if snaps_y || period_y.is_some() {
-          offset.y
-        } else {
-          scroll_box.offset.y
-        },
-      );
-      let moved = clamped - offset;
-      if moved == Vector2D::zero() || self.in_skipped_subtree(scroller) {
-        continue;
+      if scroll_box.offset != offset && !self.in_skipped_subtree(scroller) {
+        self.scroll_to_admitted(scroller, scroll_box.offset);
       }
-      let state = self.layout_state_mut();
-      state.scroll_offsets.insert(scroller, clamped);
-      state.output.note_relevance_moved(scroller);
-      state.scroll_anchors.entry(scroller).or_default().shift += moved;
-    }
-  }
-
-  fn clamp_driven_scroll(&mut self, scroller: NodeId, stored: Vector2D<f32>) {
-    let Some(scroll_box) = self.scroll_box(scroller) else {
-      return;
-    };
-    if scroll_box.offset != stored && !self.in_skipped_subtree(scroller) {
-      self.scroll_to_admitted(scroller, scroll_box.offset);
     }
   }
 
@@ -357,30 +318,6 @@ impl Document {
     self.motion_mut().note_unannounced(scroller);
   }
 
-  pub fn set_scroll_reach(&mut self, id: NodeId, reach: Vector2D<f32>) {
-    let Some(slot) = self.slot(id) else {
-      return;
-    };
-    self.layout_state_mut().output.note_relevance_moved(slot);
-    let reaches = &mut self.layout_state_mut().scroll_reaches;
-    if reach == Vector2D::zero() || !reach.x.is_finite() || !reach.y.is_finite() {
-      if !reaches.is_empty() {
-        reaches.remove(&slot);
-      }
-    } else {
-      reaches.insert(slot, reach);
-    }
-  }
-
-  #[must_use]
-  pub(crate) fn scroll_reach(&self, id: NodeId) -> Vector2D<f32> {
-    self
-      .slot(id)
-      .and_then(|slot| self.layout_state().scroll_reaches.get(&slot))
-      .copied()
-      .unwrap_or_default()
-  }
-
   #[must_use]
   pub fn scroll_relevance_window(&self, id: NodeId) -> Option<(Vector2D<f32>, Vector2D<f32>)> {
     use crate::visual::{offset_window_axis, relevance_window_axis};
@@ -388,11 +325,7 @@ impl Document {
     let max = scroll_box.max_offset();
     let wraps = scroll_box.wrap_axes();
     let offset = scroll_box.offset;
-    let toward = match self.layout_state().scroll_requests.get(&id) {
-      Some(request) => scroll_box.admit(request.target) - offset,
-      None if self.scroll_motion().is_some() => self.motion_reach(id, &scroll_box),
-      None => self.scroll_reach(id),
-    };
+    let toward = self.motion_reach(id, &scroll_box);
     let axis = |offset: f32, toward: f32, max: f32, extent: f32, wraps: bool| {
       relevance_window_axis(
         offset_window_axis(offset, max, extent, wraps),
@@ -559,18 +492,12 @@ mod tests {
   fn a_shrinking_relayout_reclamps_the_offset_and_the_area_growing_back_leaves_it() {
     let (mut document, _outer, inner) = nested_scrollers();
     document.scroll_to(inner, Vector2D::new(200.0, 300.0));
-    assert_eq!(document.scroll_anchor_shift(inner), Vector2D::zero());
-
     document.add_stylesheet(
       ".content { width: 120px; height: 120px; }",
       StylesheetOrigin::Author,
     );
     document.layout();
     assert_eq!(document.scroll_offset(inner), Vector2D::new(20.0, 20.0));
-    assert_eq!(
-      document.scroll_anchor_shift(inner),
-      Vector2D::new(-180.0, -280.0)
-    );
 
     document.add_stylesheet(
       ".content { width: 300px; height: 400px; }",
@@ -581,10 +508,6 @@ mod tests {
       document.scroll_offset(inner),
       Vector2D::new(20.0, 20.0),
       "the clamp was written back, so the area growing again moves nothing"
-    );
-    assert_eq!(
-      document.scroll_anchor_shift(inner),
-      Vector2D::new(-180.0, -280.0)
     );
   }
 

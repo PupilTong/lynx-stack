@@ -292,7 +292,7 @@ fn admitted_rows_reaching(offset: f32, scrollport: f32, reach: f32) -> Vec<usize
 }
 
 #[test]
-fn a_reach_reveals_rows_past_the_window_up_to_three_scrollports() {
+fn a_glide_ahead_reveals_rows_past_the_window_up_to_three_scrollports() {
   const SCROLLPORT: f32 = 40.0;
   let mut page = Page::new(".scroller { height: 40px; }");
   let scroller = page.scroller;
@@ -301,10 +301,11 @@ fn a_reach_reveals_rows_past_the_window_up_to_three_scrollports() {
   assert_eq!(page.laid_out_rows(), still);
 
   let rows_with_reach = |page: &mut Page, reach: f32| {
-    page
-      .doc
-      .dom
-      .set_scroll_reach(scroller, Vector2D::new(0.0, reach));
+    page.doc.dom.scroll_to_with(
+      scroller,
+      Vector2D::new(0.0, reach),
+      crate::scroll::ScrollBehavior::Smooth,
+    );
     page.doc.dom.layout_with_relevance();
     page.laid_out_rows()
   };
@@ -326,7 +327,7 @@ fn a_reach_reveals_rows_past_the_window_up_to_three_scrollports() {
 }
 
 #[test]
-fn a_backward_reach_reveals_rows_before_the_encode_window() {
+fn a_glide_back_reveals_rows_before_the_encode_window() {
   const SCROLLPORT: f32 = 40.0;
   let mut page = Page::new(".scroller { height: 40px; }");
   let scroller = page.scroller;
@@ -336,10 +337,11 @@ fn a_backward_reach_reveals_rows_before_the_encode_window() {
   let still = admitted_rows(240.0, SCROLLPORT);
   assert_eq!(page.laid_out_rows(), still);
 
-  page
-    .doc
-    .dom
-    .set_scroll_reach(scroller, Vector2D::new(0.0, -80.0));
+  page.doc.dom.scroll_to_with(
+    scroller,
+    Vector2D::new(0.0, 160.0),
+    crate::scroll::ScrollBehavior::Smooth,
+  );
   page.doc.dom.layout_with_relevance();
   let reached = page.laid_out_rows();
   assert_eq!(reached, admitted_rows_reaching(240.0, SCROLLPORT, -80.0));

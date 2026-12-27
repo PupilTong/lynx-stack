@@ -7,7 +7,7 @@
 //!
 //! The scrolling boxes are the scroll containers on the element's
 //! containing-block chain, the boxes whose offsets move the element. Each
-//! scroll is a script-facing request, so the host carries it out.
+//! scroll is a script-facing request, carried out as one (`request`).
 //!
 //! The block axis is y and the inline axis x: the engine lays out
 //! `horizontal-tb` alone, as the patched stylo's `writing-mode` is an internal
@@ -134,7 +134,7 @@ impl Document {
         inner_offsets,
       ) {
         let position = scroll_box.admit(position);
-        if position != scroll_box.offset || self.pending_scroll_request(container).is_some() {
+        if position != scroll_box.offset || self.is_scroll_moving(container) {
           offset = self.scroll_to_with(container, position, options.behavior);
         }
       }
@@ -413,7 +413,7 @@ mod tests {
     assert!(document.scroll_into_view(target, options));
     assert_eq!(document.scroll_offset(inner), Vector2D::new(0.0, 300.0));
     assert_eq!(document.scroll_offset(outer), Vector2D::zero());
-    assert_eq!(document.pending_scroll_request(outer), None);
+    assert_eq!(document.requested_scroll(outer), None);
   }
 
   #[test]
@@ -435,7 +435,7 @@ mod tests {
     assert!(document.scroll_into_view(target, smooth));
     assert_eq!(document.scroll_offset(inner), Vector2D::zero());
     assert_eq!(document.scroll_offset(outer), Vector2D::zero());
-    let request = |id: NodeId| document.scroll_request(id).map(|request| request.target);
+    let request = |id: NodeId| document.requested_scroll(id).map(|(target, _)| target);
     assert_eq!(request(inner), Some(Vector2D::new(0.0, 300.0)));
     assert_eq!(request(outer), Some(Vector2D::new(0.0, 300.0)));
   }
@@ -445,7 +445,7 @@ mod tests {
     let (mut document, scroller, items) = column(10, "");
     assert!(document.scroll_into_view(items[4], ScrollIntoViewOptions::default()));
     assert_eq!(document.scroll_offset(scroller), Vector2D::new(0.0, 200.0));
-    assert!(document.pending_scroll_request(scroller).is_some());
+    assert!(document.requested_scroll(scroller).is_some());
 
     let (mut document, scroller, items) = column(10, "");
     let smooth = ScrollIntoViewOptions {
@@ -454,25 +454,22 @@ mod tests {
     };
     assert!(document.scroll_into_view(items[4], smooth));
     assert_eq!(document.scroll_offset(scroller), Vector2D::zero());
-    assert!(document.pending_scroll_request(scroller).is_some());
+    assert!(document.requested_scroll(scroller).is_some());
   }
 
   #[test]
-  fn an_equal_position_records_no_request_unless_one_is_pending() {
+  fn an_equal_position_moves_nothing_but_stops_a_smooth_scroll() {
     let (mut document, scroller, items) = column(10, "");
     assert!(document.scroll_into_view(items[0], ScrollIntoViewOptions::default()));
-    assert_eq!(document.pending_scroll_request(scroller), None);
+    assert_eq!(document.requested_scroll(scroller), None);
 
     document.scroll_to_with(scroller, Vector2D::new(0.0, 100.0), ScrollBehavior::Smooth);
-    let smooth = document.pending_scroll_request(scroller).expect("recorded");
+    assert!(document.is_scroll_moving(scroller));
     assert_eq!(document.scroll_offset(scroller), Vector2D::zero());
     assert!(document.scroll_into_view(items[0], ScrollIntoViewOptions::default()));
-    let replaced = document.pending_scroll_request(scroller).expect("recorded");
-    assert!(replaced > smooth, "the ongoing smooth scroll is replaced");
-    let request = document.scroll_request(scroller).expect("pending");
-    assert_eq!(
-      (request.target, request.behavior),
-      (Vector2D::zero(), ScrollBehavior::Instant)
+    assert!(
+      !document.is_scroll_moving(scroller),
+      "the ongoing smooth scroll is replaced"
     );
   }
 
@@ -489,8 +486,6 @@ mod tests {
         Vector2D::new(0.0, expected),
         "item {item}"
       );
-      let request = document.scroll_request(scroller).expect("pending");
-      assert_eq!(request.target, Vector2D::new(0.0, expected), "item {item}");
     }
   }
 
@@ -518,6 +513,6 @@ mod tests {
       !document.scroll_into_view(items[2], ScrollIntoViewOptions::default()),
       "no box"
     );
-    assert_eq!(document.pending_scroll_request(scroller), None);
+    assert_eq!(document.requested_scroll(scroller), None);
   }
 }

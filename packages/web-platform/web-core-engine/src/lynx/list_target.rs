@@ -12,17 +12,15 @@
 //! again at every flush (`list_layout_manager.cc`, `UpdateScrollInfo`);
 //! web-core computes it once. This follows native: after a layout the target's
 //! rectangle is read again and, where it moved, the scroll is re-aimed
-//! (`Document::reaim_scroll`). An instant call is followed the same way, as
+//! (`Document::follow_scroll_target`). An instant call is followed the same way, as
 //! native lays a non-smooth one out around its target.
 //!
 //! The target is compared in coordinates that move with scroll anchoring,
 //! because an anchor correction moves the offset, and a glide's end with it,
 //! by the same distance.
 //!
-//! A document that drives its scrolls itself marks the list as aimed and takes
-//! the mark away at whatever else moves the list. For one whose browser
-//! scrolls, [`HostScroll`] holds the serials that say the same; it goes with
-//! that protocol.
+//! The document marks the list as aimed and takes the mark away at whatever
+//! else moves the list.
 //!
 //! What ends it: the scroll arrived and a layout with no placeholder left to
 //! build finds the target where it was aimed at; the user moved the list;
@@ -37,7 +35,6 @@
 //! reads one rectangle.
 
 use std::cell::RefCell;
-use std::num::NonZeroU64;
 use std::rc::Rc;
 
 use crate::link::scroll::ScrollBehavior;
@@ -63,16 +60,8 @@ struct ListTarget {
   index: usize,
   key: Option<Box<str>>,
   behavior: ScrollBehavior,
-  host: Option<HostScroll>,
   aimed_at: f32,
   reaims_left: u32,
-}
-
-#[derive(Debug)]
-struct HostScroll {
-  call: NonZeroU64,
-  latest: NonZeroU64,
-  arrived: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,16 +85,7 @@ impl ListTargets {
   ) {
     let mut targets = self.0.borrow_mut();
     targets.retain(|target| target.list != list);
-    let host = document
-      .pending_scroll_request(list)
-      .map(|call| HostScroll {
-        call,
-        latest: call,
-        arrived: false,
-      });
-    if host.is_none() && !document.aim_scroll(list) {
-      return;
-    }
+    document.aim_scroll(list);
     let (Some(index), Some(aimed_at)) = (
       element_child_index(document, list, aim.cell),
       anchored_target(document, list, &aim),
@@ -118,7 +98,6 @@ impl ListTargets {
       key: item_key(document, aim.cell),
       aim,
       behavior,
-      host,
       aimed_at,
       reaims_left: MOST_REAIMS,
     });
@@ -139,45 +118,18 @@ impl ListTargets {
       });
     reaimed
   }
-
-  pub(crate) fn taken_over(&self, list: NodeId, newest: NonZeroU64) {
-    self.0.borrow_mut().retain(|target| {
-      let later = |host: &HostScroll| host.call > newest;
-      target.list != list || target.host.as_ref().is_none_or(later)
-    });
-  }
-
-  pub(crate) fn arrived(&self, list: NodeId) {
-    for target in self.0.borrow_mut().iter_mut() {
-      if let Some(host) = &mut target.host {
-        host.arrived |= target.list == list;
-      }
-    }
-  }
 }
 
 impl ListTarget {
   fn follow(&mut self, document: &mut LynxDocument) -> Followed {
-    let replaced = match &self.host {
-      Some(host) => {
-        document
-          .pending_scroll_request(self.list)
-          .is_some_and(|pending| pending != host.latest)
-          || document.pending_auto_scroll(self.list).is_some()
-      }
-      None => !document.is_scroll_aimed(self.list),
-    };
-    if replaced || !self.find_cell(document) {
+    if !document.is_scroll_aimed(self.list) || !self.find_cell(document) {
       return Followed::Ended;
     }
     let Some(at) = anchored_target(document, self.list, &self.aim) else {
       return Followed::Ended;
     };
     if (at - self.aimed_at).abs() < MOVED_PX {
-      let arrived = self.host.as_ref().map_or_else(
-        || !document.is_scroll_moving(self.list),
-        |host| host.arrived,
-      );
+      let arrived = !document.is_scroll_moving(self.list);
       return if arrived && !document.has_pending_content_visibility_changes() {
         Followed::Ended
       } else {
@@ -190,16 +142,7 @@ impl ListTarget {
     if self.reaims_left == 0 {
       return Followed::Ended;
     }
-    if let Some(host) = &mut self.host {
-      document.reaim_scroll(self.list, host.call, offset, self.behavior);
-      let Some(latest) = document.pending_scroll_request(self.list) else {
-        return Followed::Ended;
-      };
-      host.latest = latest;
-      host.arrived = false;
-    } else {
-      document.follow_scroll_target(self.list, offset, self.behavior);
-    }
+    document.follow_scroll_target(self.list, offset, self.behavior);
     self.aimed_at = at;
     self.reaims_left -= 1;
     Followed::Reaimed
@@ -243,20 +186,18 @@ fn anchored_target(document: &LynxDocument, list: NodeId, to: &Aim) -> Option<f3
 
 #[cfg(test)]
 mod tests {
-  use std::num::NonZeroU64;
-
-  use crate::link::scroll::ScrollBehavior;
   use crate::link::{MethodCall, MethodOutcome, NodeId, Vector2D, Viewport};
 
   use super::MOST_REAIMS;
   use crate::lynx::test_support::{TestDocument as _, child, element_under};
-  use crate::lynx::{AdoptedScroll, Components, HeardScrolls, LynxDocument, PageConfig};
+  use crate::lynx::{AdoptedScroll, Components, LynxDocument, PageConfig};
 
   struct Page {
     components: Components,
     document: LynxDocument,
     list: NodeId,
     cells: Vec<NodeId>,
+    now: f64,
   }
 
   fn page() -> Page {
@@ -272,14 +213,8 @@ mod tests {
       document,
       list,
       cells,
+      now: 0.0,
     }
-  }
-
-  struct Request {
-    target: Vector2D<f32>,
-    serial: NonZeroU64,
-    behavior: ScrollBehavior,
-    continues: Option<NonZeroU64>,
   }
 
   impl Page {
@@ -313,53 +248,20 @@ mod tests {
       self.components.follow_list_targets(&mut self.document)
     }
 
-    fn request(&self) -> Option<Request> {
-      let request = self.document.scroll_request(self.list)?;
-      Some(Request {
-        target: request.target,
-        serial: request.serial,
-        behavior: request.behavior,
-        continues: request.continues,
-      })
-    }
-
-    fn serial(&self) -> NonZeroU64 {
-      self.request().expect("a scroll is asked for").serial
-    }
-
-    fn post(&mut self, scroll: AdoptedScroll) -> bool {
-      let heard = HeardScrolls {
-        scroll: false,
-        scroll_end: false,
-      };
-      self
-        .components
-        .adopt_scroll(&mut self.document, heard, self.list, &scroll)
-    }
-
-    fn at(&self, offset: f32, request: NonZeroU64) -> AdoptedScroll {
-      AdoptedScroll {
-        offset: Vector2D::new(0.0, offset),
-        request: Some(request),
-        anchor_shift: self.document.scroll_anchor_shift(self.list),
-        ..AdoptedScroll::default()
-      }
+    fn target(&self) -> f32 {
+      let request = self.document.requested_scroll(self.list);
+      request.expect("a scroll is asked for").0.y
     }
 
     fn arrive(&mut self) {
-      let request = self.request().expect("a scroll is asked for");
-      let landed = AdoptedScroll {
-        at_rest: true,
-        ..self.at(request.target.y, request.serial)
-      };
-      assert!(self.post(landed));
+      self.document.advance_scrolls(self.now);
+      self.now += 60.0;
+      assert!(!self.document.advance_scrolls(self.now));
     }
 
     fn assert_ended(&mut self) {
-      let standing = self.request().map(|request| request.serial);
       self.size(0..3, 33);
       assert!(!self.settle(), "nothing follows the target any more");
-      assert_eq!(self.request().map(|request| request.serial), standing);
     }
   }
 
@@ -384,31 +286,14 @@ mod tests {
     ] {
       let mut page = page();
       page.invoke("scrollToPosition", params);
-      let first = page.request().expect("the call's request");
-      assert_eq!(first.target.y, before, "{params}");
+      assert_eq!(page.target(), before, "{params}");
       assert!(!page.settle(), "nothing moved");
       page.size(0..5, 20);
       assert!(page.settle());
-      let second = page.request().expect("the re-aim");
-      assert_eq!(second.target.y, after, "{params}");
-      assert_eq!(second.behavior, ScrollBehavior::Smooth);
-      assert_eq!(second.continues, Some(first.serial));
+      assert_eq!(page.target(), after, "{params}");
+      assert!(page.document.is_scroll_moving(page.list), "still a glide");
       assert!(!page.settle(), "one re-aim for one move");
     }
-  }
-
-  #[test]
-  #[expect(clippy::float_cmp, reason = "the expected values are exact")]
-  fn a_post_made_since_the_call_is_adopted_while_a_smooth_re_aim_waits() {
-    let mut page = page();
-    page.invoke("scrollToPosition", SMOOTH);
-    let call = page.serial();
-    page.size(0..5, 20);
-    assert!(page.settle());
-    let midway = page.at(120.0, call);
-    assert!(page.post(midway));
-    assert_eq!(page.document.scroll_offset(page.list).y, 120.0);
-    assert_eq!(page.request().and_then(|r| r.continues), Some(call));
   }
 
   #[test]
@@ -475,29 +360,22 @@ mod tests {
     page.size(0..5, 20);
     assert!(page.settle());
     assert_eq!(page.document.scroll_offset(page.list).y, 350.0);
-    let request = page.request().expect("the re-aim");
-    assert_eq!(request.behavior, ScrollBehavior::Instant);
-    let stale = page.at(500.0, request.continues.expect("the call"));
-    assert!(!page.post(stale), "made before the list was moved");
+    assert!(!page.document.is_scroll_moving(page.list));
   }
 
   #[test]
   fn the_user_moving_the_list_ends_it() {
     let mut page = page();
     page.invoke("scrollToPosition", SMOOTH);
-    let call = page.serial();
-    let taken_over = AdoptedScroll {
-      taken_over: Some(call),
-      ..page.at(130.0, call)
+    let adopted = AdoptedScroll {
+      offset: Vector2D::new(0.0, 130.0),
+      at_rest: true,
     };
-    assert!(page.post(taken_over));
+    page
+      .components
+      .adopt_scroll(&mut page.document, page.list, adopted);
     page.assert_ended();
     page.invoke("scrollToPosition", SMOOTH);
-    let after = AdoptedScroll {
-      taken_over: Some(call),
-      ..page.at(130.0, page.serial())
-    };
-    assert!(page.post(after));
     page.size(0..5, 20);
     assert!(page.settle(), "a call made after it is followed");
   }
@@ -519,7 +397,7 @@ mod tests {
     page.invoke("scrollToPosition", r#"{"position":20,"smooth":true}"#);
     page.size(0..5, 20);
     assert!(page.settle());
-    assert_eq!(page.request().expect("the re-aim").target.y, 850.0);
+    assert_eq!(page.target(), 850.0);
   }
 
   #[test]
@@ -573,10 +451,7 @@ mod tests {
     for height in 1_u8..=40 {
       page.size(0..5, usize::from(height));
       assert!(page.settle());
-      assert_eq!(
-        page.request().expect("the re-aim").target.y,
-        250.0 + 5.0 * f32::from(height)
-      );
+      assert_eq!(page.target(), 250.0 + 5.0 * f32::from(height));
     }
     page.arrive();
     assert!(!page.settle());

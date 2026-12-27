@@ -252,9 +252,7 @@ mod tests {
   }
 
   fn driven(css: &str) -> (Document, NodeId, NodeId) {
-    let (mut document, outer, inner) = nested_scrollers_with(css);
-    document.drive_scrolls();
-    (document, outer, inner)
+    nested_scrollers_with(css)
   }
 
   fn wheel(document: &mut Document, target: NodeId, x: f32, y: f32) -> bool {
@@ -389,7 +387,6 @@ mod tests {
     document.add_class(content, "content");
     document.append_child(inner, content);
     document.layout();
-    document.drive_scrolls();
     assert!(wheel(&mut document, content, 0.0, 350.0));
     assert_eq!(at(&document, inner), (0.0, 300.0));
     assert_eq!(at(&document, outer), (0.0, 50.0));
@@ -416,7 +413,6 @@ mod tests {
       document.append_child(scroller, child);
     }
     document.layout();
-    document.drive_scrolls();
     let children = document.get(scroller).expect("the scroller").child_ids();
     let (row, pinned) = (children[0], children[1]);
     assert!(!wheel(&mut document, pinned, 0.0, 50.0));

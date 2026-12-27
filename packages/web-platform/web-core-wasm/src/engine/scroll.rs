@@ -166,7 +166,6 @@ impl Engine {
   }
 
   pub(crate) fn adopt_scrolls(&mut self, reports: &[ScrollReport]) -> bool {
-    let heard = self.heard_scrolls();
     let mut known = false;
     for report in reports {
       let Some(node) = self
@@ -184,11 +183,10 @@ impl Engine {
       let scroll = AdoptedScroll {
         offset: report.offset,
         at_rest: report.at_rest,
-        ..AdoptedScroll::default()
       };
       self
         .components
-        .adopt_scroll(&mut self.document, heard, node, &scroll);
+        .adopt_scroll(&mut self.document, node, scroll);
     }
     known
   }
