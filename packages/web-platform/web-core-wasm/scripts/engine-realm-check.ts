@@ -908,14 +908,16 @@ async function checkPolicy(): Promise<void> {
     'a card is drawn where scripts need a nonce',
   );
   const reported = async (page: string): Promise<unknown> => {
-    await evaluate(`void ${page}.openCard('bad', '/bad.web.bundle')`);
+    await evaluate(
+      `${page}.openCard('bad', '/bad.web.bundle').addEventListener('error', ({ detail }) => { ${page}.file = detail.fileName })`,
+    );
     await waitFor(
       `${page}.errors.length > 0`,
       'the error of a card that does not parse',
     );
     // Chrome names the call that inserted the script in the message.
     return evaluate(
-      `${page}.errors.map(([id, message]) => [id, message.replace("Failed to execute 'append' on 'Element': ", '')])`,
+      `${page}.errors.map(([id, message]) => [id, message.replace("Failed to execute 'append' on 'Element': ", ''), ${page}.file])`,
     );
   };
   const [free, bound] = [await reported('window'), await reported(inside)];

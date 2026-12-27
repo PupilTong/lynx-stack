@@ -15,11 +15,25 @@
 // expression `Function` would have made, with the same two lines before the
 // body, and hands it over as a property of its own element. A body with a
 // syntax error is reported by an `error` event on the window, during the
-// insertion; it is thrown here instead, as `Function` throws it.
+// insertion; it is thrown here instead, as `Function` throws it. A browser may
+// call the window's listeners in the order they were added, `capture` or not, so
+// this one is added as the module evaluates: before that of `index.ts`, which
+// imports it through `host.ts` and takes such an event for an engine error.
 
 import type { CompileBody } from '../shared/realm-host.ts';
 
 const nonce = (document.currentScript as HTMLScriptElement | null)?.nonce;
+
+let inserting = false;
+let refused: unknown;
+if (nonce) {
+  addEventListener('error', (event) => {
+    if (!inserting) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    refused = event.error;
+  });
+}
 
 function inScript(head: string, parameters: string, body: string): unknown {
   const script = document.createElement('script') as HTMLScriptElement & {
@@ -28,17 +42,12 @@ function inScript(head: string, parameters: string, body: string): unknown {
   script.nonce = nonce ?? '';
   script.textContent =
     `document.currentScript.compiled = ${head}(${parameters}\n) {\n${body}\n}`;
-  let refused: ErrorEvent | undefined;
-  const refuse = (event: ErrorEvent): void => {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    refused = event;
-  };
-  addEventListener('error', refuse, { capture: true });
+  refused = undefined;
+  inserting = true;
   document.head.append(script);
-  removeEventListener('error', refuse, { capture: true });
+  inserting = false;
   script.remove();
-  if (refused !== undefined) throw refused.error;
+  if (refused !== undefined) throw refused;
   if (script.compiled === undefined) {
     throw new Error(
       'the page\'s Content-Security-Policy refused a script of the card',
