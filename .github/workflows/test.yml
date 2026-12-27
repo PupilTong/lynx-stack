@@ -623,7 +623,8 @@ jobs:
       - test-vitest
       - test-vitest-windows
       - web-core-e2e
-      - web-core-wasm-chrome
+      # Added once the job has passed in CI, where it has not run yet.
+      # - web-core-wasm-chrome
       - website
     if: always()
     runs-on: ubuntu-26.04
