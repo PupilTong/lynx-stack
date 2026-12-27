@@ -6,4 +6,4 @@
 // reads from here. It is not `@lynx-js/web-core`'s `lynx-view`, so one page can
 // load both.
 
-export const lynxViewTag = 'lynx-view-experiment' as const;
+export const lynxViewTag = 'lynx-view-exp' as const;

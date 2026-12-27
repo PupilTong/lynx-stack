@@ -72,14 +72,14 @@ const lynxDisposedAttribute = 'l-disposed';
  * Note that you should declare the size of the element
  *
  * ```html
- * <lynx-view-experiment url="https://path/to/main.web.bundle" init-data="{}" global-props="{}" style="height:300px;width:300px">
- * </lynx-view-experiment>
+ * <lynx-view-exp url="https://path/to/main.web.bundle" init-data="{}" global-props="{}" style="height:300px;width:300px">
+ * </lynx-view-exp>
  * ```
  *
  * React 19 Example
  * ```jsx
- * <lynx-view-experiment url={myLynxCardUrl} initData={{}} globalProps={{}} style={{height:'300px', width:'300px'}}>
- * </lynx-view-experiment>
+ * <lynx-view-exp url={myLynxCardUrl} initData={{}} globalProps={{}} style={{height:'300px', width:'300px'}}>
+ * </lynx-view-exp>
  * ```
  */
 export class LynxViewElement extends HTMLElement {
@@ -117,7 +117,7 @@ export class LynxViewElement extends HTMLElement {
    * @defaultValue false
    * @example
    * ```html
-   * <lynx-view-experiment is-profiling url="https://example.com/main.web.bundle"></lynx-view-experiment>
+   * <lynx-view-exp is-profiling url="https://example.com/main.web.bundle"></lynx-view-exp>
    * ```
    */
   get isProfiling(): boolean {
@@ -506,7 +506,7 @@ export class LynxViewElement extends HTMLElement {
    * @defaultValue `"document"`
    * @example
    * ```html
-   * <lynx-view-experiment lynx-group-id="1" lynx-group-scope="page" url="https://example.com/main.web.bundle"></lynx-view-experiment>
+   * <lynx-view-exp lynx-group-id="1" lynx-group-scope="page" url="https://example.com/main.web.bundle"></lynx-view-exp>
    * ```
    */
   get lynxGroupScope(): LynxGroupScope {

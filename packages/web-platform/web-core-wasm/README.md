@@ -1,6 +1,6 @@
 # @lynx-js/web-core-wasm
 
-An experimental browser runtime for Lynx cards, behind a `<lynx-view-experiment>` element
+An experimental browser runtime for Lynx cards, behind a `<lynx-view-exp>` element
 with the interface of `@lynx-js/web-core`'s `<lynx-view>`. The decode worker of
 `@lynx-js/web-core` fetches the card's `.web.bundle` and takes it apart. An engine
 compiled to WebAssembly (`src/`, over `web-core-engine`) reads the sections,
