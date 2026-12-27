@@ -103,6 +103,46 @@ fn a_replaced_sheet_keeps_its_place_in_the_cascade_order() {
 }
 
 #[test]
+fn a_sheet_of_css_text_has_a_place_like_one_of_rules() {
+  let mut doc = Doc::new();
+  let _card = sheet(&mut doc, "view", "color", RED);
+  doc
+    .dom
+    .add_adopted_stylesheet(".adopted { color: rgb(1, 2, 3) }");
+  let text = doc
+    .dom
+    .append_stylesheet("view, .adopted { color: rgb(0, 255, 0); width: 7px }");
+  let _later = sheet(&mut doc, ".later", "color", BLUE);
+  let root = doc.root;
+  let [plain, later, adopted] =
+    ["view", "view.later", "view.adopted"].map(|spec| doc.el(root, spec));
+  doc.flush();
+  assert_eq!(doc.color(plain), rgb(0, 255, 0), "wins over the card's");
+  assert_eq!(doc.color(later), rgb(0, 0, 255));
+  assert_eq!(
+    doc.color(adopted),
+    rgb(1, 2, 3),
+    "loses to an adopted sheet"
+  );
+  doc.dom.layout();
+  let laid_out = |doc: &Doc| doc.dom.rounded_layout(plain).expect("laid out").size.width;
+  assert_eq!(laid_out(&doc), 7.0);
+
+  let text = doc
+    .dom
+    .replace_stylesheet(text, "view { color: rgb(9, 9, 9); width: 8px } } view {");
+  doc.dom.layout();
+  assert_eq!(doc.color(plain), rgb(9, 9, 9));
+  assert_eq!(doc.color(later), rgb(0, 0, 255), "keeps its place");
+  assert_eq!(laid_out(&doc), 8.0);
+
+  doc.dom.remove_rules(text);
+  doc.flush();
+  assert_eq!(doc.color(plain), rgb(255, 0, 0));
+  assert_eq!(doc.value(plain, "width"), "auto");
+}
+
+#[test]
 fn declarations_of_rules_that_are_gone_stop_applying() {
   let mut doc = Doc::new();
   let rules = vec![
@@ -291,6 +331,18 @@ fn the_declared_faces_follow_the_sheet() {
 
   let _mounted = doc.dom.replace_rules(mounted, Vec::new());
   assert_eq!(files(&requested(&mut doc)), [""; 0]);
+}
+
+#[test]
+fn a_face_inside_an_at_rule_of_a_removed_sheet_is_no_longer_declared() {
+  let (mut doc, _, _card) = lettered(|doc| vec![face(doc, "Second", "second")]);
+  let mounted = doc.dom.append_stylesheet(
+    "@media all { @supports (color: red) {
+       @font-face { font-family: First; src: url(https://example.com/first) } } }",
+  );
+  assert_eq!(files(&requested(&mut doc)), ["first"]);
+  doc.dom.remove_rules(mounted);
+  assert_eq!(files(&requested(&mut doc)), ["second"]);
 }
 
 #[test]

@@ -11,8 +11,8 @@
 //! value of is not here. The `layout-test-utils` feature adds what the
 //! benchmarks name. The crate denies `unreachable_pub`, so a `pub` item that
 //! nothing here reaches fails the build. `Document::matched_styles` and
-//! `Document::box_model`, with the types they answer, have no caller yet: they
-//! are here for the devtools entry of the runtime.
+//! `Document::box_model`, with the types they answer, are here for what the
+//! runtime answers an inspector.
 
 pub use crate::layout_engine::text::{FontBlob, FontFaceId};
 pub use euclid::default::{Point2D, Rect, Size2D, Vector2D};
@@ -37,7 +37,9 @@ pub use crate::style::engine::{
   UserAgentStylesheet,
 };
 pub use crate::style::font_face::{FallbackFontRequest, FontFaceSource};
-pub use crate::style::matched::{MatchedDeclaration, MatchedRule, MatchedSelector, MatchedStyles};
+pub use crate::style::matched::{
+  MatchedDeclaration, MatchedRule, MatchedSelector, MatchedStyles, SheetRule,
+};
 pub use crate::style::report::StyleChange;
 pub use crate::style::script_animation::{
   EffectTiming, FillMode, PlaybackDirection, ScriptKeyframe,

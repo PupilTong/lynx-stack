@@ -4,10 +4,11 @@
 
 //! Standards-oriented CSS parsing, selector matching, and cascade execution.
 //!
-//! A sheet of rules (`Document::append_rules`) is mounted under a
-//! [`MountedSheet`], by which it is replaced where it stands in the cascade
-//! order, or removed. Either takes the handle by value, so a handle names a
-//! mounted sheet as long as it exists; dropping it leaves the sheet mounted.
+//! A sheet of rules (`Document::append_rules`) or of CSS text
+//! (`Document::append_stylesheet`) is mounted under a [`MountedSheet`], by which
+//! it is replaced where it stands in the cascade order, by either kind, or
+//! removed. Each takes the handle by value, so a handle names a mounted sheet as
+//! long as it exists; dropping it leaves the sheet mounted.
 
 use std::borrow::Cow;
 use std::sync::atomic::AtomicBool;
@@ -169,6 +170,12 @@ pub struct ShadowSheet {
 pub struct MountedSheet {
   inner: DocumentStyleSheet,
   owner: StdArc<SharedRwLock>,
+}
+
+impl MountedSheet {
+  pub(crate) fn is(&self, sheet: &DocumentStyleSheet) -> bool {
+    self.inner == *sheet
+  }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -608,14 +615,30 @@ impl StyleEngine {
   }
 
   pub(crate) fn append_rules(&mut self, rules: Vec<CssRule>) -> MountedSheet {
-    let sheet = self.sheet_to_mount(rules);
+    self.append_sheet(self.stylesheet_from_rules(rules))
+  }
+
+  pub(crate) fn append_stylesheet(&mut self, css: &str) -> MountedSheet {
+    self.append_sheet(self.parse_author_stylesheet(css))
+  }
+
+  fn append_sheet(&mut self, sheet: Stylesheet) -> MountedSheet {
+    let sheet = self.sheet_to_mount(sheet);
     self.mount_document_sheet(sheet.inner.clone(), Origin::Author);
     sheet
   }
 
   pub(crate) fn replace_rules(&mut self, old: MountedSheet, rules: Vec<CssRule>) -> MountedSheet {
+    self.replace_sheet(old, self.stylesheet_from_rules(rules))
+  }
+
+  pub(crate) fn replace_stylesheet(&mut self, old: MountedSheet, css: &str) -> MountedSheet {
+    self.replace_sheet(old, self.parse_author_stylesheet(css))
+  }
+
+  fn replace_sheet(&mut self, old: MountedSheet, sheet: Stylesheet) -> MountedSheet {
     self.assert_mounted_here(&old);
-    let sheet = self.sheet_to_mount(rules);
+    let sheet = self.sheet_to_mount(sheet);
     self.forget_font_faces(&old);
     self.change_document_sheets(Origin::Author, |stylist, guard| {
       stylist.insert_stylesheet_before(sheet.inner.clone(), old.inner.clone(), guard);
@@ -632,9 +655,9 @@ impl StyleEngine {
     });
   }
 
-  fn sheet_to_mount(&self, rules: Vec<CssRule>) -> MountedSheet {
+  fn sheet_to_mount(&self, sheet: Stylesheet) -> MountedSheet {
     MountedSheet {
-      inner: DocumentStyleSheet(Arc::new(self.stylesheet_from_rules(rules))),
+      inner: DocumentStyleSheet(Arc::new(sheet)),
       owner: StdArc::clone(&self.lock),
     }
   }
@@ -648,10 +671,12 @@ impl StyleEngine {
 
   fn forget_font_faces(&mut self, sheet: &MountedSheet) {
     let guard = self.lock.read();
-    for rule in sheet.inner.contents(&guard).rules(&guard) {
+    let mut rules: Vec<&StyloCssRule> = sheet.inner.contents(&guard).rules(&guard).iter().collect();
+    while let Some(rule) = rules.pop() {
       if let StyloCssRule::FontFace(rule) = rule {
         self.font_faces.forget(rule);
       }
+      rules.extend(rule.children(&guard));
     }
   }
 
@@ -817,8 +842,16 @@ impl Document {
     self.change_style_rules(|engine| engine.append_rules(rules))
   }
 
+  pub fn append_stylesheet(&mut self, css: &str) -> MountedSheet {
+    self.change_style_rules(|engine| engine.append_stylesheet(css))
+  }
+
   pub fn replace_rules(&mut self, sheet: MountedSheet, rules: Vec<CssRule>) -> MountedSheet {
     self.change_style_rules(|engine| engine.replace_rules(sheet, rules))
+  }
+
+  pub fn replace_stylesheet(&mut self, sheet: MountedSheet, css: &str) -> MountedSheet {
+    self.change_style_rules(|engine| engine.replace_stylesheet(sheet, css))
   }
 
   pub fn remove_rules(&mut self, sheet: MountedSheet) {

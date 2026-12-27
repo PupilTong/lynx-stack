@@ -3,10 +3,13 @@
 // LICENSE file in the root directory of this source tree.
 
 //! `Document::matched_styles`: the style rules, inline block and
-//! presentational hints the cascade applied to an element.
+//! presentational hints the cascade applied to an element, and which of them
+//! are of a sheet the caller names.
 
-use crate::style::engine::StylesheetOrigin;
-use crate::style::matched::{MatchedDeclaration, MatchedRule, MatchedSelector, MatchedStyles};
+use crate::style::engine::{MountedSheet, StylesheetOrigin};
+use crate::style::matched::{
+  MatchedDeclaration, MatchedRule, MatchedSelector, MatchedStyles, SheetRule,
+};
 use crate::test_common::Doc;
 use crate::tree::document::NodeId;
 
@@ -32,6 +35,7 @@ fn rule(
 ) -> MatchedRule {
   MatchedRule {
     origin,
+    sheet: None,
     selectors,
     declarations,
   }
@@ -40,7 +44,7 @@ fn rule(
 fn matched(doc: &Doc, id: NodeId) -> MatchedStyles {
   doc
     .dom
-    .matched_styles(id)
+    .matched_styles(id, &[])
     .expect("a styled element answers its matched styles")
 }
 
@@ -208,10 +212,10 @@ fn stale_ids_text_nodes_and_unstyled_elements_answer_none() {
   doc.dom.remove_element(removed);
   let unstyled = doc.el(doc.root, "div");
 
-  assert_eq!(doc.dom.matched_styles(text), None);
-  assert_eq!(doc.dom.matched_styles(unstyled), None);
+  assert_eq!(doc.dom.matched_styles(text, &[]), None);
+  assert_eq!(doc.dom.matched_styles(unstyled, &[]), None);
   doc.dom.drop_element(removed);
-  assert_eq!(doc.dom.matched_styles(removed), None);
+  assert_eq!(doc.dom.matched_styles(removed, &[]), None);
 }
 
 #[test]
@@ -228,5 +232,72 @@ fn ua_only_longhands_are_not_listed() {
       vec![selector("div", true)],
       vec![declaration("height", "1px", false)],
     )]
+  );
+}
+
+#[test]
+fn a_rule_of_a_named_sheet_carries_the_sheet_and_its_index_there() {
+  let mut doc = Doc::with_css(".x { width: 1px; }");
+  let first = doc.dom.append_stylesheet(
+    "@font-face { font-family: F; src: url(f) }
+         .other { width: 2px; }
+         @media (min-width: 1px) { .x { width: 3px; } }
+         .x { width: 4px; & .y { width: 5px; } height: 6px; }
+         .x { width: 7px; }",
+  );
+  let second = doc.dom.append_stylesheet(".x { width: 8px; }");
+  let unnamed = doc.dom.append_stylesheet(".x { width: 9px; }");
+  let outer = doc.el(doc.root, "div.x");
+  let inner = doc.el(outer, "div.y");
+  doc.flush();
+
+  let places = |doc: &Doc, id, sheets: &[&MountedSheet]| {
+    let styles = doc
+      .dom
+      .matched_styles(id, sheets)
+      .expect("a styled element");
+    styles
+      .rules
+      .into_iter()
+      .map(|rule| {
+        let place = rule.sheet.map(|SheetRule { sheet, index }| (sheet, index));
+        (rule.declarations[0].value.clone(), place)
+      })
+      .collect::<Vec<_>>()
+  };
+  let expected = |places: &[(&str, Option<(usize, usize)>)]| {
+    places
+      .iter()
+      .map(|(value, place)| ((*value).to_owned(), *place))
+      .collect::<Vec<_>>()
+  };
+  assert_eq!(
+    places(&doc, outer, &[&second, &first]),
+    expected(&[
+      ("1px", None),
+      ("3px", Some((1, 1))),
+      ("4px", Some((1, 2))),
+      ("6px", Some((1, 2))),
+      ("7px", Some((1, 4))),
+      ("8px", Some((0, 0))),
+      ("9px", None),
+    ])
+  );
+  assert_eq!(
+    places(&doc, inner, &[&first]),
+    expected(&[("5px", Some((0, 3)))])
+  );
+  assert_eq!(places(&doc, inner, &[&unnamed]), expected(&[("5px", None)]));
+
+  let first = doc.dom.replace_stylesheet(first, ".x { width: 3px; }");
+  doc.flush();
+  assert_eq!(
+    places(&doc, outer, &[&first]),
+    expected(&[
+      ("1px", None),
+      ("3px", Some((0, 0))),
+      ("8px", None),
+      ("9px", None),
+    ])
   );
 }

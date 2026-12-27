@@ -19,7 +19,8 @@ and the contract with the runtime's script. It uses the engine through `link`.
 returns its `MountedSheet`. `Document::replace_rules` takes that handle by value,
 mounts new rules at the sheet's place in the cascade order and returns the new
 handle; `Document::remove_rules` takes it and removes the sheet. A dropped handle
-leaves its sheet mounted. `lynx::page::style` has the same for the pre-parsed
+leaves its sheet mounted. `Document::append_stylesheet` and
+`Document::replace_stylesheet` do the same with CSS text. `lynx::page::style` has the same for the pre-parsed
 sheets of a bundle.
 
 What a replacement or removal does not reach:
@@ -28,6 +29,14 @@ What a replacement or removal does not reach:
   `@keyframes` rule is gone. CSS Animations 2 updates it, or cancels it.
 - A face of a removed `@font-face` rule that is loaded goes on being used by text
   that names its family. One that is not loaded is absent from then on.
+
+## What an inspector reads
+
+`Document::matched_styles` answers the inline declarations, the presentational
+hints and the matched rules of an element in cascade order. The caller names
+mounted sheets; a rule of one of them carries the sheet and its index among the
+sheet's style rules (`src/style/matched.rs`). `Document::box_model` answers the
+four quads of a node's box. Both answer from the last flush.
 
 ## The layout module
 

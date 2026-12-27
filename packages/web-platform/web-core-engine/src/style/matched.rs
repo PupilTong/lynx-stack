@@ -7,6 +7,12 @@
 //! block mapped back to its style rule by pointer equality over a walk of
 //! every rule in the `Stylist`'s sheets and in the shadow roots whose sheets
 //! can apply to the element. Nothing is cached; each call repeats the walk.
+//!
+//! The caller names the [`MountedSheet`]s it wants to recognize. A rule of one
+//! of them carries a [`SheetRule`]: the sheet's position in the caller's list
+//! and the number of style rules that start before it in the sheet, nested ones
+//! and those inside at-rules included. Declarations that follow a nested rule
+//! are listed on their own, under the index of the rule they are written in.
 
 use cssparser::ToCss;
 use rustc_hash::FxHashMap;
@@ -20,10 +26,10 @@ use stylo::rule_tree::StyleSource;
 use stylo::selector_parser::SelectorImpl;
 use stylo::servo_arc::Arc;
 use stylo::shared_lock::{Locked, SharedRwLockReadGuard};
-use stylo::stylesheets::{CssRule, Origin, StylesheetInDocument};
+use stylo::stylesheets::{CssRule, DocumentStyleSheet, Origin, StylesheetInDocument};
 
 use crate::style::computed::is_author_facing;
-use crate::style::engine::RuleGuards;
+use crate::style::engine::{MountedSheet, RuleGuards};
 use crate::tree::document::{Document, NodeId};
 use crate::tree::node::Node;
 
@@ -37,8 +43,15 @@ pub struct MatchedStyles {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MatchedRule {
   pub origin: Origin,
+  pub sheet: Option<SheetRule>,
   pub selectors: Vec<MatchedSelector>,
   pub declarations: Vec<MatchedDeclaration>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SheetRule {
+  pub sheet: usize,
+  pub index: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,10 +70,18 @@ pub struct MatchedDeclaration {
 type Block = Arc<Locked<PropertyDeclarationBlock>>;
 type BlockKey = std::ptr::NonNull<()>;
 type Selectors = SelectorList<SelectorImpl>;
-type Visit<'v> = dyn FnMut(&Block, &Selectors, &dyn Fn() -> Selectors) + 'v;
+type Visit<'v> = dyn FnMut(&Block, usize, &Selectors, &dyn Fn() -> Selectors) + 'v;
+
+#[derive(Clone, Copy)]
+struct Parent<'a> {
+  index: usize,
+  written: &'a Selectors,
+  matching: &'a Selectors,
+}
 
 struct FoundRule<'a> {
   origin: Origin,
+  sheet: Option<SheetRule>,
   host: Option<&'a Node>,
   written: Selectors,
   matching: Selectors,
@@ -68,7 +89,7 @@ struct FoundRule<'a> {
 
 impl Document {
   #[must_use]
-  pub fn matched_styles(&self, element: NodeId) -> Option<MatchedStyles> {
+  pub fn matched_styles(&self, element: NodeId, sheets: &[&MountedSheet]) -> Option<MatchedStyles> {
     let node = self.get(element).filter(|node| node.is_element())?;
     let style = node.computed_style()?;
     let mut sources: Vec<&Block> = style
@@ -87,7 +108,7 @@ impl Document {
 
     let guards = self.style_engine().rule_guards();
     let author = guards.for_origin(Origin::Author);
-    let found = self.rules_by_block(node, &wanted, &guards);
+    let found = self.rules_by_block(node, &wanted, sheets, &guards);
 
     let mut caches = SelectorCaches::default();
     let mut context = MatchingContext::new(
@@ -129,6 +150,7 @@ impl Document {
         });
         matched.rules.push(MatchedRule {
           origin: rule.origin,
+          sheet: rule.sheet,
           selectors,
           declarations: declarations(block, guards.for_origin(rule.origin)),
         });
@@ -141,27 +163,37 @@ impl Document {
     &'a self,
     node: &'a Node,
     wanted: &[BlockKey],
+    sheets: &[&MountedSheet],
     guards: &RuleGuards<'_>,
   ) -> FxHashMap<BlockKey, FoundRule<'a>> {
     let mut found = FxHashMap::default();
-    let mut scan = |rules: &[CssRule], guard: &SharedRwLockReadGuard<'_>, origin, host| {
-      collect(rules, guard, None, &mut |block, written, matching| {
-        if wanted.contains(&block.raw_ptr()) {
-          found.entry(block.raw_ptr()).or_insert_with(|| FoundRule {
-            origin,
-            host,
-            written: written.clone(),
-            matching: matching(),
-          });
-        }
-      });
+    let mut scan = |sheet: &DocumentStyleSheet, guard: &SharedRwLockReadGuard<'_>, origin, host| {
+      let position = sheets.iter().position(|mounted| mounted.is(sheet));
+      let rules = sheet.contents(guard).rules(guard);
+      collect(
+        rules,
+        guard,
+        None,
+        &mut 0,
+        &mut |block, index, written, matching| {
+          if wanted.contains(&block.raw_ptr()) {
+            found.entry(block.raw_ptr()).or_insert_with(|| FoundRule {
+              origin,
+              sheet: position.map(|sheet| SheetRule { sheet, index }),
+              host,
+              written: written.clone(),
+              matching: matching(),
+            });
+          }
+        },
+      );
     };
     let stylist = self.style_engine().stylist();
     for origin in [Origin::UserAgent, Origin::User, Origin::Author] {
       let guard = guards.for_origin(origin);
       for index in 0..stylist.sheet_count(origin) {
         if let Some(sheet) = stylist.sheet_at(origin, index) {
-          scan(sheet.contents(guard).rules(guard), guard, origin, None);
+          scan(sheet, guard, origin, None);
         }
       }
     }
@@ -173,12 +205,7 @@ impl Document {
       {
         let host = root.shadow_host_id().and_then(|id| self.get(id));
         for sheet in data.styles.stylesheets.iter() {
-          scan(
-            sheet.contents(author).rules(author),
-            author,
-            Origin::Author,
-            host,
-          );
+          scan(sheet, author, Origin::Author, host);
         }
       }
       current = if at.is_shadow_root() {
@@ -194,36 +221,47 @@ impl Document {
 fn collect<'a>(
   rules: &'a [CssRule],
   guard: &'a SharedRwLockReadGuard<'_>,
-  parent: Option<(&Selectors, &Selectors)>,
+  parent: Option<Parent<'_>>,
+  next: &mut usize,
   visit: &mut Visit<'_>,
 ) {
   for rule in rules {
     match rule {
       CssRule::Style(locked) => {
         let style = locked.read_with(guard);
+        let index = *next;
+        *next += 1;
         let matching = || match parent {
-          Some((_, ancestors)) => style.selectors.replace_parent_selector(ancestors),
+          Some(parent) => style.selectors.replace_parent_selector(parent.matching),
           None => style.selectors.clone(),
         };
-        visit(&style.block, &style.selectors, &matching);
+        visit(&style.block, index, &style.selectors, &matching);
         if let Some(nested) = &style.rules {
           let matching = matching();
           collect(
             &nested.read_with(guard).0,
             guard,
-            Some((&style.selectors, &matching)),
+            Some(Parent {
+              index,
+              written: &style.selectors,
+              matching: &matching,
+            }),
+            next,
             visit,
           );
         }
       }
       CssRule::NestedDeclarations(locked) => {
-        if let Some((written, matching)) = parent {
-          visit(&locked.read_with(guard).block, written, &|| {
-            matching.clone()
-          });
+        if let Some(parent) = parent {
+          visit(
+            &locked.read_with(guard).block,
+            parent.index,
+            parent.written,
+            &|| parent.matching.clone(),
+          );
         }
       }
-      _ => collect(rule.children(guard), guard, parent, visit),
+      _ => collect(rule.children(guard), guard, parent, next, visit),
     }
   }
 }
