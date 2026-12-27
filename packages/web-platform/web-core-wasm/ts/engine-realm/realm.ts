@@ -15,7 +15,7 @@
 // entry of its own.
 //
 // The shared `lynx` object has no `module`, since the modules are a property of
-// the `<lynx-view>` element. This module adds web-core's: it returns the
+// the `LynxViewElement` element. This module adds web-core's: it returns the
 // page's own object, whose `invoke` runs inside the card's call.
 //
 // Boot is a text the engine writes (`Engine.bootText`,

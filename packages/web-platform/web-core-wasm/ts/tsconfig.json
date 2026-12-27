@@ -53,6 +53,7 @@
     "runtime/entry-style.ts",
     "shared/background-calls.ts",
     "shared/inspected-card.ts",
+    "shared/lynx-view-tag.ts",
     "runtime/page-worker-group.ts",
     "runtime/events.ts",
     "runtime/long-press.ts",

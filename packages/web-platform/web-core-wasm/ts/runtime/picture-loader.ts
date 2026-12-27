@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The pictures of one `<lynx-view>`: loads what the engine's `image` and
+// The pictures of one `LynxViewElement`: loads what the engine's `image` and
 // `svg` components want, answers them, and draws them in `<img>` elements.
 //
 // The engine decides which source a box shows

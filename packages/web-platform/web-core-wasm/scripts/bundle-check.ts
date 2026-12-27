@@ -17,6 +17,7 @@ import { bundleSections } from './bundle-sections.ts';
 import {
   check,
   evaluate,
+  lynxViewTag,
   runCheckPage,
   same,
   waitFor,
@@ -69,7 +70,7 @@ window.revoked = []
 const { revokeObjectURL } = URL
 URL.revokeObjectURL = (url) => { revoked.push(url); revokeObjectURL.call(URL, url) }
 window.readable = (url) => fetch(url).then((response) => response.text(), () => undefined)
-document.addEventListener('load', (event) => { if (event.target.localName === 'lynx-view') loads.push(event.target.id) }, true)
+document.addEventListener('load', (event) => { if (event.target.localName === '${lynxViewTag}') loads.push(event.target.id) }, true)
 await import('/dist/client/index.js')
 const { loadBundle } = await import('/dist/runtime/resource-loader.js')
 const describe = (sections) => Object.fromEntries(Object.entries(sections).map(([name, value]) => [name, typeof value === 'string' ? JSON.parse(value) : value.constructor.name + ' ' + [...value].join()]).sort(([a], [b]) => a < b ? -1 : 1))
@@ -81,7 +82,7 @@ window.load = (path, listener) => {
 }
 window.bytes = async (path) => (await fetch(path)).arrayBuffer()
 window.openCard = (id, url) => {
-  const view = document.createElement('lynx-view')
+  const view = document.createElement('${lynxViewTag}')
   view.id = id
   view.style.cssText = 'display: block; width: 300px; height: 100px'
   view.url = url

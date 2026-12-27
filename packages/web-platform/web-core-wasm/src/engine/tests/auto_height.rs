@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! A `<lynx-view>` whose height is `auto` (`height="auto"` or
+//! A `LynxViewElement` whose height is `auto` (`height="auto"` or
 //! `auto-height`): the sizes `packages/web-platform/web-core` gives the same
 //! cards in Chrome in a 393 × 727 viewport, from the page root and its children
 //! as the main thread receives them. The viewport height is the browser's, the basis of `vh`.

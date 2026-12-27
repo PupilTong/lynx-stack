@@ -5,7 +5,7 @@
 // The Page domain: a screenshot of the view, as web-core's entry takes one. A
 // page cannot read its own pixels, so the tab is captured
 // (`getDisplayMedia`, for which the browser asks the person) and the capture is
-// cropped to the `<lynx-view>` (Region Capture).
+// cropped to the `LynxViewElement` (Region Capture).
 //
 // The capture is kept for the next screenshot, so the person is asked once. It
 // ends with `Page.disable`, with the session, and when the person ends it.

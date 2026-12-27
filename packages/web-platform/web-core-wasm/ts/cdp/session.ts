@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// A session of the Chrome DevTools Protocol with one `<lynx-view>`: an object in
+// A session of the Chrome DevTools Protocol with one `LynxViewElement`: an object in
 // the page, without a transport or JSON text.
 //
 // `send` runs a method before it returns, so its reads are of one moment, and a

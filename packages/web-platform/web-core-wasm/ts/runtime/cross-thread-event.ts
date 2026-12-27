@@ -13,13 +13,13 @@
 // of its kind, and the `detail` of an event a frame's view fired as the value
 // itself.
 //
-// Coordinates are relative to the `<lynx-view>`'s border box, whose
+// Coordinates are relative to the `LynxViewElement`'s border box, whose
 // viewport position the caller reads (`lynxViewClientLeft`/`Top` in
 // web-core).
 
 import type { EventFacts, PressFacts } from './protocol.ts';
 
-/** The `<lynx-view>`'s border-box origin in viewport CSS pixels. */
+/** The `LynxViewElement`'s border-box origin in viewport CSS pixels. */
 export interface ViewOrigin {
   left: number;
   top: number;

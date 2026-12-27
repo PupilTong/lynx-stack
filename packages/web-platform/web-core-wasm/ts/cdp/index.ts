@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The `./cdp` entry: inspects the card a `<lynx-view>` shows through the
+// The `./cdp` entry: inspects the card a `LynxViewElement` shows through the
 // methods of the Chrome DevTools Protocol, with the interface of
 // `@lynx-js/web-core/cdp`. That entry reads the page. Here the page has only
 // what the engine draws, so the card is read from the engine, and this is an

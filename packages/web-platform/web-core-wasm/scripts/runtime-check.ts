@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The whole runtime in a real Chrome: `<lynx-view>` elements running the
+// The whole runtime in a real Chrome: `LynxViewElement` elements running the
 // compiled `web-core-wasm-page` card of
 // `packages/web-platform/web-core-wasm-fixtures` (its main-thread script beside
 // the crate's WebAssembly in the view's hidden frame, its app code in the BTS
@@ -30,7 +30,7 @@
 // the scroll-view's scrollable height against the engine's extent and native
 // scrolling; the fixed box staying put when the scroll-view or the document
 // scrolls; a tap's flush carrying only the expected op kinds and its position
-// against the lynx-view; a click on a text run reported for the run's own
+// against the view; a click on a text run reported for the run's own
 // node; a scroll of the list reported to the engine, whose scroll-view fires
 // the `scroll` the card hears; a key outside the view reaching a global
 // listener; a wheel turn; `load`, resize, `injectStyleRules`, a second view,
@@ -48,6 +48,7 @@ import { fileURLToPath } from 'node:url';
 import {
   check,
   evaluate,
+  lynxViewTag,
   runCheckPage,
   same,
   session,
@@ -168,7 +169,7 @@ window.Worker = class extends NativeWorker {
   }
 }
 
-const HTML_TAG = ['div', 'div', 'span', 'img', 'input', 'textarea', 'video', 'lynx-view']
+const HTML_TAG = ['div', 'div', 'span', 'img', 'input', 'textarea', 'video', '${lynxViewTag}']
 
 // The card marks the one element it makes a fixed containing block with
 // the class 'fixed-block'; the engine's coordinates of a fixed box are against
@@ -364,7 +365,7 @@ window.elementOf = (view, index, name) => pairs(view, window.records[index].engi
 window.loads = []
 window.errorEvents = []
 document.addEventListener('load', (event) => {
-  if (event.target instanceof HTMLElement && event.target.localName === 'lynx-view') {
+  if (event.target instanceof HTMLElement && event.target.localName === '${lynxViewTag}') {
     loads.push({ id: event.target.id, detail: event.detail, bubbles: event.bubbles, composed: event.composed, cancelable: event.cancelable })
   }
 }, true)
@@ -386,7 +387,7 @@ document.addEventListener('error', (event) => {
 }, true)
 await Promise.all([addEngineFont('Roboto', '/fonts/Roboto-Regular.ttf'), addEngineFont('Ahem', '/fonts/Ahem.ttf')])
 await import('/dist/client/index.js')
-const a = document.createElement('lynx-view')
+const a = document.createElement('${lynxViewTag}')
 a.id = 'a'
 a.injectStyleRules = ['[part="page"] { outline: 3px solid rgb(1, 2, 3) }']
 a.url = '/card-a.web.bundle'
@@ -424,7 +425,7 @@ const failurePage = `<!doctype html>
   }
   addEventListener('unhandledrejection', (event) => seen.push('unhandled: ' + event.reason))
   window.open = (id) => {
-    const view = document.createElement('lynx-view')
+    const view = document.createElement('${lynxViewTag}')
     view.style.cssText = 'width: 300px; height: 200px'
     view.addEventListener('error', (event) => seen.push(id + ' error: ' + event.detail.error.message))
     view.addEventListener('load', () => seen.push(id + ' load'))
@@ -486,7 +487,7 @@ async function checkLooseTexts(): Promise<void> {
   const index = await evaluate<number>(`records.length`);
   const view = `window.texts`;
   await evaluate(`(() => {
-    const view = document.createElement('lynx-view')
+    const view = document.createElement('${lynxViewTag}')
     view.style.cssText = 'position: absolute; left: 10px; top: 20px; width: 400px; height: 600px'
     view.url = '/loose-texts.web.bundle'
     document.body.append(view)
@@ -884,11 +885,11 @@ async function run(): Promise<void> {
     'injectStyleRules stay adopted beside the engine-layout sheet and apply',
   );
 
-  // A <lynx-view> in a view's shadow tree, which the document's own sheets do
+  // A view in another view's shadow tree, which the document's own sheets do
   // not reach, gets the package rules from a sheet the shadow root adopts.
   same(
     await evaluate(`(() => {
-      const nested = document.createElement('lynx-view')
+      const nested = document.createElement('${lynxViewTag}')
       a.shadowRoot.append(nested)
       const s = getComputedStyle(nested)
       const answer = [s.containerName, s.containerType, s.contain]
@@ -896,7 +897,7 @@ async function run(): Promise<void> {
       return answer
     })()`),
     ['lynx-view', 'inline-size', 'strict'],
-    'a lynx-view nested in a shadow root is styled by the package rules',
+    'a view nested in a shadow root is styled by the package rules',
   );
 
   // The scroll-view scrolls natively, as far as the engine's extent.
@@ -1059,7 +1060,7 @@ async function run(): Promise<void> {
       pageX: tapX + await evaluate<number>('scrollX'),
       pageY: tapY + await evaluate<number>('scrollY'),
     }],
-    'a tap carries its point from the lynx-view, the viewport and the document',
+    'a tap carries its point from the view, the viewport and the document',
   );
   same(
     [...new Set(a.flushes.at(-1)?.kinds)],
@@ -1191,7 +1192,7 @@ async function run(): Promise<void> {
       deltaX: 0,
       deltaY: 30,
     },
-    'a wheel event carries its position against the lynx-view (read when the listener runs, after the document scrolled) and its delta',
+    'a wheel event carries its position against the view (read when the listener runs, after the document scrolled) and its delta',
   );
   await evaluate(`window.scrollTo(0, 0)`);
   same(
@@ -1233,7 +1234,7 @@ async function run(): Promise<void> {
 
   // A second view has its own engine.
   await evaluate(
-    `(() => { const b = document.createElement('lynx-view'); b.id = 'b'; b.url = '/card-b.web.bundle'; document.body.append(b); window.b = b })()`,
+    `(() => { const b = document.createElement('${lynxViewTag}'); b.id = 'b'; b.url = '/card-b.web.bundle'; document.body.append(b); window.b = b })()`,
   );
   await waitFor(`loads.length === 2`, 'the second view load');
   await evaluate(`settle(50)`);
@@ -1250,7 +1251,7 @@ async function run(): Promise<void> {
 
   // A view with height="auto" takes the page root's height and settles.
   await evaluate(
-    `(() => { const c = document.createElement('lynx-view'); c.id = 'c'; c.setAttribute('height', 'auto'); c.url = '/card-c.web.bundle'; document.body.append(c); window.c = c })()`,
+    `(() => { const c = document.createElement('${lynxViewTag}'); c.id = 'c'; c.setAttribute('height', 'auto'); c.url = '/card-c.web.bundle'; document.body.append(c); window.c = c })()`,
   );
   await waitFor(`loads.length === 3`, 'the auto-height view load');
   await evaluate(`settle(300)`);

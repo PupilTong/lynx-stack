@@ -5,7 +5,7 @@
 // Derived from `packages/web-platform/web-core`,
 // `ts/client/mainthread/LynxView.ts`.
 //
-// `<lynx-view>` is the package's public element. Its names, types, defaults and
+// `LynxViewElement` is the package's public element. Its names, types, defaults and
 // observable behaviour follow web-core's element, so the member order and the
 // bodies stay those of the upstream file and a diff against it shows only the
 // port.
@@ -21,6 +21,7 @@
 // listed in `docs/lynx-view-compat.md`.
 
 import type { InspectedCard, InspectorHook } from '../shared/inspected-card.ts';
+import { lynxViewTag } from '../shared/lynx-view-tag.ts';
 import { lynxViewInstanceFactory, type LynxViewInstance } from './instance.ts';
 import type {
   BrowserConfig,
@@ -68,22 +69,22 @@ const lynxDisposedAttribute = 'l-disposed';
  * @example
  * HTML Example
  *
- * Note that you should declarae the size of lynx-view
+ * Note that you should declare the size of the element
  *
  * ```html
- * <lynx-view url="https://path/to/main.web.bundle" init-data="{}" global-props="{}" style="height:300px;width:300px">
- * </lynx-view>
+ * <lynx-view-experiment url="https://path/to/main.web.bundle" init-data="{}" global-props="{}" style="height:300px;width:300px">
+ * </lynx-view-experiment>
  * ```
  *
  * React 19 Example
  * ```jsx
- * <lynx-view url={myLynxCardUrl} initData={{}} globalProps={{}} style={{height:'300px', width:'300px'}}>
- * </lynx-view>
+ * <lynx-view-experiment url={myLynxCardUrl} initData={{}} globalProps={{}} style={{height:'300px', width:'300px'}}>
+ * </lynx-view-experiment>
  * ```
  */
 export class LynxViewElement extends HTMLElement {
   static lynxViewCount = 0;
-  static tag = 'lynx-view' as const;
+  static tag: typeof lynxViewTag = lynxViewTag;
   static observedAttributeAsProperties: string[] = [
     'url',
     'src',
@@ -116,7 +117,7 @@ export class LynxViewElement extends HTMLElement {
    * @defaultValue false
    * @example
    * ```html
-   * <lynx-view is-profiling url="https://example.com/main.web.bundle"></lynx-view>
+   * <lynx-view-experiment is-profiling url="https://example.com/main.web.bundle"></lynx-view-experiment>
    * ```
    */
   get isProfiling(): boolean {
@@ -505,7 +506,7 @@ export class LynxViewElement extends HTMLElement {
    * @defaultValue `"document"`
    * @example
    * ```html
-   * <lynx-view lynx-group-id="1" lynx-group-scope="page" url="https://example.com/main.web.bundle"></lynx-view>
+   * <lynx-view-experiment lynx-group-id="1" lynx-group-scope="page" url="https://example.com/main.web.bundle"></lynx-view-experiment>
    * ```
    */
   get lynxGroupScope(): LynxGroupScope {

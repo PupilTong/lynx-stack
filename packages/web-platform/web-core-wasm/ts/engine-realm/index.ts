@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The engine's program: one per `<lynx-view>` instance, evaluated in the realm
+// The engine's program: one per `LynxViewElement` instance, evaluated in the realm
 // of the view's hidden frame (`ts/runtime/engine-realm.ts`). It holds the
 // card's main-thread script realm (`realm.ts`) and drives one `Engine`, and
 // answers the view's messages (`ts/runtime/protocol.ts`) with UI-op flushes.

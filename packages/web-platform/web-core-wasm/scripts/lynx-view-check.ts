@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The `<lynx-view>` shell in a real Chrome, against a fake runtime: the page
+// The `LynxViewElement` shell in a real Chrome, against a fake runtime: the page
 // registers an instance factory that records every call, and the check reads
 // the record and the element back through the DevTools protocol.
 //
@@ -22,15 +22,66 @@
 // import map, to a module that exports nothing, so the fake factory is the
 // only one registered; `runtime-check.ts` checks the real runtime.
 //
+// A second page loads this client, with its real runtime, beside the built
+// client of `@lynx-js/web-core`, and shows a compiled card of
+// `web-core-wasm-fixtures` in an element of each.
+//
 // Nothing but Node and Chrome: a static server and `chrome.ts`'s DevTools
 // client.
 
-import { check, evaluate, runCheckPage, same } from './chrome-check.ts';
+import path from 'node:path';
+
+import {
+  check,
+  evaluate,
+  lynxViewTag,
+  mouse,
+  type Point,
+  runCheckPage,
+  same,
+  session,
+  waitFor,
+} from './chrome-check.ts';
+
+const webPlatform = path.resolve(import.meta.dirname, '../..');
+const webCoreClient = path.join(webPlatform, 'web-core/dist/client_prod');
+const CARD = '/basic-bindtap.web.bundle';
+
+/** A page with web-core's client and this one, and a view of each. */
+const bothPage = `<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="/web-core/static/css/client.css">
+<style>body { margin: 0 } lynx-view, ${lynxViewTag} { position: absolute; top: 0; width: 200px; height: 200px } ${lynxViewTag} { left: 300px }</style>
+</head>
+<body>
+<script type="module">
+window.consoleErrors = []
+const originalError = console.error
+console.error = (...args) => {
+  window.consoleErrors.push(args.map(String).join(' '))
+  originalError(...args)
+}
+await import('/web-core/static/js/client.js')
+await import('/dist/client/index.js')
+for (const tag of ['lynx-view', '${lynxViewTag}']) {
+  const view = document.createElement(tag)
+  view.url = '${CARD}'
+  document.body.append(view)
+}
+window.target = (tag) => document.querySelector(tag).shadowRoot?.getElementById('target')
+window.shown = (tag) => {
+  const element = target(tag)
+  const { x, y, width, height } = element.getBoundingClientRect()
+  return [x, y, width, height, getComputedStyle(element).backgroundColor]
+}
+window.ready = true
+</script>
+</body></html>`;
 
 const page = `<!doctype html>
 <html><head><meta charset="utf-8">
 <script type="importmap">{ "imports": { "/dist/runtime/index.js": "/shim/runtime.js" } }</script>
-<style>lynx-view { width: 100px; container-type: normal }</style>
+<style>${lynxViewTag} { width: 100px; container-type: normal }</style>
 </head>
 <body>
 <script type="module">
@@ -74,7 +125,7 @@ window.fakeFactory = (init) => {
   return instance
 }
 
-const early = document.createElement('lynx-view')
+const early = document.createElement('${lynxViewTag}')
 early.id = 'early'
 early.url = 'early.web.bundle'
 early.globalProps = { g: 1 }
@@ -104,12 +155,12 @@ async function run(): Promise<void> {
   // Definition.
   check(
     await evaluate<boolean>(
-      `customElements.get('lynx-view')?.tag === 'lynx-view' && customElements.get('lynx-view').lynxViewCount === 0`,
+      `customElements.get('${lynxViewTag}')?.tag === '${lynxViewTag}' && customElements.get('${lynxViewTag}').lynxViewCount === 0`,
     ),
-    'lynx-view is defined with the statics tag and lynxViewCount',
+    'the element is defined with the statics tag and lynxViewCount',
   );
   same(
-    await evaluate(`customElements.get('lynx-view').observedAttributes`),
+    await evaluate(`customElements.get('${lynxViewTag}').observedAttributes`),
     [
       'url',
       'src',
@@ -130,7 +181,7 @@ async function run(): Promise<void> {
   );
   await evaluate(`import('/dist/client/lynx-view.js?again')`);
   same(await evaluate(`consoleErrors`), [
-    '[lynx-view] has already been defined',
+    `[${lynxViewTag}] has already been defined`,
   ], 'a second evaluation logs the duplicate definition');
 
   // Document-level rules: one <style>, the first child of <head>, ahead of
@@ -156,9 +207,9 @@ async function run(): Promise<void> {
   );
   same(
     await evaluate(`(() => {
-      const plain = document.createElement('lynx-view')
+      const plain = document.createElement('${lynxViewTag}')
       plain.style.display = 'block'
-      const vh = document.createElement('lynx-view')
+      const vh = document.createElement('${lynxViewTag}')
       vh.setAttribute('transform-vh', '')
       document.body.append(plain, vh)
       const answer = [plain.getBoundingClientRect().width, getComputedStyle(plain).containerType, getComputedStyle(vh).containerType]
@@ -171,10 +222,10 @@ async function run(): Promise<void> {
   );
   check(
     (await evaluate<string>(
-      `(() => { const v = document.createElement('lynx-view'); document.body.append(v); const d = getComputedStyle(v).display + '/' + getComputedStyle(v).containerName; v.remove(); return d })()`,
+      `(() => { const v = document.createElement('${lynxViewTag}'); document.body.append(v); const d = getComputedStyle(v).display + '/' + getComputedStyle(v).containerName; v.remove(); return d })()`,
     ))
       === 'none/lynx-view',
-    'the document sheet styles a lynx-view host',
+    'the document sheet styles the host of a view',
   );
   await takeLog();
 
@@ -251,7 +302,7 @@ async function run(): Promise<void> {
   // Attribute to property.
   same(
     await evaluate(`(() => {
-      const v = document.createElement('lynx-view')
+      const v = document.createElement('${lynxViewTag}')
       const out = {}
       v.setAttribute('url', 'u1'); out.url = v.url
       v.setAttribute('src', 's1'); out.src = [v.src, v.url]
@@ -298,7 +349,7 @@ async function run(): Promise<void> {
   // Property to attribute, and the "false" removal.
   same(
     await evaluate(`(() => {
-      const v = document.createElement('lynx-view')
+      const v = document.createElement('${lynxViewTag}')
       const out = {}
       for (const [attr, prop] of [['transform-vw', 'transformVW'], ['transform-vh', 'transformVH'], ['transform-rem', 'transformREM'], ['transform-sp', 'transformSP'], ['is-profiling', 'isProfiling']]) {
         v[prop] = true; const on = v.getAttribute(attr)
@@ -333,7 +384,7 @@ async function run(): Promise<void> {
   );
   same(
     await evaluate(
-      `(() => { const v = document.createElement('lynx-view'); v.browserConfig = 'not json'; return [v.browserConfig ?? null, consoleErrors.at(-1).startsWith('Invalid browser-config')] })()`,
+      `(() => { const v = document.createElement('${lynxViewTag}'); v.browserConfig = 'not json'; return [v.browserConfig ?? null, consoleErrors.at(-1).startsWith('Invalid browser-config')] })()`,
     ),
     [null, true],
     'an invalid browser-config string is reported and ignored',
@@ -341,7 +392,7 @@ async function run(): Promise<void> {
 
   // One render per task.
   await evaluate(`(() => {
-    window.view = document.createElement('lynx-view')
+    window.view = document.createElement('${lynxViewTag}')
     view.injectStyleRules = ['.injected { color: rgb(1, 2, 3) }']
     view.nativeModulesMap = { M: '/m.js' }
     view.nativeModulesInitData = { M: { k: 1 } }
@@ -470,7 +521,7 @@ async function run(): Promise<void> {
   );
   await evaluate(`delete view.inspector`);
   await evaluate(
-    `(() => { window.ssrView = document.createElement('lynx-view'); ssrView.setAttribute('ssr', ''); ssrView.url = 'ssr.web.bundle'; document.body.append(ssrView) })()`,
+    `(() => { window.ssrView = document.createElement('${lynxViewTag}'); ssrView.setAttribute('ssr', ''); ssrView.url = 'ssr.web.bundle'; document.body.append(ssrView) })()`,
   );
   await evaluate(`settle()`);
   same(await takeLog(), [['create', 6, 'ssr.web.bundle']], 'ssr view renders');
@@ -484,7 +535,7 @@ async function run(): Promise<void> {
 
   // A view disconnected while its factory is pending disposes the instance.
   await evaluate(
-    `slowFactory = true; window.pending = document.createElement('lynx-view'); pending.url = 'p.web.bundle'; document.body.append(pending)`,
+    `slowFactory = true; window.pending = document.createElement('${lynxViewTag}'); pending.url = 'p.web.bundle'; document.body.append(pending)`,
   );
   await evaluate(`settle(10)`);
   await evaluate(`pending.remove()`);
@@ -499,7 +550,7 @@ async function run(): Promise<void> {
   // Native module calls made before a handler is assigned.
   same(
     await evaluate(`(async () => {
-      const v = document.createElement('lynx-view')
+      const v = document.createElement('${lynxViewTag}')
       const first = v.onNativeModulesCall('m1', { a: 1 }, 'Mod')
       const second = v.onNativeModulesCall('m2', { a: 2 }, 'Mod')
       v.onNativeModulesCall = (name, data, moduleName) => name + ':' + moduleName + ':' + data.a
@@ -508,16 +559,70 @@ async function run(): Promise<void> {
     ['m1:Mod:1', 'm2:Mod:2', 'm3:X:3'],
     'cached native module calls resolve once a handler is assigned',
   );
+
+  await bothRuntimes();
+}
+
+/** Last, because it leaves the page the other statements read. */
+async function bothRuntimes(): Promise<void> {
+  const origin = await evaluate<string>('location.origin');
+  await session.send('Page.navigate', { url: `${origin}/both` });
+  await waitFor('window.ready === true', 'both clients');
+  const views: [tag: string, x: number][] = [['lynx-view', 0], [
+    lynxViewTag,
+    300,
+  ]];
+  for (const [tag, x] of views) {
+    const color = (value: string): string =>
+      `target('${tag}') != null && shown('${tag}')[4] === '${value}'`;
+    if (
+      !(await waitFor(color('rgb(255, 192, 203)'), `the card of <${tag}>`))
+    ) continue;
+    same(
+      await evaluate(`shown('${tag}')`),
+      [x, 0, 100, 100, 'rgb(255, 192, 203)'],
+      `with both clients in the page, <${tag}> shows its card`,
+    );
+    const at: Point = { x: x + 50, y: 50 };
+    await mouse('mousePressed', at);
+    await mouse('mouseReleased', at);
+    await waitFor(color('rgb(0, 128, 0)'), `the tap on the card of <${tag}>`);
+  }
+  same(
+    await evaluate(
+      `[customElements.get('lynx-view') !== customElements.get('${lynxViewTag}'), consoleErrors]`,
+    ),
+    [true, []],
+    'each client defines its own element and none reports an error',
+  );
 }
 
 await runCheckPage({
   name: 'lynx-view check',
   needs: ['client/index.js'],
   html: page,
-  serve: (
-    url,
-  ) => (url.pathname === '/shim/runtime.js'
-    ? { text: 'export {}\n', type: 'text/javascript; charset=utf-8' }
-    : undefined),
+  serve: ({ pathname }) => {
+    if (pathname === '/shim/runtime.js') {
+      return { text: 'export {}\n', type: 'text/javascript; charset=utf-8' };
+    }
+    if (pathname === '/both') {
+      return { text: bothPage, type: 'text/html; charset=utf-8' };
+    }
+    if (pathname === CARD) {
+      return {
+        file: path.join(
+          webPlatform,
+          'web-core-wasm-fixtures/dist/web-core-e2e',
+          CARD,
+        ),
+      };
+    }
+    if (pathname.startsWith('/web-core/')) {
+      return {
+        file: path.join(webCoreClient, pathname.slice('/web-core/'.length)),
+      };
+    }
+    return undefined;
+  },
   run,
 });

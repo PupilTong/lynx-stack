@@ -6,7 +6,7 @@
 //
 // The shared module renders the nested card inside the realm that holds the
 // frame, in a `ShadowRealm` over the page's own document. Here a `frame` is
-// drawn by a nested `<lynx-view>` on the main thread, as in web-core: the
+// drawn by a nested `LynxViewElement` on the main thread, as in web-core: the
 // engine's UI ops carry its `src`, `data` and `global-props` to that element
 // as attributes, its connection is the element's, and the nested card has an
 // engine and a BTS Worker of its own. So a written attribute, a

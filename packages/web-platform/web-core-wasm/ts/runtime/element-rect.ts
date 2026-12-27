@@ -6,7 +6,7 @@
 // `invoke`), answered from the element the main thread draws.
 //
 // Of the methods every element has it is the one that runs here: its
-// rectangle is the element's DOM rectangle relative to the `<lynx-view>`,
+// rectangle is the element's DOM rectangle relative to the `LynxViewElement`,
 // transforms and the browser's own scrolling included, as web-core's
 // `createInvokeUIMethod.ts` answers it. The others are the engine's
 // (`invokeElementMethod`); a web view and a sound have methods of their own

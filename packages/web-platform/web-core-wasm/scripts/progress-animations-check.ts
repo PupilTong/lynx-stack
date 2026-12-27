@@ -39,6 +39,7 @@ import { fileURLToPath } from 'node:url';
 import {
   check,
   evaluate,
+  lynxViewTag,
   runCheckPage,
   same,
   waitFor,
@@ -73,15 +74,15 @@ import '/dist/client/index.js'
 const { ScrollTimeline, ViewTimeline } = window
 window.errors = []
 window.openCard = (capable) => {
-  document.querySelector('lynx-view')?.remove()
+  document.querySelector('${lynxViewTag}')?.remove()
   if (capable) Object.assign(window, { ScrollTimeline, ViewTimeline })
   else { delete window.ScrollTimeline; delete window.ViewTimeline }
-  const view = document.createElement('lynx-view')
+  const view = document.createElement('${lynxViewTag}')
   view.addEventListener('error', (event) => errors.push(String(event.detail?.error?.stack ?? event.detail?.error)))
   view.url = '/card.web.bundle'
   document.body.append(view)
 }
-const root = () => document.querySelector('lynx-view').shadowRoot
+const root = () => document.querySelector('${lynxViewTag}').shadowRoot
 window.shown = () => root()?.querySelector('#ticking') != null && itemsOf('circle').length === 5
 const scrolls = (element) => ['scroll', 'auto'].some((value) => getComputedStyle(element).overflowX === value || getComputedStyle(element).overflowY === value)
 window.scrollerOf = (id) => { const host = root().querySelector('#' + id); return [host, ...host.querySelectorAll('*')].find(scrolls) }
@@ -129,7 +130,7 @@ window.ready = true
 
 const page = `<!doctype html>
 <html><head><meta charset="utf-8">
-<style>body { margin: 0 } lynx-view { position: absolute; left: 0; top: 0; width: 400px; height: 500px }</style>
+<style>body { margin: 0 } ${lynxViewTag} { position: absolute; left: 0; top: 0; width: 400px; height: 500px }</style>
 </head>
 <body><script type="module">${pageScript}</script></body></html>`;
 

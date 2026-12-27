@@ -5,7 +5,7 @@
 // Derived from `packages/web-platform/web-core`,
 // `ts/client/index.ts`.
 //
-// The `./client` entry: importing it defines `<lynx-view>` and inserts its
+// The `./client` entry: importing it defines `LynxViewElement` and inserts its
 // document-level rules, as importing `@lynx-js/web-core/client` does. The
 // exported names are those of web-core's `ts/client/index.ts`, but for
 // those of `@lynx-js/web-elements`, which that one re-exports: a view here is

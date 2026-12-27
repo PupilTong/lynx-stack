@@ -22,7 +22,7 @@
 // above. No scroller shows a scrollbar, as in web-core, and none anchors by
 // itself: the engine corrects its offset (`ts/scroll/scrollers.ts`). `*` must
 // not hold `display`, `contain`, `width` or `height`: it also matches a nested
-// `<lynx-view>`, whose own sheet it wins over. The page root and the layer of
+// `LynxViewElement`, whose own sheet it wins over. The page root and the layer of
 // the overlays are the containing blocks of fixed boxes and end the inheritance
 // of text properties from the page around the view, which would change the
 // glyphs of the runs. `[l-contained]` makes a box with children a boundary of

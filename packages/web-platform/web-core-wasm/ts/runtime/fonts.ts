@@ -41,6 +41,7 @@
 // has decided, and each run's `font-synthesis` says so (`docs/ui-ops.md`,
 // "Text").
 
+import { lynxViewTag } from '../shared/lynx-view-tag.ts';
 import { hasWeightAxis, sharedFontFile } from './font-file.ts';
 
 /** One face the engine and the main thread share. */
@@ -151,7 +152,7 @@ export async function fallbackFonts(
 }
 
 /**
- * Adds a face under `alias` for every `<lynx-view>` started after this
+ * Adds a face under `alias` for every `LynxViewElement` started after this
  * call: fetched once, registered as a `FontFace`, and given to each
  * view's engine before its first layout. Adding an alias twice keeps the first.
  * Rejects for a WOFF or WOFF2 file; a collection gives its first font.
@@ -185,7 +186,7 @@ export function missingFontMessage(
     ? scripts.join(', ')
     : `${scripts.join(', ')} (${characters})`;
   return (
-    `<lynx-view> no registered font covers the text in ${named} at weight ${
+    `<${lynxViewTag}> no registered font covers the text in ${named} at weight ${
       bold ? '700' : '400'
     }: register one with addEngineFont or an @font-face rule whose source is a TrueType or OpenType file, or give the view a fallbackFonts callback that answers with one. `
     + 'Without it the text is shown as boxes, 1 em wide each.'

@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 //
 // Applies UI-op flushes from the engine to real DOM: plain elements
-// under a container, which is the open shadow root of a `<lynx-view>` in the
+// under a container, which is the open shadow root of a `LynxViewElement` in the
 // product.
 //
 // A flush is applied whole and synchronously, in one task, so the browser
@@ -13,7 +13,7 @@
 // only the maps it needs to address nodes by id and does no layout of its own.
 // Geometry goes to inline style, over the base of `engine-layout.ts`. The
 // width and height of the page root, the one element with `part="page"`, are
-// `!important`: a page's own `lynx-view::part(page)` rule wins over a normal
+// `!important`: a page's own `::part(page)` rule of the view wins over a normal
 // inline declaration.
 //
 // The ops come from our own engine, so a violation of the protocol is a
@@ -83,6 +83,7 @@ import type {
   NodeAnimations,
 } from './runtime/exported-animations.ts';
 import type { ScrollReport } from './runtime/protocol.ts';
+import { lynxViewTag } from './shared/lynx-view-tag.ts';
 import { stickyWrapperOf } from './scroll/sticky.ts';
 
 export { engineLayoutCss, engineLayoutSheet } from './engine-layout.ts';
@@ -180,7 +181,7 @@ const TAGS: Readonly<Record<Kind, string>> = {
   [Kind.LineControl]: 'input',
   [Kind.AreaControl]: 'textarea',
   [Kind.Video]: 'video',
-  [Kind.Frame]: 'lynx-view',
+  [Kind.Frame]: lynxViewTag,
   [Kind.WebView]: 'iframe',
   [Kind.Audio]: 'audio',
 };
@@ -799,7 +800,7 @@ class Tree implements UiOpVisitor {
 }
 
 /**
- * Applies the UI-op flushes of one page to a container: a `<lynx-view>`'s
+ * Applies the UI-op flushes of one page to a container: a `LynxViewElement`'s
  * open shadow root in the product. Adopt `engineLayoutSheet()` into the
  * container's root before the first flush.
  */

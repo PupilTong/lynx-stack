@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 //
 // Where a node is, in the coordinates of the protocol: CSS pixels from the
-// content box of the `<lynx-view>`.
+// content box of the `LynxViewElement`.
 //
 // The browser scrolls and transforms what the engine laid out, so the border
 // box of a node is the rectangle its element has on the page. The other three

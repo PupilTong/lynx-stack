@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// What an inspector (`ts/cdp/`) gets of the card a `<lynx-view>` shows. The
+// What an inspector (`ts/cdp/`) gets of the card a `LynxViewElement` shows. The
 // inspector is a program of its own and shares no module instance with the
 // client, so it reaches the card through the element: `inspectedCard` of
 // `ts/client/lynx-view.ts` answers this object.

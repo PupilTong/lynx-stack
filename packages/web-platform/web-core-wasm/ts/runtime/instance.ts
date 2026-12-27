@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The main-thread half of one rendered card: the `LynxViewInstance` the
-// `<lynx-view>` element creates through `ts/client/instance.ts`.
+// `LynxViewElement` element creates through `ts/client/instance.ts`.
 //
 // It owns the card's engine (the main-thread script, the document, layout),
 // which runs in a hidden frame of the shadow root (`engine-realm.ts`), its
@@ -63,6 +63,7 @@ import type {
   InitI18nResources,
 } from '../client/types.ts';
 import type { InspectedCard } from '../shared/inspected-card.ts';
+import { lynxViewTag } from '../shared/lynx-view-tag.ts';
 import { BackgroundThread } from './background-thread.ts';
 import { joinBackgroundWorker } from './background-worker.ts';
 import { Containers, messageOf } from './containers.ts';
@@ -167,7 +168,7 @@ function observedContentBox(entry: ResizeObserverEntry): Size {
 
 let loadCount = 0;
 
-/** A card rendered into a `<lynx-view>`'s shadow root. */
+/** A card rendered into a `LynxViewElement`'s shadow root. */
 export class EngineLynxViewInstance implements LynxViewInstance {
   readonly #host: LynxViewElement;
   readonly #shadowRoot: ShadowRoot;
@@ -847,7 +848,9 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       );
     } else if (failure !== undefined) {
       console.error(
-        `<lynx-view> fallbackFonts failed for ${request.scripts.join(', ')}`,
+        `<${lynxViewTag}> fallbackFonts failed for ${
+          request.scripts.join(', ')
+        }`,
         failure.error,
       );
     }

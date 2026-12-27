@@ -30,13 +30,13 @@
 //! relevant. `adopt_selection` stores what the user selected in a text, in
 //! offsets of the text's source, and queues the texts' `selectionchange`.
 //!
-//! A viewport with `auto_height` belongs to a `<lynx-view>` whose height is
+//! A viewport with `auto_height` belongs to a `LynxViewElement` whose height is
 //! `auto`: the page is laid out with an indefinite height, which the host
 //! takes from the page root's `SetLayout`, and the viewport's `height`, the
 //! browser viewport's, is only what `vh` resolves against. A percentage height
 //! behaves as `auto` there, which an extra UA rule could not have reached.
 //!
-//! A `frame` is a nested `<lynx-view>` with an engine of its own, so its
+//! A `frame` is a nested `LynxViewElement` with an engine of its own, so its
 //! content is not in this document; the nested page's height reaches the
 //! cascade as the frame's intrinsic height (`set_frame_height`).
 //!

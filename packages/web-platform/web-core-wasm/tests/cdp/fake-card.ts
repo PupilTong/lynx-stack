@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 //
 // A card without an engine: a tree of plain objects behind the reads and the
-// edits a session gets, and a `<lynx-view>` that is an event target with a
+// edits a session gets, and a `LynxViewElement` that is an event target with a
 // place on the page. `scripts/cdp-check.ts` runs a session against the real
 // ones.
 

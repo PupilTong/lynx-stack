@@ -13,7 +13,7 @@
 //! `data-testid`), and the elements that act by themselves:
 //! a video loads its source, a picture is requested with its `crossorigin` and
 //! `referrerpolicy` (what it shows is `picture.rs`'s), and a frame is a
-//! `<lynx-view>`, whose attributes are its interface. A control's attributes
+//! `LynxViewElement`, whose attributes are its interface. A control's attributes
 //! are its field's, a box above it.
 //!
 //! The attributes a web view and a sound act on are the interface of the

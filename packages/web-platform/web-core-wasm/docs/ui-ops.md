@@ -149,18 +149,18 @@ The engine decides the kind once, when the node is created
 (`src/engine/kind.rs`), and the main thread has no table of document tags.
 `ts/applier.ts` makes the element.
 
-| kind        | number | element       | for                                                                       |
-| ----------- | ------ | ------------- | ------------------------------------------------------------------------- |
-| Box         | 0      | `div`         | every box that is none of the others, a component's shadow boxes included |
-| Text        | 1      | `div[l-host]` | a text host, which `SetText` fills                                        |
-| Inline      | 2      | `span`        | an inline element of a text (`SetInline`)                                 |
-| Picture     | 3      | `img`         | `image`, `svg`                                                            |
-| LineControl | 4      | `input`       | the editing host of a field of one line                                   |
-| AreaControl | 5      | `textarea`    | the editing host of a field of several lines                              |
-| Video       | 6      | `video`       | `video`                                                                   |
-| Frame       | 7      | `lynx-view`   | `frame`: a nested view with an engine of its own                          |
-| WebView     | 8      | `iframe`      | `x-webview`, `webview`                                                    |
-| Audio       | 9      | `audio`       | `x-audio-tt`, which is never inserted                                     |
+| kind        | number | element                | for                                                                       |
+| ----------- | ------ | ---------------------- | ------------------------------------------------------------------------- |
+| Box         | 0      | `div`                  | every box that is none of the others, a component's shadow boxes included |
+| Text        | 1      | `div[l-host]`          | a text host, which `SetText` fills                                        |
+| Inline      | 2      | `span`                 | an inline element of a text (`SetInline`)                                 |
+| Picture     | 3      | `img`                  | `image`, `svg`                                                            |
+| LineControl | 4      | `input`                | the editing host of a field of one line                                   |
+| AreaControl | 5      | `textarea`             | the editing host of a field of several lines                              |
+| Video       | 6      | `video`                | `video`                                                                   |
+| Frame       | 7      | `lynx-view-experiment` | `frame`: a nested view with an engine of its own                          |
+| WebView     | 8      | `iframe`               | `x-webview`, `webview`                                                    |
+| Audio       | 9      | `audio`                | `x-audio-tt`, which is never inserted                                     |
 
 A reader reports an unknown kind as a malformed op.
 
@@ -245,7 +245,7 @@ nothing.
 ## The platform tree
 
 The browser draws the engine's box tree in plain elements, one per box, in one
-shadow root: no custom element but the `<lynx-view>` of a frame, and no shadow
+shadow root: no custom element but the `<lynx-view-experiment>` of a frame, and no shadow
 root below the view's. The boxes of a component's UA shadow tree
 (`web-core-engine/src/lynx`) are nodes like any other, children of the box
 above them in the flat tree, and nothing tells them apart. A box that draws
@@ -384,7 +384,7 @@ arrives as `SetLayout`, `SetStyle` and `SetText`. So an attribute is sent, at
 | every node             | `exposure-*`                                               | `ts/runtime/exposure-services.ts`                                                                                         |
 | Picture                | `crossorigin`, `referrerpolicy`                            | the `<img>`; the sources are `SetPicture`'s                                                                               |
 | Video                  | `src`                                                      | the element, which loads it                                                                                               |
-| Frame                  | all but `style`, `part`, `inert`, `slot`, `l-frame-height` | the nested `<lynx-view>`, whose attributes are its interface                                                              |
+| Frame                  | all but `style`, `part`, `inert`, `slot`, `l-frame-height` | the nested `<lynx-view-experiment>`, whose attributes are its interface                                                   |
 
 The `id`, `class` and `data-*` of a component's own shadow boxes are withheld: the boxes
 are ordinary children in the browser, where a page's query would find them by
@@ -550,7 +550,7 @@ op 16, `Finish` 8, two string-index entries 16, the UTF-8 12).
 ## Components
 
 The document is made by `web_core_engine::lynx::Components::new_document`, with
-the UA sheet, the custom elements and the UA shadow trees. A `frame` is a nested `<lynx-view>`, so no page is built in the document for it. The components' boxes, attributes, events and UI methods are the engine's, and
+the UA sheet, the custom elements and the UA shadow trees. A `frame` is a nested `<lynx-view-experiment>`, so no page is built in the document for it. The components' boxes, attributes, events and UI methods are the engine's, and
 this document says only what is the main thread's.
 
 **Events.** What a component fires waits in its queue; the binding dispatches
@@ -597,7 +597,7 @@ point, the release, the browser's `pointercancel` (which it sends when it scroll
 with the finger) and another pointer going down end the press before that. The
 engine dispatches the message as any other, unless the node has left the page.
 
-Both messages carry the facts `press`: the point from the `<lynx-view>`, from the
+Both messages carry the facts `press`: the point from the `<lynx-view-experiment>`, from the
 browser's viewport and from its document. The message of the `click` that ends a
 press a `longpress` was posted for has `afterLongPress`. The engine keeps whether a
 listener on the path heard the last `longpress` (`DispatchStack::admits_press`), and
@@ -961,7 +961,7 @@ several files is several aliases.
 - SetLayout writes `left`, `top`, `width` and `height` inline, and `padding`
   and `border-width` where a side is not 0: the sheet's base of both is 0, and
   one that becomes 0 is taken off again. The page root's `width` and `height`
-  are `!important`: the document's `lynx-view::part(page)` rule (web-core's
+  are `!important`: the document's `lynx-view-experiment::part(page)` rule (web-core's
   `width: 100%; height: 100%`) would win over its inline values from outside the
   shadow tree. No other element has a `part`, so theirs are normal declarations.
   SetRoot gives the size an element already has the same priority.
@@ -1039,7 +1039,7 @@ several files is several aliases.
 ## The sheet
 
 `ts/engine-layout.ts` is the one sheet of the engine in a view's shadow root,
-beside the document-level `<lynx-view>` rules (`ts/client/document-style.ts`),
+beside the document-level `<lynx-view-experiment>` rules (`ts/client/document-style.ts`),
 which it follows, so that a nested view is styled there too. Rules of
 `injectStyleRules` that stay in the browser come after both. There are no
 cascade layers. It holds:
@@ -1047,7 +1047,7 @@ cascade layers. It holds:
 - `*`: `position: absolute`, `box-sizing: border-box`, a solid border of width
   0, no scrollbar, and the base of each forwarded property that inherits
   (`visibility`, `pointer-events`, `user-select`, `cursor`, `image-rendering`,
-  `paint-order`). The rule also matches a nested `<lynx-view>`, and wins over
+  `paint-order`). The rule also matches a nested `<lynx-view-experiment>`, and wins over
   that view's `:host` rules, so it names no `display`, `contain`, `width` or
   `height`. `user-select` is `none` there: with a selectable box, a mouse press
   that moves from one box to another leaves a selection, and a later press on

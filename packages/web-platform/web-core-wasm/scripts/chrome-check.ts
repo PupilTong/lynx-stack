@@ -22,6 +22,9 @@ import { fileURLToPath } from 'node:url';
 
 import { chromePath, launch, pageSession, type Session } from './chrome.ts';
 
+/** The tag of the package's element. The checks name it by this. */
+export { lynxViewTag } from '../ts/shared/lynx-view-tag.ts';
+
 export const dist: string = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../dist',
@@ -30,6 +33,7 @@ export const dist: string = path.resolve(
 function contentType(file: string): string {
   if (file.endsWith('.wasm')) return 'application/wasm';
   if (file.endsWith('.ttf')) return 'font/ttf';
+  if (file.endsWith('.css')) return 'text/css; charset=utf-8';
   return 'text/javascript; charset=utf-8';
 }
 

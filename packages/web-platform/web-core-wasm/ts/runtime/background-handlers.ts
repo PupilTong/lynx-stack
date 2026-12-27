@@ -7,7 +7,7 @@
 //
 // web-core's own handlers work on the DOM of its main thread, which this
 // runtime does not have: the tree is the engine's, behind the main-thread
-// script realm. So a handler either speaks to the `<lynx-view>` element, or
+// script realm. So a handler either speaks to the `LynxViewElement` element, or
 // calls the realm (`RealmCalls` in `protocol.ts`) and puts the answer in the
 // shape web-core's handler gives it.
 //

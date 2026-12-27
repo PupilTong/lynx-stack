@@ -17,7 +17,7 @@
 // the view's shadow root, which holds the page root and the overlays, or on
 // `document` for the document-level names.
 //
-// A frame's view (`<lynx-view>`) fires `load` and `error` itself, as it does
+// A frame's view (`LynxViewElement`) fires `load` and `error` itself, as it does
 // for a page, and they are the frame's events in the card.
 //
 // `:active` and `:hover` are names the engine listens for on the view while a
@@ -59,7 +59,7 @@ const INPUT_EVENTS: ReadonlySet<string> = new Set([
   'keyup',
 ]);
 
-/** The events a `<lynx-view>` that draws a frame dispatches on itself. */
+/** The events a `LynxViewElement` that draws a frame dispatches on itself. */
 const FRAME_EVENTS: ReadonlySet<string> = new Set(['load', 'error']);
 
 /** The DOM name a Lynx event is heard under, `undefined` when the main thread hears it nowhere. */

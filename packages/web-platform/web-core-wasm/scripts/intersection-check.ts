@@ -21,6 +21,7 @@ import type { DevToolsEvent } from './chrome.ts';
 import {
   check,
   evaluate,
+  lynxViewTag,
   runCheckPage,
   same,
   session,
@@ -75,7 +76,7 @@ window.errors = []
 document.addEventListener('error', (event) => { if (event.detail !== undefined) errors.push(String(event.detail.error?.message)) }, true)
 await import('/dist/client/index.js')
 window.openCard = (id) => new Promise((resolve) => {
-  const view = document.createElement('lynx-view')
+  const view = document.createElement('${lynxViewTag}')
   view.id = id
   view.style.cssText = 'display: flex; position: absolute; left: 30px; top: 40px; width: 300px; height: 300px'
   view.url = '/card.web.bundle'

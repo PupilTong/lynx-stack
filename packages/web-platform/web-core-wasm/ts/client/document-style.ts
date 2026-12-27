@@ -15,17 +15,19 @@
 // `data-lynx-view-document-style`, and a second copy of this module (loaded
 // under another URL) finds it by that attribute. Each view adopts the same
 // rules in its shadow root, as web-core's `in_shadow.css` imports
-// `index.css`: a `<lynx-view>` inside another view's shadow tree gets them
+// `index.css`: a `LynxViewElement` inside another view's shadow tree gets them
 // from there.
-// They size the `<lynx-view>` host, keep it hidden until the runtime shows
+// They size the `LynxViewElement` host, keep it hidden until the runtime shows
 // it, and define the unit variables a card's styles read. The `@property`
 // registrations after line 56 of the upstream file are not copied: they
 // serve web-core's flex and linear emulation, which the engine's layout
 // replaces.
 
+import { lynxViewTag } from '../shared/lynx-view-tag.ts';
+
 export const lynxViewDocumentCss: string = `
 :host,
-lynx-view {
+${lynxViewTag} {
   contain: strict;
   display: none;
   width: 100%;
@@ -39,17 +41,17 @@ lynx-view {
 }
 
 :host([transform-vh]),
-lynx-view[transform-vh] {
+${lynxViewTag}[transform-vh] {
   container-type: size;
 }
 
 :host([ssr]),
-lynx-view[ssr] {
+${lynxViewTag}[ssr] {
   display: flex;
 }
 
 :host([width="auto"]),
-lynx-view[width="auto"] {
+${lynxViewTag}[width="auto"] {
   --lynx-view-width: 100%;
   width: var(--lynx-view-width);
   inline-size: var(--lynx-view-width);
@@ -58,14 +60,14 @@ lynx-view[width="auto"] {
 :host([height="auto"]),
 :host([auto-height]),
 :host([width="auto"]),
-lynx-view[height="auto"],
-lynx-view[auto-height],
-lynx-view[width="auto"] {
+${lynxViewTag}[height="auto"],
+${lynxViewTag}[auto-height],
+${lynxViewTag}[width="auto"] {
   contain: content;
 }
 
 [part="page"],
-lynx-view::part(page) {
+${lynxViewTag}::part(page) {
   height: 100%;
   width: 100%;
   --rpx-unit: inherit;
@@ -79,7 +81,7 @@ lynx-view::part(page) {
 /** The attribute that marks the document-level `<style>` element. */
 export const documentStyleAttribute = 'data-lynx-view-document-style';
 
-/** Inserts the document-level `<lynx-view>` rules as the first child of `document.head`, once per document. */
+/** Inserts the document-level `LynxViewElement` rules as the first child of `document.head`, once per document. */
 export function installLynxViewDocumentStyle(): void {
   const head = document.head;
   if (

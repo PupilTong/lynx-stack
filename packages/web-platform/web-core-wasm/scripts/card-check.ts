@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// Compiled ReactLynx cards in a real Chrome: `<lynx-view>` fetches the
+// Compiled ReactLynx cards in a real Chrome: `LynxViewElement` fetches the
 // card's `.web.bundle`, the engine boots its main-thread script in the view's
 // hidden frame, the BTS Worker runs its app code, and what the card changes
 // reaches the page.
@@ -50,6 +50,7 @@ import {
   argument,
   check,
   evaluate,
+  lynxViewTag,
   runCheckPage,
   same,
   session,
@@ -1045,7 +1046,7 @@ document.addEventListener('error', (event) => {
   errorEvents.push(String(event.detail.error?.message) + ' (' + String(event.detail.fileName) + ')')
 }, true)
 document.addEventListener('load', (event) => {
-  if (event.target instanceof HTMLElement && event.target.localName === 'lynx-view') loads += 1
+  if (event.target instanceof HTMLElement && event.target.localName === '${lynxViewTag}') loads += 1
 }, true)
 window.fontFetches = []
 const pageFetch = window.fetch
@@ -1061,7 +1062,7 @@ await import('/dist/client/index.js')
 window.openCard = (name, { id = 'view', group, scope, frames = 0, label = '水火', fallback = () => fallbackAnswer } = {}) => {
   // The first of the frames below shows the framing card again, for a frame in a frame.
   let framesInside = frames
-  const view = document.createElement('lynx-view')
+  const view = document.createElement('${lynxViewTag}')
   view.id = id
   view.lynxGroupId = group
   view.lynxGroupScope = scope
@@ -1153,7 +1154,7 @@ window.heightOf = (element) => element?.getBoundingClientRect().height ?? -1
 // Whether \`holds\` comes to hold of the shadow root of the card's one frame.
 window.inFrame = async (holds) => {
   for (const deadline = performance.now() + 5000; performance.now() < deadline; await new Promise(requestAnimationFrame)) {
-    const frame = target('lynx-view')?.shadowRoot
+    const frame = target('${lynxViewTag}')?.shadowRoot
     if (frame?.querySelector('#frame-data') && holds(frame)) return true
   }
   return false
@@ -1223,7 +1224,7 @@ window.ready = true
 
 const page = `<!doctype html>
 <html><head><meta charset="utf-8">
-<style>body { margin: 0 } lynx-view { position: absolute; left: 0; top: 0; width: 400px; height: 400px }</style>
+<style>body { margin: 0 } ${lynxViewTag} { position: absolute; left: 0; top: 0; width: 400px; height: 400px }</style>
 </head>
 <body>
 <script type="module">${pageScript}</script>
@@ -1232,7 +1233,7 @@ const page = `<!doctype html>
 /** A page of its own per case, in a frame of the check page, since a page warms up once. */
 const warmUpPage = `<!doctype html>
 <html><head><meta charset="utf-8">
-<style>body { margin: 0 } lynx-view { position: absolute; width: 400px; height: 400px }</style>
+<style>body { margin: 0 } ${lynxViewTag} { position: absolute; width: 400px; height: 400px }</style>
 <script>
   const mode = new URLSearchParams(location.search).get('mode')
   window.warmUps = 0
@@ -1249,7 +1250,7 @@ const warmUpPage = `<!doctype html>
   addEventListener('error', (event) => errors.push(String(event.message ?? event.detail?.error)), true)
   addEventListener('unhandledrejection', (event) => errors.push(String(event.reason)))
   window.open = async (card) => {
-    const view = document.createElement('lynx-view')
+    const view = document.createElement('${lynxViewTag}')
     view.url = '/cards/' + card + '.web.bundle'
     const loaded = new Promise((resolve) => view.addEventListener('load', resolve, { once: true }))
     document.body.append(view)
@@ -2639,7 +2640,7 @@ async function checkWarmUp(): Promise<void> {
       `frame.contentWindow.performance.getEntriesByType('resource').filter((entry) => /\\.wasm$|\\/warm-up\\/|\\/engine-realm\\//.test(entry.name)).length`;
     same(
       await evaluate(
-        `[frame.contentWindow.warmUps, ${files}, frame.contentWindow.customElements.get('lynx-view') !== undefined]`,
+        `[frame.contentWindow.warmUps, ${files}, frame.contentWindow.customElements.get('${lynxViewTag}') !== undefined]`,
       ),
       [0, 0, true],
       'warm-up: a page without Worker evaluates the client entry and starts and downloads nothing',
@@ -2874,7 +2875,7 @@ async function checkFallback(): Promise<void> {
     `openCard('api-frame-data-update', { id: 'framing', frames: 1 })`,
   );
   const inner =
-    `document.getElementById('framing').shadowRoot.querySelector('lynx-view')?.shadowRoot?.querySelector('lynx-view')`;
+    `document.getElementById('framing').shadowRoot.querySelector('${lynxViewTag}')?.shadowRoot?.querySelector('${lynxViewTag}')`;
   if (
     await waitFor(
       `${inner}?.shadowRoot?.querySelector('#frame-data:is([l-loose], :has([l-run]))') != null`,
@@ -2923,7 +2924,7 @@ async function checkMissingFonts(
     'register one with addEngineFont or an @font-face rule whose source is a TrueType or OpenType file, or give the view a fallbackFonts callback that answers with one. '
     + 'Without it the text is shown as boxes, 1 em wide each.';
   const message = (scripts: string): string =>
-    `<lynx-view> no registered font covers the text in ${scripts} at weight 400: ${remedies}`;
+    `<${lynxViewTag}> no registered font covers the text in ${scripts} at weight 400: ${remedies}`;
   const cases: [string, string, string, string, string][] = [
     ['no callback', '水火', 'null', 'Hani', ''],
     [
@@ -2981,7 +2982,7 @@ async function checkMissingFonts(
     `openCard('api-frame-data-update', { id: 'missing', frames: 0, fallback: null })`,
   );
   const inner =
-    `document.getElementById('missing').shadowRoot.querySelector('lynx-view')`;
+    `document.getElementById('missing').shadowRoot.querySelector('${lynxViewTag}')`;
   if (
     await waitFor(
       `${inner}?.shadowRoot?.querySelector('#frame-data:is([l-loose], :has([l-run]))') != null`,
@@ -3146,7 +3147,7 @@ async function checkOverlay(): Promise<void> {
   );
   await evaluate(`document.getElementById('stage').remove()`);
   await checkOverlayOfPageHeight();
-  await evaluate(`document.querySelector('lynx-view').id = 'view'`);
+  await evaluate(`document.querySelector('${lynxViewTag}').id = 'view'`);
 }
 
 /** In a view of automatic height the open overlay is as tall as the page, also after the page grew. */

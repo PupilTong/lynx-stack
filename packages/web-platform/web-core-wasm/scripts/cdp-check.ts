@@ -32,6 +32,7 @@ import {
   check,
   dist,
   evaluate,
+  lynxViewTag,
   runCheckPage,
   same,
   waitFor,
@@ -64,7 +65,7 @@ const html =
 window.errors = []
 document.addEventListener('error', (event) => { if (event.detail !== undefined) errors.push(String(event.detail.error?.message)) }, true)
 await import('/dist/client/index.js')
-window.view = document.createElement('lynx-view')
+window.view = document.createElement('${lynxViewTag}')
 view.style.cssText = 'display: flex; width: 300px; height: 300px; border: 3px solid blue; padding: 5px 7px'
 view.url = '/card.web.bundle'
 window.loads = 0

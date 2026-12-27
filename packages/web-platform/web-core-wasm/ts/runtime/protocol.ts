@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The messages between a `<lynx-view>`'s instance and its engine, defined once
+// The messages between a `LynxViewElement`'s instance and its engine, defined once
 // and imported as types by both, and what each gives the other to call.
 //
 // The two are on the page's thread and exchange the message objects themselves,
@@ -196,7 +196,7 @@ export type PictureEventMessage = { type: 'pictureEvent' } & PictureEvent;
  * What the engine needs of one DOM event to build the Lynx event,
  * one shape per kind of payload (the engine's
  * `EventDetail` shapes). Coordinates are CSS pixels relative to
- * the `<lynx-view>`'s border box, as web-core's `createCrossThreadEvent`
+ * the `LynxViewElement`'s border box, as web-core's `createCrossThreadEvent`
  * makes `x` and `y`.
  *
  * - `press`: a `click`, reported as `tap`, or a `longpress` at the point its
@@ -209,7 +209,7 @@ export type PictureEventMessage = { type: 'pictureEvent' } & PictureEvent;
  *   as `identifier, x, y, flags` (flags: 1 in `touches`, 2 in
  *   `targetTouches`, 4 in `changedTouches`).
  * - `key`: `keydown` or `keyup`, the `KeyboardEvent` members.
- * - `cloned`: `load` or `error` of the `<lynx-view>` that draws a frame, or
+ * - `cloned`: `load` or `error` of the `LynxViewElement` that draws a frame, or
  *   an event of a web view or a sound. `detail` is the event's own, which becomes the Lynx event's `detail`
  *   unchanged: the engine carries it and never reads it.
  * - `exposure`: `uiappear` or `uidisappear` of the target. No value crosses:
@@ -431,7 +431,7 @@ export interface MethodAnsweredMessage {
   answer: MethodAnswer;
 }
 
-/** The `data` of `boundingClientRect`: CSS pixels relative to the `<lynx-view>`'s border box. */
+/** The `data` of `boundingClientRect`: CSS pixels relative to the `LynxViewElement`'s border box. */
 export interface ElementRect {
   id: string;
   left: number;

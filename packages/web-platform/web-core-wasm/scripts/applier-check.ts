@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The applier in a real Chrome: flushes built in Node by the test encoder
-// are applied to the open shadow root of a host element, as a `<lynx-view>`
+// are applied to the open shadow root of a host element, as a `LynxViewElement`
 // will hold them, and the DOM is read back through the DevTools protocol.
 //
 //   pnpm turbo build --filter @lynx-js/web-core-wasm
@@ -46,7 +46,13 @@
 
 import { readFileSync } from 'node:fs';
 
-import { check, evaluate, runCheckPage, same } from './chrome-check.ts';
+import {
+  check,
+  evaluate,
+  lynxViewTag,
+  runCheckPage,
+  same,
+} from './chrome-check.ts';
 import { TEXT_HOST_ATTRIBUTE } from '../ts/engine-layout.ts';
 import {
   LAYOUT_CONTAINED,
@@ -545,7 +551,7 @@ async function runForwardedBase(): Promise<void> {
     'the user-select the engine does not send',
   );
   const kinds: BaseKind[] = [
-    ...['div', 'img', 'video', 'lynx-view', 'iframe'].map((tag) => ({
+    ...['div', 'img', 'video', lynxViewTag, 'iframe'].map((tag) => ({
       tag,
       userSelect: 'none' as const,
     })),
@@ -608,7 +614,7 @@ async function run(): Promise<void> {
         JSON.stringify(kindNames)
       }.map((_, id) => { const e = fresh.elementOf(id); return e.localName + (e.hasAttribute('${TEXT_HOST_ATTRIBUTE}') ? '[host]' : '') + (e.getAttribute('draggable') === 'false' ? '[still]' : '') }).join() })()`,
     ),
-    'div,div[host],span,img[still],input,textarea,video,lynx-view,iframe,audio',
+    `div,div[host],span,img[still],input,textarea,video,${lynxViewTag},iframe,audio`,
     'the element of every kind, the text host marked and the picture not draggable',
   );
 

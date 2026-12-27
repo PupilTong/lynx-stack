@@ -58,6 +58,7 @@ import type { DevToolsEvent } from './chrome.ts';
 import {
   check,
   evaluate,
+  lynxViewTag,
   runCheckPage,
   same,
   session,
@@ -167,12 +168,12 @@ document.addEventListener('error', (event) => {
   if (event.detail !== undefined) errors.push([event.target.id, String(event.detail.error?.message)])
 }, true)
 window.loads = []
-document.addEventListener('load', (event) => { if (event.target.localName === 'lynx-view') loads.push(event.target.id) }, true)
+document.addEventListener('load', (event) => { if (event.target.localName === '${lynxViewTag}') loads.push(event.target.id) }, true)
 const { addEngineFont } = await import('/dist/runtime/fonts.js')
 await addEngineFont('Roboto', '/roboto.ttf')
 await import('/dist/client/index.js')
 window.openCard = (id, url = '/card.web.bundle') => {
-  const view = document.createElement('lynx-view')
+  const view = document.createElement('${lynxViewTag}')
   view.id = id
   view.style.cssText = 'display: block; width: 300px; height: 200px'
   view.url = url
@@ -287,7 +288,7 @@ async function checkRemovedWhileBooting(): Promise<void> {
   await workersEnd('views removed while they boot');
   same(
     await evaluate(
-      `[errors, document.querySelectorAll('iframe, lynx-view').length]`,
+      `[errors, document.querySelectorAll('iframe, ${lynxViewTag}').length]`,
     ),
     [[], 0],
     'a view removed while it boots reports nothing',

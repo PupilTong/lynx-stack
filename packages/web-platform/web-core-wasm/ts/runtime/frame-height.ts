@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The height a nested `<lynx-view>` (a card's `<frame>`) reports to the view
+// The height a nested `LynxViewElement` (a card's `<frame>`) reports to the view
 // that holds it.
 //
 // The outer view's engine lays the frame out and the nested view's engine

@@ -16,7 +16,7 @@
 // The implicit root is the page's element, as in web-core. It fills the view
 // and clips the page, and a browser applies the clip of every element between
 // a target and the root before it looks at the root's margins: with the
-// `<lynx-view>` element as the root, a margin would never reach a target
+// `LynxViewElement` element as the root, a margin would never reach a target
 // outside the page's box.
 //
 // A node keeps its number while the engine destroys its element and creates
@@ -37,7 +37,7 @@
 import type { CreateIntersectionObserverMessage } from './protocol.ts';
 
 export interface IntersectionObserversOptions {
-  /** The `<lynx-view>` element, whose border box is the origin of the rectangles. */
+  /** The `LynxViewElement` element, whose border box is the origin of the rectangles. */
   view: HTMLElement;
   /** The implicit root, the page's element, while there is one. */
   page: () => HTMLElement | undefined;

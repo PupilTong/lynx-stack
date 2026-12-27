@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! A `frame`: the box of a nested `<lynx-view>`, whose content height the
+//! A `frame`: the box of a nested `LynxViewElement`, whose content height the
 //! main thread reports.
 
 use super::{Page, ROOT};

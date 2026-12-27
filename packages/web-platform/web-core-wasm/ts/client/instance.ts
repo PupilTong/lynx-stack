@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The seam between the `<lynx-view>` element and the runtime that renders a
+// The seam between the `LynxViewElement` element and the runtime that renders a
 // card into it.
 //
 // web-core's element constructs a `LynxViewInstance` (
@@ -39,7 +39,7 @@ import type {
 
 /** What a view hands its runtime when it renders a card. */
 export interface LynxViewInstanceInit {
-  /** The `<lynx-view>` element. Read its live hooks (`onNativeModulesCall`, `onNapiModulesCall`, `mainThreadModules`, `resolveResource`, `fallbackFonts`) from here. */
+  /** The `LynxViewElement`. Read its live hooks (`onNativeModulesCall`, `onNapiModulesCall`, `mainThreadModules`, `resolveResource`, `fallbackFonts`) from here. */
   host: LynxViewElement;
   /** The element's open shadow root, which the runtime fills. */
   shadowRoot: ShadowRoot;
@@ -65,7 +65,7 @@ export interface LynxViewInstanceInit {
   ssr: boolean;
 }
 
-/** One rendered card, owned by one `<lynx-view>` until it is disposed. */
+/** One rendered card, owned by one `LynxViewElement` until it is disposed. */
 export interface LynxViewInstance {
   /** Replaces the card's data; resolves once the card has processed it. */
   updateData(data: Cloneable, processorName?: string): Promise<void>;
@@ -91,7 +91,7 @@ let factory: LynxViewInstanceFactory | undefined;
 let waiting: ((factory: LynxViewInstanceFactory) => void)[] = [];
 
 /**
- * Registers the runtime that renders `<lynx-view>` cards. Views that are
+ * Registers the runtime that renders `LynxViewElement` cards. Views that are
  * waiting render with it; a later registration replaces it for later renders.
  */
 export function setLynxViewInstanceFactory(

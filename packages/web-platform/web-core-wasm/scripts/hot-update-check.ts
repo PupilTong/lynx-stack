@@ -20,6 +20,7 @@ import type { DevToolsEvent } from './chrome.ts';
 import {
   check,
   evaluate,
+  lynxViewTag,
   runCheckPage,
   same,
   session,
@@ -140,7 +141,7 @@ URL.revokeObjectURL = (url) => { revoked += 1; revokeObjectURL.call(URL, url) }
 await import('/dist/client/index.js')
 window.replacements = 0
 window.openCard = () => new Promise((resolve) => {
-  const view = document.createElement('lynx-view')
+  const view = document.createElement('${lynxViewTag}')
   view.id = 'view'
   view.style.cssText = 'display: flex; width: 300px; height: 300px'
   view.url = '/card.web.bundle'

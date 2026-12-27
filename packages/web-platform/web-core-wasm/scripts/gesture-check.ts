@@ -20,6 +20,7 @@ import { encodeLynxXML } from '@lynx-js/web-core/encode';
 import {
   check,
   evaluate,
+  lynxViewTag,
   mouse,
   type Point,
   runCheckPage,
@@ -95,7 +96,7 @@ document.addEventListener('error', (event) => { if (event.detail !== undefined) 
 await import('/dist/client/index.js')
 window.openCard = (url) => {
   document.getElementById('view')?.remove()
-  const view = document.createElement('lynx-view')
+  const view = document.createElement('${lynxViewTag}')
   view.id = 'view'
   view.style.cssText = 'position: absolute; left: 50px; top: 160px; width: 300px; height: 300px'
   view.url = url

@@ -1,4 +1,13 @@
-# `<lynx-view>` compatibility with `@lynx-js/web-core`
+# `<lynx-view-experiment>` compatibility with `@lynx-js/web-core`
+
+This package's element is `<lynx-view-experiment>` and web-core's is
+`<lynx-view>`, so that a page can load both runtimes. A page that moves from
+web-core changes the tag, and with it the selectors of its own sheets:
+`lynx-view { … }` and `lynx-view::part(page)` are here
+`lynx-view-experiment { … }` and `lynx-view-experiment::part(page)`. The names of the
+package's exports and of the element's attributes, properties, methods and events are
+web-core's. The query container the element is also keeps web-core's name,
+`lynx-view`.
 
 This package's JS surface set against web-core's, row by row. The reference is
 `packages/web-platform/web-core` of this repository: `package.json`,
@@ -39,7 +48,7 @@ instance module (`LynxView.ts:23-27`), so the definition does not wait for it.
 | web-core subpath                                                           | Here                          | Note                                                                                                                                                                                                |
 | -------------------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.` (`main: ./dist/client/index.js`)                                       | same                          | `main` points at the client entry, as in web-core; `sideEffects: true` as in web-core.                                                                                                              |
-| `./client`                                                                 | same                          | Defines `<lynx-view>`, inserts the document-level rules (below), exports the same names.                                                                                                            |
+| `./client`                                                                 | same                          | Defines `<lynx-view-experiment>`, inserts the document-level rules (below), exports the same names.                                                                                                 |
 | `./server`                                                                 | not provided                  | SSR is not built; reserved.                                                                                                                                                                         |
 | `./encode`                                                                 | not provided                  | Not built yet; reserved.                                                                                                                                                                            |
 | `./animax`                                                                 | not provided                  | Not decided; reserved.                                                                                                                                                                              |
@@ -58,7 +67,7 @@ instance module (`LynxView.ts:23-27`), so the definition does not wait for it.
 | `LynxFetchEvent`, `LynxFetchEventInit` (types)                                                                                                                       | same         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `LynxGroupScope`, `MainThreadModule`, `NativeModuleContext`, `NativeModuleEventHandler`, `NativeModuleInitData`, `NativeModulesInitData`, `NativeModulesMap` (types) | same         | Same shapes, in `ts/client/types.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `FallbackFontRequest` (type)                                                                                                                                         | added        | What `fallbackFonts` is called with ("Fonts" below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `export * from '@lynx-js/web-elements'`                                                                                                                              | not provided | The package does not depend on `@lynx-js/web-elements` and defines no element but `<lynx-view>` ("Elements" below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `export * from '@lynx-js/web-elements'`                                                                                                                              | not provided | The package does not depend on `@lynx-js/web-elements` and defines no element but `<lynx-view-experiment>` ("Elements" below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `css/index.css` side effect                                                                                                                                          | differs      | web-core's client entry imports the file and the application's bundler places the sheet. Here lines 7-56 (host rules, `[transform-vh]`, `[ssr]`, `[width="auto"]`, `[height="auto"]`/`[auto-height]`, `::part(page)`) are one `<style data-lynx-view-document-style>` element, inserted as the first child of `document.head` once per document (a second copy of the module finds it by the attribute), and each view adopts the same text in its shadow root, as web-core's `in_shadow.css` imports `index.css`. The `@property` registrations after line 56 are left out: they serve web-elements' flex and linear emulation, which the engine's layout replaces. Placement and CSP: see "Document-level rules" below. |
 
 ## Elements
@@ -72,7 +81,7 @@ test that looks into the view's shadow root sees something else:
 - **No element names.** `x-view`, `scroll-view`, `x-list` and the rest are not
   in the page. An element of a card is found by its `id`, `class` or `data-*`, or by its
   place. The page root is `[part="page"]`, as in web-core.
-- **No `::part()`** but `lynx-view::part(page)`. web-core exports the parts of
+- **No `::part()`** but `lynx-view-experiment::part(page)`. web-core exports the parts of
   its components' shadow trees; here the boxes of a component are ordinary
   children with neither `id`, `class` nor `part`.
 - **Fewer attributes.** An element has its `id`, `class`, `data-*`, `exposure-*` and, for
@@ -88,9 +97,10 @@ test that looks into the view's shadow root sees something else:
 - **Placement.** The rules are the first child of `document.head`, so every
   sheet the page declares (`<style>`, `<link>`, `document.adoptedStyleSheets`)
   comes later in the cascade, and a page rule of the same specificity, such as
-  `lynx-view { width: 100vw }`, wins over `lynx-view { width: 100% }`. A page
-  rule of lower specificity still loses (`lynx-view { container-type: normal }`
-  against `lynx-view[transform-vh] { container-type: size }`). This is the
+  `lynx-view-experiment { width: 100vw }`, wins over
+  `lynx-view-experiment { width: 100% }`. A page rule of lower specificity still loses
+  (`lynx-view-experiment { container-type: normal }` against
+  `lynx-view-experiment[transform-vh] { container-type: size }`). This is the
   order web-core has when its sheet precedes the page's: the web-core-e2e page
   links `client.css` before its own (`rsbuild.config.ts`, `html.tags` with
   `append: false`), and an application that imports web-core before its own
@@ -101,7 +111,7 @@ test that looks into the view's shadow root sees something else:
   here the page's rule wins. A cascade layer would also let page rules win,
   but it changes how specificity and `!important` compare, so none is used.
 - **Nested views.** A document sheet does not reach into a shadow tree. A
-  `<lynx-view>` inside another view's shadow root (the `frame` tag) gets the
+  `<lynx-view-experiment>` inside another view's shadow root (the `frame` tag) gets the
   rules from the sheet its parent's shadow root adopts;
   `scripts/runtime-check.ts` checks it.
 - **Content Security Policy.** The `<style>` element is an inline style, so a
@@ -112,12 +122,12 @@ test that looks into the view's shadow root sees something else:
 
 ## `LynxViewElement` statics
 
-| Member                                                | Status | Note                                                                                     |
-| ----------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------- |
-| `lynxViewCount`                                       | same   | `0`; web-core never changes it either.                                                   |
-| `tag`                                                 | same   | `'lynx-view'`.                                                                           |
-| `observedAttributeAsProperties`, `observedAttributes` | same   | `LynxView.ts:81-98`.                                                                     |
-| definition guard                                      | same   | A second evaluation logs `[lynx-view] has already been defined` (`LynxView.ts:778-782`). |
+| Member                                                | Status  | Note                                                                                                |
+| ----------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------- |
+| `lynxViewCount`                                       | same    | `0`; web-core never changes it either.                                                              |
+| `tag`                                                 | differs | `'lynx-view-experiment'`, where web-core's is `'lynx-view'`.                                        |
+| `observedAttributeAsProperties`, `observedAttributes` | same    | `LynxView.ts:81-98`.                                                                                |
+| definition guard                                      | same    | A second evaluation logs `[lynx-view-experiment] has already been defined` (`LynxView.ts:778-782`). |
 
 ## Properties and attributes
 
@@ -295,7 +305,7 @@ The engine states what an element looks like ("Forwarded values" in
   card or in `injectStyleRules`.
 - **A page's `visibility`, `cursor`, `pointer-events`, `user-select`,
   `image-rendering` and `paint-order`** do not reach an element either: each
-  has the engine's value. On `<lynx-view>` itself `visibility: hidden` therefore
+  has the engine's value. On `<lynx-view-experiment>` itself `visibility: hidden` therefore
   does not hide the card, and `pointer-events: none` does not take its elements
   out of hit testing; `display: none` and `opacity` do what they say. In
   web-core both inherit.
@@ -333,8 +343,8 @@ Text and layout properties are not forwarded: the browser's value of `color`,
 
 ## Frames
 
-A `<frame>` in a card is a `<lynx-view>` element in the outer view's shadow
-root, as in web-core. `src`, `data` and `global-props`
+A `<frame>` in a card is a `<lynx-view-experiment>` element in the outer view's shadow
+root, as it is a `<lynx-view>` in web-core. `src`, `data` and `global-props`
 reach it as attributes, its `load` is the nested view's, and it has
 an engine of the page's instance, a hidden frame in its own shadow root and a
 BTS Worker of its own. What differs:
@@ -547,7 +557,7 @@ page has only what the engine draws, so the card is read from the engine
   (`ts/runtime/cross-thread-event.ts`); the engine plans the dispatch
   (`web_core_engine::lynx::page::dispatch`) and the main-thread realm builds the Lynx event
   and runs the card's handlers. Positions are
-  relative to the `<lynx-view>`'s border box, web-core's `x`/`y`. Where the
+  relative to the `<lynx-view-experiment>`'s border box, web-core's `x`/`y`. Where the
   event objects differ:
   - `tap` is the browser's `click`, as in web-core. How far the pointer may move,
     a scroll, a second finger, the keyboard and `HTMLElement.click()` are the
@@ -566,18 +576,18 @@ page has only what the engine draws, so the card is read from the engine
     listener does not count. Without such a listener the `tap` follows. web-core has
     no such rule.
   - The event object of both is the union of the two references: `detail`
-    `{x, y}` from the `<lynx-view>`, as in both; native's `touches` and
+    `{x, y}` from the `<lynx-view-experiment>`, as in both; native's `touches` and
     `changedTouches`, each with the one touch, whose `x`, `y`, `clientX`,
-    `clientY`, `pageX` and `pageY` are from the `<lynx-view>`, as in a touch event
+    `clientY`, `pageX` and `pageY` are from the `<lynx-view-experiment>`, as in a touch event
     here, and whose `identifier` is 0; and web-core's `clientX`, `clientY`,
     `pageX` and `pageY` on the event, from the browser's viewport and document.
     `timestamp` and `params` are as on every event. A `tap` has the point of its
     `click`, a `longpress` the one the pointer went down at.
   - mouse and pointer events: `clientX`/`clientY` are relative to the
-    `<lynx-view>` as web-core's; `pageX`/`pageY` are too, where web-core
+    `<lynx-view-experiment>` as web-core's; `pageX`/`pageY` are too, where web-core
     keeps the document's.
   - touch events: each touch's `clientX`, `clientY`, `pageX` and `pageY`
-    are relative to the `<lynx-view>` (web-core keeps the browser's); a
+    are relative to the `<lynx-view-experiment>` (web-core keeps the browser's); a
     `touchend` with no active touch takes the first changed touch for its
     `detail`, where web-core's is the DOM event's `detail` (`0`).
   - `wheel`: `deltaX`, `deltaY` and the coordinates are on the event
@@ -590,7 +600,7 @@ page has only what the engine draws, so the card is read from the engine
     fired in the engine by the component (`web-core-engine/src/lynx`), with native's detail and with `dataset` in a
     `layoutchange`, which web-core's does not have. `layoutchange` fires on
     every element; web-core's only on `view`, `text` and an overlay. A nested
-    `<lynx-view>`'s `load` and `error` are still the element's own events.
+    `<lynx-view-experiment>`'s `load` and `error` are still the element's own events.
   - `animationstart`, `animationiteration`, `animationend`,
     `animationcancel` and the four `transition*` events: the engine keeps the
     declared animations, also the ones the browser draws, so the events are the
@@ -605,7 +615,7 @@ page has only what the engine draws, so the card is read from the engine
 - **UI methods** (`Element.invoke` of a main-thread ref, `SelectorQuery`'s
   `invoke`). `boundingClientRect` is answered by the main thread: the DOM
   rectangle, transforms and the browser's scrolling included, relative to
-  the `<lynx-view>`, with the element's `id` and no `dataset`. The methods
+  the `<lynx-view-experiment>`, with the element's `id` and no `dataset`. The methods
   of an `x-webview` and an `x-audio-tt` run on the main thread too
   ("`x-webview` and `x-audio-tt`" below). Every other
   method is the engine's (`web-core-engine/src/lynx`), with its codes: 0; 3 for an unknown method; 4 for
@@ -619,7 +629,7 @@ page has only what the engine draws, so the card is read from the engine
   - `boundingClientRect` of an element with no box (`display: none`, for
     example) is web-core's:
     code 0 with the element's `id`, zero `width` and `height`, and the
-    browser's zero edges less the `<lynx-view>`'s origin (zeros for a view at
+    browser's zero edges less the `<lynx-view-experiment>`'s origin (zeros for a view at
     the page's origin). On a node outside the document it is code 2, and
     web-core answers that same empty rectangle.
   - the params cross as JSON text, so a member JSON has no form for
@@ -642,7 +652,7 @@ page has only what the engine draws, so the card is read from the engine
   is reported to `console.error` on the main thread, once per script, weight
   and load, emoji apart:
 
-  > \<lynx-view> no registered font covers the text in Hani at weight 400:
+  > \<lynx-view-experiment> no registered font covers the text in Hani at weight 400:
   > register one with addEngineFont or an @font-face rule whose source is a
   > TrueType or OpenType file, or give the view a fallbackFonts callback that
   > answers with one. Without it the text is shown as boxes, 1 em wide each.
@@ -718,7 +728,7 @@ page has only what the engine draws, so the card is read from the engine
   - `caret-color` has no effect: this workspace's stylo build does not have the
     property. The caret has the text's colour.
 - **Overlays** (`overlay`, `x-overlay-ng`). An overlay covers the
-  `<lynx-view>`, where web-core's covers the browser window. The two are the same for a view that fills the window. In a
+  `<lynx-view-experiment>`, where web-core's covers the browser window. The two are the same for a view that fills the window. In a
   smaller view the overlay has the view's rectangle: it is above everything
   else of the view, clipped to it and to whatever clips the view, below what
   the host page puts over the view, and it moves and resizes with it.

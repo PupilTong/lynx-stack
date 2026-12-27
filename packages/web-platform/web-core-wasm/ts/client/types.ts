@@ -7,7 +7,7 @@
 // `LynxGroupScope.ts`, `I18nTypes.ts`, and `BrowserConfig` from
 // `ts/client/mainthread/LynxView.ts`.
 //
-// The public types of `<lynx-view>` keep web-core's names and shapes, so code
+// The public types of `LynxViewElement` keep web-core's names and shapes, so code
 // typed against `@lynx-js/web-core/client` type-checks against this package.
 // The `any` in `NativeModulesCall`, `NapiModulesCall` and `BrowserConfig` is
 // web-core's: the base options forbid only an implicit `any`, and a narrower

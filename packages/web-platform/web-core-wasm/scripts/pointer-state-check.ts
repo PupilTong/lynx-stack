@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import {
   check,
   evaluate,
+  lynxViewTag,
   mouse,
   type Point,
   runCheckPage,
@@ -86,10 +87,10 @@ await addEngineFont('Roboto', '/fonts/Roboto-Regular.ttf')
 await import('/dist/client/index.js')
 window.errors = []
 window.openCard = (name) => {
-  document.querySelector('lynx-view')?.remove()
+  document.querySelector('${lynxViewTag}')?.remove()
   listeners.length = posted.length = errors.length = 0
   window.records = []
-  const view = document.createElement('lynx-view')
+  const view = document.createElement('${lynxViewTag}')
   view.style.cssText = 'position: absolute; left: 50px; top: 50px; width: 200px; height: 300px'
   view.url = '/cards/' + name
   view.addEventListener('error', (event) => errors.push(String(event.detail.error)))
@@ -103,7 +104,7 @@ window.openCard = (name) => {
   }
   watch()
 }
-window.target = (id) => document.querySelector('lynx-view')?.shadowRoot?.getElementById(id) ?? null
+window.target = (id) => document.querySelector('${lynxViewTag}')?.shadowRoot?.getElementById(id) ?? null
 const NAMES = ['first', 'second', 'heard', 'tall', 'picture']
 const which = (property, value) => NAMES.filter((id) => target(id) && getComputedStyle(target(id))[property] === value)
 window.state = () => ({ active: which('backgroundColor', 'rgb(255, 0, 0)'), hovered: which('opacity', '0.5') })
@@ -386,7 +387,7 @@ async function run(): Promise<void> {
 
   await open(
     PLAIN,
-    `(document.querySelector('lynx-view')?.shadowRoot?.textContent ?? '').trim() !== ''`,
+    `(document.querySelector('${lynxViewTag}')?.shadowRoot?.textContent ?? '').trim() !== ''`,
   );
   same(
     await evaluate<string[]>('listeners'),
