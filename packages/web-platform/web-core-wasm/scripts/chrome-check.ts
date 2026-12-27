@@ -7,8 +7,9 @@
 // over it, and `runCheckPage`, which serves the page, starts headless
 // Chrome (`chrome.ts`), waits for the page's
 // `window.ready`, runs the check and reports. A check names its page, what
-// its server answers besides `/` and `dist/`, and what it runs. `swipe` is
-// the finger of the checks that scroll by touch.
+// its server answers besides `/` and `dist/`, and what it runs. `mouse` and
+// `touch` send one event of real input, and `swipe` is the finger of the checks
+// that scroll by touch.
 //
 // One check runs per process, so the state is the module's: `session` is a
 // live binding the checks call `send` on directly.
@@ -95,6 +96,38 @@ export async function waitFor(
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   return true;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** One event of the mouse and its left button; `held` is a move with the button down. */
+export async function mouse(
+  type: 'mouseMoved' | 'mousePressed' | 'mouseReleased',
+  at: Point,
+  held = false,
+): Promise<void> {
+  const button = type === 'mouseMoved' && !held ? 'none' : 'left';
+  await session.send('Input.dispatchMouseEvent', {
+    type,
+    ...at,
+    button,
+    buttons: held || type === 'mousePressed' ? 1 : 0,
+    clickCount: type === 'mouseMoved' ? 0 : 1,
+  });
+}
+
+/** One event of the fingers, at `points` after it. */
+export async function touch(
+  type: 'touchStart' | 'touchMove' | 'touchEnd',
+  points: Point[],
+): Promise<void> {
+  await session.send('Input.dispatchTouchEvent', {
+    type,
+    touchPoints: points.map((point, id) => ({ ...point, id })),
+  });
 }
 
 /** The time between two moves of a `swipe`, in ms. */

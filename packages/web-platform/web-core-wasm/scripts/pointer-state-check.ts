@@ -25,9 +25,12 @@ import { fileURLToPath } from 'node:url';
 import {
   check,
   evaluate,
+  mouse,
+  type Point,
   runCheckPage,
   same,
   session,
+  touch,
   waitFor,
 } from './chrome-check.ts';
 import { ENGINE_TAP } from './engine-tap.ts';
@@ -111,11 +114,6 @@ window.middle = (id) => {
 window.ready = true
 `;
 
-interface Point {
-  x: number;
-  y: number;
-}
-
 interface State {
   active: string[];
   hovered: string[];
@@ -123,31 +121,6 @@ interface State {
 
 const middle = (id: string): Promise<Point> =>
   evaluate<Point>(`middle('${id}')`);
-
-async function mouse(
-  type: 'mouseMoved' | 'mousePressed' | 'mouseReleased',
-  at: Point,
-  held = false,
-): Promise<void> {
-  const button = type === 'mouseMoved' && !held ? 'none' : 'left';
-  await session.send('Input.dispatchMouseEvent', {
-    type,
-    ...at,
-    button,
-    buttons: held || type === 'mousePressed' ? 1 : 0,
-    clickCount: type === 'mouseMoved' ? 0 : 1,
-  });
-}
-
-async function touch(
-  type: 'touchStart' | 'touchMove' | 'touchEnd',
-  points: Point[],
-): Promise<void> {
-  await session.send('Input.dispatchTouchEvent', {
-    type,
-    touchPoints: points.map((point, id) => ({ ...point, id })),
-  });
-}
 
 /** Waits for the state and that no later flush changes it. */
 async function expectState(
