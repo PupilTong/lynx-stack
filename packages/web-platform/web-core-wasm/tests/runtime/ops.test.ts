@@ -303,13 +303,13 @@ test('the TypeScript encoder agrees with the reader', () => {
 });
 
 test('a set of animations is read whole or refused', () => {
-  expect(dump(new Encoder().raw(34, [1, 0]).finish())).toStrictEqual([
+  expect(dump(new Encoder().raw(28, [1, 0]).finish())).toStrictEqual([
     'flush 0',
     'set-animations 1',
     'finish 0',
   ]);
   for (const operands of [[1, 1], [1, 1, 9], [1, 1, 0, 0, 0]]) {
-    rejects(new Encoder().raw(34, operands).finish(), 'malformed-op');
+    rejects(new Encoder().raw(28, operands).finish(), 'malformed-op');
   }
 });
 

@@ -12,11 +12,11 @@ import type { Offset } from './scrollers.ts';
 import type { StickyBox, StickyRect } from './sticky.ts';
 
 export const ScrollOpcode = {
-  Track: 17,
-  SetCircular: 18,
-  SetOffset: 19,
-  SetSticky: 21,
-  ClearSticky: 22,
+  Track: 16,
+  SetCircular: 17,
+  SetOffset: 18,
+  SetSticky: 19,
+  ClearSticky: 20,
 } as const;
 
 /** The operand words of each. */

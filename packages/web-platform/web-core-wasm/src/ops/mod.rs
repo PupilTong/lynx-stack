@@ -67,20 +67,20 @@ pub(crate) mod opcode {
   pub(crate) const SET_ROOT: u8 = 13;
   pub(crate) const FINISH: u8 = 14;
   pub(crate) const SET_INLINE: u8 = 15;
-  pub(crate) const TRACK_SCROLLER: u8 = 17;
-  pub(crate) const SET_CIRCULAR: u8 = 18;
-  pub(crate) const SET_SCROLL_OFFSET: u8 = 19;
-  pub(crate) const SET_STICKY: u8 = 21;
-  pub(crate) const CLEAR_STICKY: u8 = 22;
-  pub(crate) const LOAD_PICTURE: u8 = 24;
-  pub(crate) const FORGET_PICTURE: u8 = 25;
-  pub(crate) const SET_PICTURE: u8 = 26;
-  pub(crate) const SET_PARAMETER: u8 = 27;
-  pub(crate) const SET_FIELD_VALUE: u8 = 28;
-  pub(crate) const SET_FIELD_SELECTION: u8 = 29;
-  pub(crate) const SET_FIELD_FOCUS: u8 = 30;
-  pub(crate) const SET_ANIMATIONS: u8 = 34;
-  pub(crate) const SET_LOOSE_TEXT: u8 = 35;
+  pub(crate) const TRACK_SCROLLER: u8 = 16;
+  pub(crate) const SET_CIRCULAR: u8 = 17;
+  pub(crate) const SET_SCROLL_OFFSET: u8 = 18;
+  pub(crate) const SET_STICKY: u8 = 19;
+  pub(crate) const CLEAR_STICKY: u8 = 20;
+  pub(crate) const LOAD_PICTURE: u8 = 21;
+  pub(crate) const FORGET_PICTURE: u8 = 22;
+  pub(crate) const SET_PICTURE: u8 = 23;
+  pub(crate) const SET_PARAMETER: u8 = 24;
+  pub(crate) const SET_FIELD_VALUE: u8 = 25;
+  pub(crate) const SET_FIELD_SELECTION: u8 = 26;
+  pub(crate) const SET_FIELD_FOCUS: u8 = 27;
+  pub(crate) const SET_ANIMATIONS: u8 = 28;
+  pub(crate) const SET_LOOSE_TEXT: u8 = 29;
 }
 
 pub(crate) type NodeId = u32;
