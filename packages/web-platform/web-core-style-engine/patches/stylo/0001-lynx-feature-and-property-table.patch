@@ -169,7 +169,7 @@ index 047c3720694f..73436df25eb0 100644
          }
  
 diff --git a/properties/data.py b/properties/data.py
-index bde5c81729a3..15e53f9df370 100644
+index bde5c81729a3..20b0c1f05221 100644
 --- a/properties/data.py
 +++ b/properties/data.py
 @@ -125,7 +125,6 @@ PRIORITARY_PROPERTY_DEPENDENCIES = {
@@ -210,10 +210,11 @@ index bde5c81729a3..15e53f9df370 100644
  
      def rule_types_allowed_names(self):
          for name in RULE_VALUES:
-@@ -678,6 +687,10 @@ class Longhand(Property):
+@@ -678,6 +687,11 @@ class Longhand(Property):
                  "RubyPosition",
                  "SVGPaintOrder",
                  "ScrollbarGutter",
++                "ScrollCapture",
 +                "ScrollInitialTarget",
 +                "lynx_layout::LinearDirection",
 +                "lynx_layout::RelativeCenter",
@@ -221,7 +222,7 @@ index bde5c81729a3..15e53f9df370 100644
                  "ScrollSnapAlign",
                  "ScrollSnapAxis",
                  "ScrollSnapStop",
-@@ -770,6 +783,8 @@ class Alias(object):
+@@ -770,6 +784,8 @@ class Alias(object):
          self.idl_method = idl_method(name, self.camel_case)
          self.original = original
          self.enabled_in = original.enabled_in
@@ -230,7 +231,7 @@ index bde5c81729a3..15e53f9df370 100644
          self.animatable = original.animatable
          self.servo_pref = original.servo_pref
          self.gecko_pref = gecko_pref
-@@ -864,9 +879,80 @@ class Descriptor(object):
+@@ -864,9 +880,80 @@ class Descriptor(object):
          self.camel_case = to_camel_case(name)
  
  
@@ -312,7 +313,7 @@ index bde5c81729a3..15e53f9df370 100644
          self.longhands = []
          self.longhands_by_name = {}
          self.logical_groups = {}
-@@ -907,7 +993,135 @@ class PropertiesData(object):
+@@ -907,7 +994,135 @@ class PropertiesData(object):
          longhands_toml = toml.loads(
              open(os.path.join(os.path.dirname(__file__), "longhands.toml")).read()
          )
@@ -448,7 +449,7 @@ index bde5c81729a3..15e53f9df370 100644
              style_struct = self.style_struct_by_name_lower(args["struct"])
              del args["struct"]
  
-@@ -990,13 +1204,29 @@ class PropertiesData(object):
+@@ -990,13 +1205,29 @@ class PropertiesData(object):
              self.declaration_variants.append(v)
              groups[v["type"]] = [v]
  
@@ -481,7 +482,7 @@ index bde5c81729a3..15e53f9df370 100644
          self.font_face_descriptors = self._load_descriptors(
              "font_face_descriptors.toml"
          )
-@@ -1076,11 +1306,37 @@ class PropertiesData(object):
+@@ -1076,11 +1307,37 @@ class PropertiesData(object):
      ):
          if engine and self.engine != engine:
              return
@@ -519,7 +520,7 @@ index bde5c81729a3..15e53f9df370 100644
          self.longhand_aliases += longhand.aliases
          style_struct.longhands.append(longhand)
          self.longhands.append(longhand)
-@@ -1107,10 +1363,30 @@ class PropertiesData(object):
+@@ -1107,10 +1364,30 @@ class PropertiesData(object):
                  sub_properties.extend(extra_gecko_sub_properties)
              if extra_gecko_aliases:
                  kwargs.setdefault("aliases", []).extend(extra_gecko_aliases)
@@ -550,7 +551,7 @@ index bde5c81729a3..15e53f9df370 100644
          self.shorthand_aliases += shorthand.aliases
          self.shorthands.append(shorthand)
          self.shorthands_by_name[name] = shorthand
-@@ -1148,22 +1424,22 @@ def _add_logical_props(data, props):
+@@ -1148,22 +1425,22 @@ def _add_logical_props(data, props):
  # These are probably Gecko bugs and should be supported per spec.
  def _remove_common_first_line_and_first_letter_properties(props, engine):
      if engine == "gecko":
@@ -588,7 +589,7 @@ index bde5c81729a3..15e53f9df370 100644
  
  
  class PropertyRestrictions:
-@@ -1276,10 +1552,10 @@ class PropertyRestrictions:
+@@ -1276,10 +1553,10 @@ class PropertyRestrictions:
  
          # These are probably Gecko bugs and should be supported per spec.
          for prop in PropertyRestrictions.shorthand(data, "border"):
@@ -602,7 +603,7 @@ index bde5c81729a3..15e53f9df370 100644
  
          _remove_common_first_line_and_first_letter_properties(props, data.engine)
          return props
-@@ -1306,7 +1582,7 @@ class PropertyRestrictions:
+@@ -1306,7 +1583,7 @@ class PropertyRestrictions:
          # ::placeholder can't be SVG text
          props -= PropertyRestrictions.svg_text_properties()
          # Historically ::placeholder's line-height was !important in the UA sheet.
@@ -655,10 +656,10 @@ index 1a8b5a579aaa..7d4b70e40225 100644
  type = "Color"
 diff --git a/properties/lynx_properties.txt b/properties/lynx_properties.txt
 new file mode 100644
-index 000000000000..8241a71d3c96
+index 000000000000..f7fefce2a7ff
 --- /dev/null
 +++ b/properties/lynx_properties.txt
-@@ -0,0 +1,366 @@
+@@ -0,0 +1,373 @@
 +# The CSS property names an author may write when stylo is built with the
 +# `lynx` feature.
 +#
@@ -933,6 +934,13 @@ index 000000000000..8241a71d3c96
 +scroll-snap-stop
 +scroll-margin
 +scroll-padding
++# `scroll-capture` (shorthand) and `scroll-capture-x`/`-y` are the engine's own
++# extension, with no counterpart in CSS or in Lynx's property index: they order
++# the scroll chain (see properties/longhands.toml). The engine's UA sheet uses
++# them, and a card may set them.
++scroll-capture
++scroll-capture-x
++scroll-capture-y
 +# css-scroll-snap-2's `scroll-initial-target` (`none | nearest`), the element
 +# that sets its nearest scroll container's initial scroll position.
 +scroll-initial-target

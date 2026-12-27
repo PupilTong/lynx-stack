@@ -5,13 +5,17 @@
 // The scrolling properties the engine's scroll code reads, to decide whether a
 // scroll is passed on to an ancestor and where it snaps: css-overscroll-1's
 // `overscroll-behavior` and css-scroll-snap-1 (both W3C extensions beyond
-// Lynx's own property index).
+// Lynx's own property index). `scroll-capture`, which orders the chain, is the
+// engine's own extension.
 
 use stylo::context::QuirksMode;
 use stylo::properties::declaration_block::parse_one_declaration_into;
-use stylo::properties::{LonghandId, PropertyDeclarationId, PropertyId, SourcePropertyDeclaration};
+use stylo::properties::{
+  LonghandId, PropertyDeclaration, PropertyDeclarationId, PropertyId, SourcePropertyDeclaration,
+};
 use stylo::stylesheets::{CssRuleType, Origin, UrlExtraData};
-use stylo_traits::ParsingMode;
+use stylo::values::computed::ScrollCapture;
+use stylo_traits::{ParsingMode, ToCss};
 
 fn url_data() -> UrlExtraData {
   UrlExtraData::from(::url::Url::parse("https://example.com/").unwrap())
@@ -186,4 +190,91 @@ fn scroll_initial_target_parses_none_and_nearest_only() {
   }
   assert_rejects("scroll-initial-target", "auto");
   assert_rejects("scroll-initial-target", "start");
+}
+
+fn scroll_capture_axes(value: &str) -> (ScrollCapture, ScrollCapture) {
+  let declarations = parse_declaration("scroll-capture", value)
+    .unwrap_or_else(|()| panic!("`scroll-capture: {value}` must parse"));
+  let (mut x, mut y) = (None, None);
+  for declaration in declarations.declarations.iter() {
+    match declaration {
+      PropertyDeclaration::ScrollCaptureX(value) => x = Some(*value),
+      PropertyDeclaration::ScrollCaptureY(value) => y = Some(*value),
+      other => panic!("not an axis of it: {other:?}"),
+    }
+  }
+  (x.unwrap(), y.unwrap())
+}
+
+const SCROLL_CAPTURE_VALUES: [(&str, ScrollCapture, &str); 6] = [
+  ("auto", ScrollCapture::Auto, "auto"),
+  ("nearest", ScrollCapture::Nearest, "nearest"),
+  (
+    "nearest forward",
+    ScrollCapture::NearestForward,
+    "nearest forward",
+  ),
+  (
+    "nearest backward",
+    ScrollCapture::NearestBackward,
+    "nearest backward",
+  ),
+  (
+    "NEAREST  Forward",
+    ScrollCapture::NearestForward,
+    "nearest forward",
+  ),
+  ("AUTO", ScrollCapture::Auto, "auto"),
+];
+
+#[test]
+fn scroll_capture_longhands_take_auto_or_nearest_with_an_optional_direction() {
+  for (name, id) in [
+    ("scroll-capture-x", LonghandId::ScrollCaptureX),
+    ("scroll-capture-y", LonghandId::ScrollCaptureY),
+  ] {
+    for (value, expected, serialized) in SCROLL_CAPTURE_VALUES {
+      let declarations = parse_declaration(name, value).unwrap();
+      let [declaration] = declarations.declarations.as_slice() else {
+        panic!("`{name}` is one longhand");
+      };
+      assert_eq!(declaration.id(), PropertyDeclarationId::Longhand(id));
+      let (PropertyDeclaration::ScrollCaptureX(parsed)
+      | PropertyDeclaration::ScrollCaptureY(parsed)) = declaration
+      else {
+        panic!("`{name}: {value}` is {declaration:?}");
+      };
+      assert_eq!(*parsed, expected, "`{value}`");
+      assert_eq!(parsed.to_css_string(), serialized, "`{value}`");
+    }
+    for value in [
+      "none",
+      "forward",
+      "forward nearest",
+      "auto forward",
+      "nearest both",
+      "nearest forward backward",
+      "auto auto",
+    ] {
+      assert_rejects(name, value);
+    }
+  }
+}
+
+#[test]
+fn scroll_capture_shorthand_takes_one_value_for_both_axes_or_one_for_each() {
+  use ScrollCapture::{Auto, Nearest, NearestBackward, NearestForward};
+
+  for (value, expected) in [
+    ("nearest", (Nearest, Nearest)),
+    ("nearest forward", (NearestForward, NearestForward)),
+    ("auto nearest", (Auto, Nearest)),
+    ("nearest forward auto", (NearestForward, Auto)),
+    ("nearest nearest backward", (Nearest, NearestBackward)),
+  ] {
+    assert_eq!(scroll_capture_axes(value), expected, "`{value}`");
+  }
+  assert_rejects("scroll-capture", "nearest auto nearest");
+  assert_rejects("scroll-capture", "forward nearest");
+  assert!(PropertyId::parse_enabled_for_all_content("scroll-capture-block").is_err());
 }

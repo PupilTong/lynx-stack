@@ -7,16 +7,48 @@ Compile the scroll container properties for servo.
 - `overscroll-behavior` gets two keywords of the engine: `contain-bounce`
   (do not chain, and show an overscroll at the boundary) and `circular`
   (the axis wraps around).
+- `scroll-capture-x` / `-y: auto | nearest [ forward | backward ]?` and the
+  `scroll-capture` shorthand, an extension of the engine, order the chain of
+  nested scroll containers. `lynx_only` is accepted on a shorthand for it.
 - `Overflow::is_user_scrollable` tells whether the user can scroll the box.
 
 Why the experimental web runtime needs it: its scroll code reads these values for
 snapping, anchoring and the initial position, and the user-agent sheets of
-swiper, viewpager, refresh-view and list set them.
+swiper, viewpager, refresh-view, scroll-coordinator and list set them.
 
 License: MPL-2.0, as the files it changes.
 
+diff --git a/properties/data.py b/properties/data.py
+index 20b0c1f05221..4250b4f35c52 100644
+--- a/properties/data.py
++++ b/properties/data.py
+@@ -1209,7 +1209,7 @@ class PropertiesData(object):
+             # As for longhands: `lynx_*` keys replace their declaration key in
+             # the Lynx build only.
+             for key in list(args):
+-                if not key.startswith("lynx_"):
++                if not key.startswith("lynx_") or key == "lynx_only":
+                     continue
+                 value = args.pop(key)
+                 if self.lynx:
+@@ -1355,10 +1355,15 @@ class PropertiesData(object):
+         extra_gecko_aliases=None,
+         engine=None,
+         *args,
++        lynx_only=False,
+         **kwargs,
+     ):
+         if engine and self.engine != engine:
+             return
++        # As for longhands: a shorthand of longhands that only the `lynx`
++        # feature declares exists only under it.
++        if lynx_only and not self.lynx:
++            return
+         if self.engine == "gecko":
+             if extra_gecko_sub_properties:
+                 sub_properties.extend(extra_gecko_sub_properties)
 diff --git a/properties/longhands.toml b/properties/longhands.toml
-index ed7a33c10b31..bd00cf3e1f17 100644
+index ed7a33c10b31..b0e93a7610cd 100644
 --- a/properties/longhands.toml
 +++ b/properties/longhands.toml
 @@ -1749,8 +1749,8 @@ affects = "overflow"
@@ -29,10 +61,35 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  spec = "https://drafts.csswg.org/css-scroll-anchoring/#exclusion-api"
  animation_type = "discrete"
  affects = ""
-@@ -1856,6 +1856,19 @@ spec = "https://wicg.github.io/overscroll-behavior/#overscroll-behavior-properti
+@@ -1856,6 +1856,44 @@ spec = "https://wicg.github.io/overscroll-behavior/#overscroll-behavior-properti
  animation_type = "discrete"
  affects = "paint"
  
++# The engine's own per-axis order of the scroll chain, with no counterpart in
++# CSS: `nearest` on a scroll container hands a scroll that starts in it to the
++# nearest scroll container above it first, and the container moves only once
++# that one cannot. `forward` narrows this to a scroll that increases the
++# offset, `backward` to one that decreases it. It only reorders the chain:
++# `overscroll-behavior` decides first how far the chain reaches. The axes are
++# physical and there is no logical pair.
++[scroll-capture-x]
++lynx_only = true
++struct = "box"
++spec = "None (Extension of the engine)"
++animation_type = "discrete"
++affects = "paint"
++type = "ScrollCapture"
++initial = "computed::ScrollCapture::Auto"
++
++[scroll-capture-y]
++lynx_only = true
++struct = "box"
++spec = "None (Extension of the engine)"
++animation_type = "discrete"
++affects = "paint"
++type = "ScrollCapture"
++initial = "computed::ScrollCapture::Auto"
++
 +# css-scroll-snap-2's `scroll-initial-target` (`none | nearest`): the element
 +# sets its nearest scroll container's initial scroll position. Gecko has no
 +# declaration for it, so like `fit-tolerance` it exists only under the `lynx`
@@ -49,7 +106,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  [page]
  type = "PageName"
  initial = "computed::PageName::auto()"
-@@ -2052,11 +2065,13 @@ spec = "https://drafts.csswg.org/css-transforms-2/#individual-transforms"
+@@ -2052,11 +2090,13 @@ spec = "https://drafts.csswg.org/css-transforms-2/#individual-transforms"
  servo_restyle_damage = "recalculate_overflow"
  affects = "overflow"
  
@@ -64,7 +121,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  spec = "https://drafts.csswg.org/css-scroll-snap-1/#scroll-snap-align"
  animation_type = "discrete"
  affects = "paint"
-@@ -2065,7 +2080,6 @@ affects = "paint"
+@@ -2065,7 +2105,6 @@ affects = "paint"
  type = "ScrollSnapStop"
  initial = "computed::ScrollSnapStop::Normal"
  struct = "box"
@@ -72,7 +129,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  spec = "https://drafts.csswg.org/css-scroll-snap-1/#scroll-snap-stop"
  animation_type = "discrete"
  affects = "paint"
-@@ -2074,7 +2088,6 @@ affects = "paint"
+@@ -2074,7 +2113,6 @@ affects = "paint"
  type = "ScrollSnapType"
  initial = "computed::ScrollSnapType::none()"
  struct = "box"
@@ -80,7 +137,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  spec = "https://drafts.csswg.org/css-scroll-snap-1/#scroll-snap-type"
  animation_type = "discrete"
  affects = "paint"
-@@ -3609,11 +3622,13 @@ animation_type = "none"
+@@ -3609,11 +3647,13 @@ animation_type = "none"
  spec = "https://drafts.csswg.org/css-box-4/#propdef-margin-trim"
  affects = "layout"
  
@@ -95,7 +152,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical_group = "scroll-margin"
  gecko_ffi_name = "mScrollMargin.0"
  spec = "https://drafts.csswg.org/css-scroll-snap-1/#propdef-scroll-margin-top"
-@@ -3623,7 +3638,6 @@ affects = ""
+@@ -3623,7 +3663,6 @@ affects = ""
  type = "Length"
  initial = "computed::Length::zero()"
  struct = "margin"
@@ -103,7 +160,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical_group = "scroll-margin"
  gecko_ffi_name = "mScrollMargin.1"
  spec = "https://drafts.csswg.org/css-scroll-snap-1/#propdef-scroll-margin-right"
-@@ -3633,7 +3647,6 @@ affects = ""
+@@ -3633,7 +3672,6 @@ affects = ""
  type = "Length"
  initial = "computed::Length::zero()"
  struct = "margin"
@@ -111,7 +168,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical_group = "scroll-margin"
  gecko_ffi_name = "mScrollMargin.2"
  spec = "https://drafts.csswg.org/css-scroll-snap-1/#propdef-scroll-margin-bottom"
-@@ -3643,7 +3656,6 @@ affects = ""
+@@ -3643,7 +3681,6 @@ affects = ""
  type = "Length"
  initial = "computed::Length::zero()"
  struct = "margin"
@@ -119,7 +176,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical_group = "scroll-margin"
  gecko_ffi_name = "mScrollMargin.3"
  spec = "https://drafts.csswg.org/css-scroll-snap-1/#propdef-scroll-margin-left"
-@@ -3653,7 +3665,6 @@ affects = ""
+@@ -3653,7 +3690,6 @@ affects = ""
  type = "Length"
  initial = "computed::Length::zero()"
  struct = "margin"
@@ -127,7 +184,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical = true
  logical_group = "scroll-margin"
  gecko_ffi_name = "mScrollMargin.4"
-@@ -3664,7 +3675,6 @@ affects = ""
+@@ -3664,7 +3700,6 @@ affects = ""
  type = "Length"
  initial = "computed::Length::zero()"
  struct = "margin"
@@ -135,7 +192,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical = true
  logical_group = "scroll-margin"
  gecko_ffi_name = "mScrollMargin.5"
-@@ -3675,7 +3685,6 @@ affects = ""
+@@ -3675,7 +3710,6 @@ affects = ""
  type = "Length"
  initial = "computed::Length::zero()"
  struct = "margin"
@@ -143,7 +200,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical = true
  logical_group = "scroll-margin"
  gecko_ffi_name = "mScrollMargin.6"
-@@ -3686,7 +3695,6 @@ affects = ""
+@@ -3686,7 +3720,6 @@ affects = ""
  type = "Length"
  initial = "computed::Length::zero()"
  struct = "margin"
@@ -151,7 +208,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical = true
  logical_group = "scroll-margin"
  gecko_ffi_name = "mScrollMargin.7"
-@@ -3783,11 +3791,13 @@ gecko_ffi_name = "mPadding.7"
+@@ -3783,11 +3816,13 @@ gecko_ffi_name = "mPadding.7"
  servo_restyle_damage = "rebuild_box"
  affects = "layout"
  
@@ -166,7 +223,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical_group = "scroll-padding"
  gecko_ffi_name = "mScrollPadding.0"
  spec = "https://drafts.csswg.org/css-scroll-snap-1/#propdef-scroll-padding-top"
-@@ -3797,7 +3807,6 @@ affects = ""
+@@ -3797,7 +3832,6 @@ affects = ""
  type = "NonNegativeLengthPercentageOrAuto"
  initial = "computed::NonNegativeLengthPercentageOrAuto::auto()"
  struct = "padding"
@@ -174,7 +231,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical_group = "scroll-padding"
  gecko_ffi_name = "mScrollPadding.1"
  spec = "https://drafts.csswg.org/css-scroll-snap-1/#propdef-scroll-padding-right"
-@@ -3807,7 +3816,6 @@ affects = ""
+@@ -3807,7 +3841,6 @@ affects = ""
  type = "NonNegativeLengthPercentageOrAuto"
  initial = "computed::NonNegativeLengthPercentageOrAuto::auto()"
  struct = "padding"
@@ -182,7 +239,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical_group = "scroll-padding"
  gecko_ffi_name = "mScrollPadding.2"
  spec = "https://drafts.csswg.org/css-scroll-snap-1/#propdef-scroll-padding-bottom"
-@@ -3817,7 +3825,6 @@ affects = ""
+@@ -3817,7 +3850,6 @@ affects = ""
  type = "NonNegativeLengthPercentageOrAuto"
  initial = "computed::NonNegativeLengthPercentageOrAuto::auto()"
  struct = "padding"
@@ -190,7 +247,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical_group = "scroll-padding"
  gecko_ffi_name = "mScrollPadding.3"
  spec = "https://drafts.csswg.org/css-scroll-snap-1/#propdef-scroll-padding-left"
-@@ -3827,7 +3834,6 @@ affects = ""
+@@ -3827,7 +3859,6 @@ affects = ""
  type = "NonNegativeLengthPercentageOrAuto"
  initial = "computed::NonNegativeLengthPercentageOrAuto::auto()"
  struct = "padding"
@@ -198,7 +255,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical = true
  logical_group = "scroll-padding"
  gecko_ffi_name = "mScrollPadding.4"
-@@ -3838,7 +3844,6 @@ affects = ""
+@@ -3838,7 +3869,6 @@ affects = ""
  type = "NonNegativeLengthPercentageOrAuto"
  initial = "computed::NonNegativeLengthPercentageOrAuto::auto()"
  struct = "padding"
@@ -206,7 +263,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical = true
  logical_group = "scroll-padding"
  gecko_ffi_name = "mScrollPadding.5"
-@@ -3849,7 +3854,6 @@ affects = ""
+@@ -3849,7 +3879,6 @@ affects = ""
  type = "NonNegativeLengthPercentageOrAuto"
  initial = "computed::NonNegativeLengthPercentageOrAuto::auto()"
  struct = "padding"
@@ -214,7 +271,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical = true
  logical_group = "scroll-padding"
  gecko_ffi_name = "mScrollPadding.6"
-@@ -3860,7 +3864,6 @@ affects = ""
+@@ -3860,7 +3889,6 @@ affects = ""
  type = "NonNegativeLengthPercentageOrAuto"
  initial = "computed::NonNegativeLengthPercentageOrAuto::auto()"
  struct = "padding"
@@ -223,7 +280,7 @@ index ed7a33c10b31..bd00cf3e1f17 100644
  logical_group = "scroll-padding"
  gecko_ffi_name = "mScrollPadding.7"
 diff --git a/properties/shorthands.toml b/properties/shorthands.toml
-index 1bcb4e98190b..a4f74c8090cd 100644
+index 1bcb4e98190b..4560205f0e60 100644
 --- a/properties/shorthands.toml
 +++ b/properties/shorthands.toml
 @@ -18,8 +18,8 @@ spec = "https://drafts.csswg.org/css-logical/#propdef-margin-inline"
@@ -244,8 +301,22 @@ index 1bcb4e98190b..a4f74c8090cd 100644
  sub_properties = ["scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left"]
  spec = "https://drafts.csswg.org/css-scroll-snap-1/#propdef-scroll-padding"
  kind = "four_sides"
+@@ -208,6 +207,13 @@ sub_properties = ["overscroll-behavior-x", "overscroll-behavior-y"]
+ spec = "https://wicg.github.io/overscroll-behavior/#overscroll-behavior-properties"
+ kind = "two_properties"
+ 
++# The engine's own extension (see longhands.toml, scroll-capture-x).
++[scroll-capture]
++lynx_only = true
++sub_properties = ["scroll-capture-x", "scroll-capture-y"]
++spec = "None (Extension of the engine)"
++kind = "two_properties"
++
+ [container]
+ # Un-gecko'd for the `lynx` feature (css-contain-3 size query containers, so
+ # that `cqw`/`cqh` are a standard implementation). It carries the same
 diff --git a/values/computed/box.rs b/values/computed/box.rs
-index 7c3b5c0844c3..bd4ec6fd2a76 100644
+index 7c3b5c0844c3..c4877f8ad43c 100644
 --- a/values/computed/box.rs
 +++ b/values/computed/box.rs
 @@ -27,6 +27,9 @@ pub use crate::values::specified::box_::{
@@ -253,13 +324,13 @@ index 7c3b5c0844c3..bd4ec6fd2a76 100644
  };
  
 +#[cfg(feature = "lynx")]
-+pub use crate::values::specified::box_::ScrollInitialTarget;
++pub use crate::values::specified::box_::{ScrollCapture, ScrollInitialTarget};
 +
  /// A computed value for the `baseline-shift` property.
  pub type BaselineShift = GenericBaselineShift<LengthPercentage>;
  
 diff --git a/values/computed/mod.rs b/values/computed/mod.rs
-index b9d8bb70dcf3..95ebbffb6dc1 100644
+index b9d8bb70dcf3..f4f47f61984d 100644
 --- a/values/computed/mod.rs
 +++ b/values/computed/mod.rs
 @@ -63,6 +63,8 @@ pub use self::border::{
@@ -267,12 +338,12 @@ index b9d8bb70dcf3..95ebbffb6dc1 100644
      BoxDecorationBreak, FloatEdge, LineWidth,
  };
 +#[cfg(feature = "lynx")]
-+pub use self::box_::ScrollInitialTarget;
++pub use self::box_::{ScrollCapture, ScrollInitialTarget};
  pub use self::box_::{
      AlignmentBaseline, Appearance, BackfaceVisibility, BaselineShift, BaselineSource, BoxAlign,
      BoxCollapse, BoxDirection, BoxOrient, BoxPack, BreakBetween, BreakWithin, Clear, Contain,
 diff --git a/values/specified/box.rs b/values/specified/box.rs
-index 1701ae0d3027..d90a97453ffc 100644
+index 1701ae0d3027..9c52fba82707 100644
 --- a/values/specified/box.rs
 +++ b/values/specified/box.rs
 @@ -1150,6 +1150,19 @@ impl ScrollSnapType {
@@ -354,10 +425,63 @@ index 1701ae0d3027..d90a97453ffc 100644
      /// Convert the value to a scrollable value if it's not already scrollable.
      /// This maps `visible` to `auto` and `clip` to `hidden`.
      #[inline]
-@@ -2869,3 +2920,31 @@ impl Parse for PositionProperty {
+@@ -2869,3 +2920,84 @@ impl Parse for PositionProperty {
          })
      }
  }
++
++/// The value of `scroll-capture-x` and `-y`, an extension of the engine:
++/// `auto | nearest [ forward | backward ]?`. It says which of two nested scroll
++/// containers takes a scroll first.
++#[cfg(feature = "lynx")]
++#[derive(
++    Clone,
++    Copy,
++    Debug,
++    Deserialize,
++    Eq,
++    FromPrimitive,
++    Hash,
++    MallocSizeOf,
++    PartialEq,
++    Serialize,
++    SpecifiedValueInfo,
++    ToComputedValue,
++    ToCss,
++    ToResolvedValue,
++    ToShmem,
++    ToTyped,
++)]
++#[repr(u8)]
++pub enum ScrollCapture {
++    /// The inner container scrolls first.
++    Auto,
++    /// The nearest scroll container above scrolls first.
++    Nearest,
++    /// It does for a scroll that increases the offset.
++    #[css(keyword = "nearest forward")]
++    NearestForward,
++    /// It does for a scroll that decreases the offset.
++    #[css(keyword = "nearest backward")]
++    NearestBackward,
++}
++
++#[cfg(feature = "lynx")]
++impl Parse for ScrollCapture {
++    fn parse(_context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
++        Ok(try_match_ident_ignore_ascii_case! { input,
++            "auto" => Self::Auto,
++            "nearest" => input
++                .try_parse(|input| -> Result<Self, ParseError> {
++                    Ok(try_match_ident_ignore_ascii_case! { input,
++                        "forward" => Self::NearestForward,
++                        "backward" => Self::NearestBackward,
++                    })
++                })
++                .unwrap_or(Self::Nearest),
++        })
++    }
++}
 +
 +/// https://drafts.csswg.org/css-scroll-snap-2/#scroll-initial-target
 +#[cfg(feature = "lynx")]
@@ -387,7 +511,7 @@ index 1701ae0d3027..d90a97453ffc 100644
 +    Nearest,
 +}
 diff --git a/values/specified/mod.rs b/values/specified/mod.rs
-index e1b4aef6512e..3d772f4e104b 100644
+index e1b4aef6512e..3df23fa57fab 100644
 --- a/values/specified/mod.rs
 +++ b/values/specified/mod.rs
 @@ -42,6 +42,8 @@ pub use self::border::{
@@ -395,7 +519,7 @@ index e1b4aef6512e..3d772f4e104b 100644
      BoxDecorationBreak, FloatEdge, LineWidth,
  };
 +#[cfg(feature = "lynx")]
-+pub use self::box_::ScrollInitialTarget;
++pub use self::box_::{ScrollCapture, ScrollInitialTarget};
  pub use self::box_::{
      AlignmentBaseline, Appearance, BackfaceVisibility, BaselineShift, BaselineSource, BoxAlign,
      BoxCollapse, BoxDirection, BoxOrient, BoxPack, BreakBetween, BreakWithin, Clear, Contain,

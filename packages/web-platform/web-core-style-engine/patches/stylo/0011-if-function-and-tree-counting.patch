@@ -1607,7 +1607,7 @@ index 2d456d8b7a8b..66dd6f706f4c 100644
          context: &mut SubstitutionReplacementContext<'a, '_, '_, '_>,
      ) -> Option<Substitution<'a>> {
 diff --git a/values/computed/mod.rs b/values/computed/mod.rs
-index 95ebbffb6dc1..4c6bd26917c7 100644
+index f4f47f61984d..4089ceb2f913 100644
 --- a/values/computed/mod.rs
 +++ b/values/computed/mod.rs
 @@ -520,6 +520,13 @@ impl<'a> Context<'a> {

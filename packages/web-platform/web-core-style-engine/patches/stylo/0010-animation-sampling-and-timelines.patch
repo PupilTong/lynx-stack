@@ -23,10 +23,10 @@ refresh-view and swiper use scroll and view timelines with named ranges.
 License: MPL-2.0, as the files it changes.
 
 diff --git a/properties/longhands.toml b/properties/longhands.toml
-index c6c06490935b..2a789d2111f4 100644
+index b30b25a81263..6d636e2bb33c 100644
 --- a/properties/longhands.toml
 +++ b/properties/longhands.toml
-@@ -2500,11 +2500,15 @@ animation_type = "none"
+@@ -2525,11 +2525,15 @@ animation_type = "none"
  spec = "https://drafts.csswg.org/css-animations-2/#animation-composition"
  affects = ""
  
@@ -43,7 +43,7 @@ index c6c06490935b..2a789d2111f4 100644
  vector = { need_index = true }
  animation_type = "none"
  gecko_pref = "layout.css.scroll-driven-animations.enabled"
-@@ -2516,7 +2520,6 @@ affects = ""
+@@ -2541,7 +2545,6 @@ affects = ""
  type = "TimelineName"
  initial = "computed::TimelineName::none()"
  struct = "ui"
@@ -51,7 +51,7 @@ index c6c06490935b..2a789d2111f4 100644
  vector = { need_index = true }
  animation_type = "none"
  gecko_pref = "layout.css.scroll-driven-animations.enabled"
-@@ -2528,7 +2531,6 @@ affects = ""
+@@ -2553,7 +2556,6 @@ affects = ""
  type = "ScrollAxis"
  initial = "computed::ScrollAxis::default()"
  struct = "ui"
@@ -59,7 +59,7 @@ index c6c06490935b..2a789d2111f4 100644
  vector = { need_index = true }
  animation_type = "none"
  gecko_pref = "layout.css.scroll-driven-animations.enabled"
-@@ -2540,7 +2542,6 @@ affects = ""
+@@ -2565,7 +2567,6 @@ affects = ""
  type = "ViewTimelineInset"
  initial = "computed::ViewTimelineInset::default()"
  struct = "ui"
@@ -67,7 +67,7 @@ index c6c06490935b..2a789d2111f4 100644
  vector = { need_index = true }
  animation_type = "none"
  gecko_pref = "layout.css.scroll-driven-animations.enabled"
-@@ -2552,7 +2553,6 @@ affects = ""
+@@ -2577,7 +2578,6 @@ affects = ""
  type = "TimelineName"
  initial = "computed::TimelineName::none()"
  struct = "ui"
@@ -75,7 +75,7 @@ index c6c06490935b..2a789d2111f4 100644
  vector = { need_index = true }
  animation_type = "none"
  gecko_pref = "layout.css.scroll-driven-animations.enabled"
-@@ -4566,11 +4566,12 @@ servo_restyle_damage = "rebuild_box"
+@@ -4591,11 +4591,12 @@ servo_restyle_damage = "rebuild_box"
  type = "WhiteSpaceCollapse"
  initial = "computed::WhiteSpaceCollapse::Collapse"
  
@@ -183,10 +183,10 @@ index bdc9ebacf963..6fe7f4a62116 100644
                  }
  
 diff --git a/properties/shorthands.toml b/properties/shorthands.toml
-index 2dc2877cfd24..51128c7bfff4 100644
+index 69505d631ccb..722eeecac983 100644
 --- a/properties/shorthands.toml
 +++ b/properties/shorthands.toml
-@@ -366,20 +366,25 @@ spec = "https://drafts.csswg.org/css-animations/#propdef-animation"
+@@ -373,20 +373,25 @@ spec = "https://drafts.csswg.org/css-animations/#propdef-animation"
  extra_prefixes = ["moz:layout.css.prefixes.animations", "webkit"]
  rule_types_allowed = ["style"]
  

@@ -19,7 +19,7 @@ scroll-coordinator element places its parts with `anchor-name` and
 License: MPL-2.0, as the files it changes.
 
 diff --git a/properties/longhands.toml b/properties/longhands.toml
-index 2a789d2111f4..ea21fad46e1a 100644
+index 6d636e2bb33c..9edeb5847a1e 100644
 --- a/properties/longhands.toml
 +++ b/properties/longhands.toml
 @@ -176,6 +176,13 @@ spec = "https://drafts.csswg.org/css-inline-3/#alignment-baseline"
@@ -36,7 +36,7 @@ index 2a789d2111f4..ea21fad46e1a 100644
  [anchor-name]
  type = "AnchorName"
  initial = "computed::AnchorName::none()"
-@@ -1985,9 +1992,13 @@ animation_type = "discrete"
+@@ -2010,9 +2017,13 @@ animation_type = "discrete"
  spec = "https://drafts.csswg.org/css-anchor-position-1/#position-try-order-property"
  affects = "layout"
  
@@ -51,7 +51,7 @@ index 2a789d2111f4..ea21fad46e1a 100644
  servo_pref = "layout.css.anchor-positioning.enabled"
  animation_type = "discrete"
 diff --git a/properties/shorthands.toml b/properties/shorthands.toml
-index 51128c7bfff4..d13829c14104 100644
+index 722eeecac983..4ba41821c554 100644
 --- a/properties/shorthands.toml
 +++ b/properties/shorthands.toml
 @@ -46,12 +46,16 @@ allow_quirks = true
