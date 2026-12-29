@@ -76,6 +76,30 @@ const EXPECTED_IMAGE_NOT_COMMITTED: readonly string[] = [
 
 const NOT_RULED: readonly (readonly [key: string, observed: string])[] = [
   [
+    'element-event-listener.spec.ts › __AddEventListener › a plain registration after one with once goes on hearing',
+    'A second `__AddEventListener` of the same callback is ignored here, so the listener stays one with `once`; in web-core the plain one takes its place.',
+  ],
+  [
+    'element-papi-events.spec.ts › Element PAPI: __AddEvent › a worklet that throws stops neither the next handler nor the Element PAPIs',
+    'A worklet that throws ends the dispatch here, so the handler of the parent does not run; web-core goes on with it.',
+  ],
+  [
+    'element-papi-events.spec.ts › Element PAPI: __AddEvent › __GetEvents lists the handlers of an element',
+    'An entry has the members `type`, `name` and `function` here, and `event_type`, `event_name` and `event_handler` in web-core.',
+  ],
+  [
+    'element-papi-nodes.spec.ts › Element PAPI: elements › __SetDataset replaces the dataset an element has',
+    'A second `__SetDataset` adds its keys to the dataset here; web-core replaces the dataset.',
+  ],
+  [
+    'element-papi-nodes.spec.ts › Element PAPI: elements › __GetDataByKey answers one entry of the dataset',
+    'There is no `__GetDataByKey` here, so the call is a `ReferenceError`.',
+  ],
+  [
+    'element-papi-styles.spec.ts › Element PAPI: inline styles › the style attribute has the units of the browser, with transformVW and transformVH too',
+    'The attribute `style` is read as `__SetInlineStyles` is here, so `rpx` applies and `vw` and `vh` are of the view; web-core gives the browser the text as it is.',
+  ],
+  [
     'reactlynx.spec.ts › reactlynx3 tests › apis › api-SelectorQuery',
     'The tag selector `text` finds the element here and not in web-core, so 5295 pixels of the image differ.',
   ],
