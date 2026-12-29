@@ -22,12 +22,14 @@ import type { BackgroundCalls } from '../../ts/shared/background-calls.ts';
 let animationFrames: typeof animationFrame;
 rstest.mockRequire('web-core-wasm:animation-frame', () => animationFrames);
 rstest.mockRequire('web-core-wasm:system-info', () => systemInfo);
+const queryNodes = rstest.fn();
 // The realm's exposure switch, which lists the elements `web-core-wasm:element`
 // registered to the host; this suite pins what each thread's `lynx` hands it.
 const switchExposure = rstest.fn();
 // One PAPI member, which the main-thread runtime puts on the realm's global.
 const flushElementTree = rstest.fn();
 rstest.mockRequire('web-core-wasm:element', () => ({
+  __WebCoreWasmQueryNodes: queryNodes,
   __WebCoreWasmSwitchExposure: switchExposure,
   __FlushElementTree: flushElementTree,
 }));
@@ -37,6 +39,19 @@ rstest.mockRequire(
   'web-core-wasm:cross-thread-context',
   () => crossThreadContext,
 );
+// The realm's intersection service is stood in for: this suite pins the
+// commands it is handed, and where the entries its sink sends go.
+import type { IntersectionSink } from '../../ts/builtins/intersection-observer.ts';
+const handleIntersectionCommand = rstest.fn();
+const disposeIntersectionObservers = rstest.fn();
+let intersectionSink: IntersectionSink | undefined;
+rstest.mockRequire('web-core-wasm:intersection-observer', () => ({
+  handleIntersectionCommand,
+  disposeIntersectionObservers,
+  installIntersectionSink: (send: IntersectionSink) => {
+    intersectionSink = send;
+  },
+}));
 import * as record from '../../ts/builtins/record.ts';
 rstest.mockRequire('web-core-wasm:record', () => record);
 rstest.mockRequire('web-core-wasm:timers', () => ({}));
@@ -80,6 +95,9 @@ const backgroundCalls: BackgroundCalls = {
     return taken;
   },
   updateGlobalProps: recorded('updateGlobalProps'),
+  dispatchIntersectionObserverEvent: recorded(
+    'dispatchIntersectionObserverEvent',
+  ),
   dispatchI18nResource: recorded('dispatchI18nResource'),
 };
 // The runtime reads the view's page data as it evaluates; this view has none.
@@ -422,6 +440,77 @@ describe('main-thread lifecycle runtime', () => {
     ]);
   });
 
+  it('answers callLepusMethod with the global function\'s result, as it is', async () => {
+    const promise = Promise.resolve(7);
+    scope.lepusMethod = rstest.fn(function(this: unknown, data) {
+      expect(this).toBe(scope);
+      return data;
+    });
+    try {
+      for (const data of [undefined, null, 42, promise]) {
+        expect(mts.__WebCoreWasmCallLepusMethod('lepusMethod', data)).toBe(
+          data,
+        );
+      }
+      scope.lepusMethod = () => {
+        throw new TypeError('method failed');
+      };
+      expect(() => mts.__WebCoreWasmCallLepusMethod('lepusMethod', {}))
+        .toThrow('method failed');
+    } finally {
+      delete scope.lepusMethod;
+    }
+    consoleMessages.mockClear();
+    expect(mts.__WebCoreWasmCallLepusMethod('absent', {})).toBeUndefined();
+    expect(consoleMessages).toHaveBeenCalledExactlyOnceWith(
+      'error',
+      'Method absent not found on mainThreadGlobalThis',
+    );
+  });
+
+  it('answers a node query with its result, and one that fails with status 1', async () => {
+    const token = {
+      type: 0,
+      identifier: '#target',
+      component_id: '',
+      first_only: true,
+      root_unique_id: undefined,
+    };
+    const fields = { operation: 'fields', token, params: ['id'] } as const;
+    const invoke = {
+      operation: 'invoke',
+      token,
+      params: { method: 'getValue', params: {} },
+    } as const;
+    const result = { data: { id: 'target' }, status: { code: 0 } };
+    queryNodes.mockImplementationOnce(() => result);
+    expect(mts.__WebCoreWasmAnswerQuery(fields)).toBe(result);
+    expect(queryNodes).toHaveBeenLastCalledWith(fields);
+
+    reportedErrors.mockClear();
+    const failed = { code: 1, data: 'Error: query failed' };
+    const throws = () => {
+      throw Error('query failed');
+    };
+    queryNodes.mockImplementationOnce(throws);
+    expect(mts.__WebCoreWasmAnswerQuery(fields)).toEqual({
+      status: failed,
+      data: null,
+    });
+    queryNodes.mockImplementationOnce(throws);
+    expect(
+      mts.__WebCoreWasmAnswerQuery({
+        ...fields,
+        token: { ...token, first_only: false },
+      }),
+    ).toEqual({ status: failed, data: [] });
+    queryNodes.mockImplementationOnce(() =>
+      Promise.reject(Error('query failed'))
+    );
+    expect(await mts.__WebCoreWasmAnswerQuery(invoke)).toEqual(failed);
+    expect(reportedErrors).toHaveBeenCalledTimes(3);
+  });
+
   it('runs the root of a component once per URL and hands its value to processEvalResult', () => {
     const root = 'https://cdn.test/lazy.bundle/root.js';
     hostFiles.set(root, 'module.exports = { component: true };');
@@ -487,6 +576,38 @@ describe('runtime events and diagnostics', () => {
     } finally {
       engine.removeEventListener(event.type, first);
       engine.removeEventListener(event.type, second);
+      reportedErrors.mockClear();
+    }
+  });
+
+  it('isolates the listeners of a Context event arriving from the background thread', () => {
+    const jsContext = mts.lynx.getJSContext();
+    const order: unknown[] = [];
+    const first = (event: unknown) => {
+      order.push(event);
+      throw Error('context listener failed');
+    };
+    const second = () => {
+      order.push('second');
+    };
+    reportedErrors.mockClear();
+    jsContext.addEventListener('isolated', first);
+    jsContext.addEventListener('isolated', second);
+    try {
+      expect(() =>
+        mts.__WebCoreWasmReceiveContextEvent({ type: 'isolated', data: 1 })
+      ).not.toThrow();
+      expect(order).toEqual([
+        { type: 'isolated', data: 1, origin: 'JSContext' },
+        'second',
+      ]);
+      expect(reportedErrors).toHaveBeenCalledExactlyOnceWith(
+        'error',
+        expect.objectContaining({ message: 'context listener failed' }),
+      );
+    } finally {
+      jsContext.removeEventListener('isolated', first);
+      jsContext.removeEventListener('isolated', second);
       reportedErrors.mockClear();
     }
   });
@@ -715,7 +836,7 @@ describe('runtime events and diagnostics', () => {
     expect(stamps[0]).toBeLessThanOrEqual(Date.now());
   });
 
-  it('switches exposure, with web-core\'s sendEvent default', () => {
+  it('switches exposure for either thread, with web-core\'s sendEvent default', () => {
     switchExposure.mockClear();
     mts.lynx.stopExposure();
     mts.lynx.stopExposure({ sendEvent: false });
@@ -728,6 +849,30 @@ describe('runtime events and diagnostics', () => {
       [false, false],
       [false, true],
       [true, false],
+    ]);
+    switchExposure.mockClear();
+
+    mts.__WebCoreWasmBackgroundExposure(false, false);
+    mts.__WebCoreWasmBackgroundExposure(true, true);
+    expect(switchExposure.mock.calls).toEqual([[false, false], [true, true]]);
+  });
+
+  it('hands the background thread\'s observer commands to the service and its entries back', () => {
+    const command = { type: 'disconnect', observerId: 0 } as const;
+    mts.__WebCoreWasmIntersectionCommand(command);
+    expect(handleIntersectionCommand).toHaveBeenCalledExactlyOnceWith(command);
+    const payload = {
+      relativeRect: { left: 0, right: 400, top: 0, bottom: 300 },
+      boundingClientRect: { left: 0, right: 100, top: 0, bottom: 80 },
+      intersectionRect: { left: 0, right: 100, top: 0, bottom: 80 },
+      intersectionRatio: 1,
+      isIntersecting: true,
+      time: 0,
+      observerId: 't',
+    };
+    intersectionSink!(3, 4, payload);
+    expect(sent).toEqual([
+      ['dispatchIntersectionObserverEvent', 3, 4, payload],
     ]);
   });
 
@@ -770,6 +915,7 @@ describe('runtime events and diagnostics', () => {
 
 it('tells the background thread nothing once the card is being disposed of', () => {
   mts.__WebCoreWasmDispose();
+  expect(disposeIntersectionObservers).toHaveBeenCalledTimes(1);
   mts.__OnLifecycleEvent(['late']);
   mts.__WebCoreWasmPublishEvent(undefined, 'late', {});
   expect(mts.__WebCoreWasmUpdateData({}, '', false)).toBeUndefined();

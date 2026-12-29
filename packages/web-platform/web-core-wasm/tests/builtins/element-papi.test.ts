@@ -35,6 +35,7 @@ rstest.mockRequire('web-core-wasm-internal:host', () => {
     setCssIds: native.setCssIds,
     setInlineStyles: native.setInlineStyles,
     setInlineStyleProperty: native.setInlineStyleProperty,
+    supportsStyleProperty: native.supportsStyleProperty,
     queryElementIds: native.queryElementIds,
     removeAttribute: native.removeAttribute,
     getAttribute: native.getAttribute,
@@ -412,6 +413,8 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
         value,
       ]);
     },
+    supportsStyleProperty: (name: string) =>
+      name === 'background-color' || name === 'width',
     answerQuery: () => {
       throw new Error('selectors are tested against the real DOM');
     },
@@ -813,6 +816,16 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
     clearTimer: (id: number) => {
       calls.push(['clearTimer', id]);
     },
+    createIntersectionObserver: () => {
+      calls.push(['createIntersectionObserver']);
+      return 1;
+    },
+    observeIntersection: (observer: number, nodeId: number) => {
+      calls.push(['observeIntersection', observer, nodeId]);
+    },
+    dropIntersectionObserver: (observer: number) => {
+      calls.push(['dropIntersectionObserver', observer]);
+    },
     initData: () => undefined,
     globalProps: () => undefined,
     nativeModuleEsmsBeforeEntry: () => '',
@@ -899,6 +912,7 @@ describe('installation', () => {
     expect(Object.keys(elementModule).sort()).toEqual(
       [
         ...arities.map(([name]) => name),
+        '__WebCoreWasmQueryNodes',
         '__WebCoreWasmDispatchEvent',
         // Neither is a PAPI member: the computed-style map is the Typed OM
         // readback the realm reaches by name, and the value class is the
@@ -1945,6 +1959,22 @@ describe('__SetAttribute', () => {
       __SetAttribute(frame, name, data);
       expect(elementModule.__GetAttributeByName(frame, name), name).toBe(json);
     }
+    // The typed copy a node query's `attribute` field reads is the object.
+    const answer = elementModule.__WebCoreWasmQueryNodes({
+      operation: 'fields',
+      token: {
+        type: 2,
+        identifier: String(__GetElementUniqueID(frame)),
+        component_id: '',
+        first_only: true,
+        root_unique_id: undefined,
+      },
+      params: ['attribute'],
+    });
+    expect(answer).toEqual({
+      status: { code: 0, data: 'success' },
+      data: { attribute: { data, 'global-props': data } },
+    });
     // Any other element has no such property, and no frame to tell.
     mock.calls.length = 0;
     __SetAttribute(view, 'data', data);
@@ -5955,6 +5985,59 @@ describe('the dataset\'s data-* attributes', () => {
       off: false,
     }]);
   });
+
+  it('keeps data-* attributes out of the attribute field of a node query', () => {
+    const page = __CreatePage('card', 0);
+    const view = __CreateView(0);
+    __AppendElement(page, view);
+    __SetAttribute(view, 'role', 'row');
+    __SetDataset(view, { test: 'x', count: 7 });
+    const uid = __GetElementUniqueID(view);
+
+    const answer = elementModule.__WebCoreWasmQueryNodes({
+      operation: 'fields',
+      token: {
+        type: 2,
+        identifier: String(uid),
+        component_id: '',
+        first_only: true,
+        root_unique_id: undefined,
+      },
+      params: ['attribute', 'dataset'],
+    });
+
+    expect(answer).toEqual({
+      status: { code: 0, data: 'success' },
+      data: { attribute: { role: 'row' }, dataset: { test: 'x', count: 7 } },
+    });
+  });
+});
+
+describe('a node query that finds nothing', () => {
+  const ask = (operation: 'fields' | 'path', first_only: boolean) =>
+    elementModule.__WebCoreWasmQueryNodes({
+      operation,
+      token: {
+        type: 0,
+        identifier: '.missing',
+        component_id: '',
+        first_only,
+        root_unique_id: undefined,
+      },
+      params: ['id'],
+    });
+
+  it('answers as web-core does: a failure, but for every field of none', () => {
+    __CreatePage('card', 0);
+    mock.answerQuery = () => new Float64Array().buffer;
+    const missing = { code: 2, data: 'node not found' };
+    expect(ask('fields', true)).toEqual({ status: missing, data: null });
+    expect(ask('fields', false)).toEqual({
+      status: { code: 0, data: 'success' },
+      data: [],
+    });
+    expect(ask('path', false)).toEqual({ status: missing, data: [] });
+  });
 });
 
 describe('__GetPageElement', () => {
@@ -7387,6 +7470,23 @@ describe('__InvokeUIMethod', () => {
     settle(result);
     await Promise.resolve();
     expect(answers).toEqual([result]);
+
+    mock.answerQuery = () =>
+      new Float64Array([__GetElementUniqueID(view)]).buffer;
+    const queried = elementModule.__WebCoreWasmQueryNodes({
+      operation: 'invoke',
+      token: {
+        type: 0,
+        identifier: '#a',
+        component_id: '',
+        first_only: true,
+        root_unique_id: undefined,
+      },
+      params: { method: 'getValue', params: undefined },
+    });
+    expect(queried).toBeInstanceOf(Promise);
+    settle({ code: 2, data: undefined });
+    expect(await queried).toEqual({ code: 2, data: undefined });
   });
 
   it('reads a record\'s first field as the code and hands over the rest', () => {
@@ -8730,6 +8830,78 @@ describe('element animations', () => {
       ]);
     }
     mock.animationRefusal = undefined;
+  });
+
+  it('runs a background request through the query\'s element, with its own table', () => {
+    const view = __CreateView(0);
+    __AppendElement(__CreatePage('0', 0), view);
+    mock.answerQuery = () => new Float64Array([3]).buffer;
+    const request = (
+      operation: number,
+      id: string,
+      keyframes?: unknown,
+      timingOptions?: unknown,
+    ) =>
+      elementModule.__WebCoreWasmQueryNodes({
+        operation: 'animate',
+        token: {
+          type: 0,
+          identifier: '#view1',
+          component_id: '',
+          first_only: true,
+          root_unique_id: undefined,
+        },
+        params: { operation, id, keyframes, timingOptions },
+      });
+    expect(
+      request(0, '__lynx-inner-js-animation-0', [
+        { transform: 'rotate(0deg)' },
+        { transform: 'rotate(90deg)' },
+      ], {
+        name: 'js-animation-1',
+        duration: 5000,
+        iterations: Infinity,
+        easing: 'linear',
+      }),
+    ).toBeUndefined();
+    // The main thread's table does not hold the background's name.
+    elementModule.__ElementAnimate(view, [2, '__lynx-inner-js-animation-0']);
+    request(2, '__lynx-inner-js-animation-0');
+    expect(mock.named('queryElementIds').at(-1)).toEqual([
+      'queryElementIds',
+      2,
+      '#view1',
+      1,
+      1,
+    ]);
+    expect(operations()).toEqual([['animateElement', 3], [
+      'pauseAnimation',
+      1,
+    ]]);
+    expect(animateCalls()[0]).toEqual([
+      'animateElement',
+      3,
+      5000,
+      0,
+      Infinity,
+      'normal',
+      'auto',
+      'linear',
+      null,
+      null,
+      1,
+      'transform',
+      'rotate(0deg)',
+      null,
+      null,
+      1,
+      'transform',
+      'rotate(90deg)',
+    ]);
+    // Nothing found: nothing runs and nothing answers.
+    mock.answerQuery = () => new Float64Array([]).buffer;
+    expect(request(1, '__lynx-inner-js-animation-0')).toBeUndefined();
+    expect(mock.named('playAnimation')).toEqual([]);
   });
 });
 
