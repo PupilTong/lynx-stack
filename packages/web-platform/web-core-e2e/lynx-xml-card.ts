@@ -123,3 +123,36 @@ export const openCardInView = async (
   await addView(page, options);
   return reports;
 };
+
+export interface LoadFailure {
+  name: string;
+  message: string;
+}
+
+/**
+ * Why the views of the page could not load, which grows as they fail. web-core
+ * leaves the reason to the page as an unhandled rejection, and web-core-wasm
+ * dispatches it as the `error` event of the view.
+ */
+export const collectLoadFailures = async (
+  page: Page,
+): Promise<LoadFailure[]> => {
+  const failures: LoadFailure[] = [];
+  page.on('pageerror', ({ name, message }) => failures.push({ name, message }));
+  await page.exposeFunction(
+    'reportLoadFailure',
+    (failure: LoadFailure) => void failures.push(failure),
+  );
+  await page.addInitScript(() => {
+    document.addEventListener('error', (event) => {
+      const error = (event as unknown as CustomEvent<{ error?: Error }>).detail
+        ?.error;
+      if (!error) return;
+      const { name, message } = error;
+      (globalThis as unknown as {
+        reportLoadFailure(failure: LoadFailure): void;
+      }).reportLoadFailure({ name, message });
+    });
+  });
+  return failures;
+};

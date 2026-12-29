@@ -5,7 +5,12 @@ import { expect, isWebCoreWasm, test } from '../fixtures.js';
 import type { LynxFetchEvent, LynxViewElement } from '@lynx-js/web-core/client';
 import { encodeLynxXML } from '@lynx-js/web-core/encode';
 import { executeTemplate } from '@lynx-js/web-core/server';
-import { serveLynxXML } from '../lynx-xml-card.js';
+import {
+  addView,
+  collectLoadFailures,
+  openCard,
+  serveLynxXML,
+} from '../lynx-xml-card.js';
 
 const skipExternal = () =>
   // The runtime refuses such a card with this message.
@@ -438,3 +443,63 @@ test('a precompiled card can render from an external main script alone', async (
     'rgb(18, 52, 86)',
   );
 });
+
+test('processData runs before the <page> exists, and a capture listener of __RenderPage after it does', async ({ page }) => {
+  const reports = await openCard(page, {
+    markup: '<page id="root-page"><text id="static">Header</text></page>',
+    main: `
+      const engine = lynx.getEngine();
+      globalThis.processData = (data) => {
+        report('processData', typeof __GetPageElement());
+        return { label: 'processed:' + data.mockData };
+      };
+      engine.addEventListener('__RenderPage', (event) => {
+        const page = __GetPageElement();
+        report('capture', __GetID(page), event.data[0]);
+        const text = __CreateText(__GetElementUniqueID(page));
+        __SetID(text, 'dynamic');
+        __AppendElement(text, __CreateRawText(event.data[0].label));
+        __AppendElement(page, text);
+      }, { capture: true });`,
+  });
+  await expect(page.locator('#static')).toHaveText('Header');
+  await expect(page.locator('#dynamic')).toHaveText('processed:mockData');
+  await expect.poll(() => reports).toEqual([
+    ['processData', 'undefined'],
+    ['capture', 'root-page', { label: 'processed:mockData' }],
+  ]);
+});
+
+for (
+  const [name, source, message] of [
+    [
+      'an attribute of the runtime',
+      '<lynx engine-version="4.2"><page PART="card" /></lynx>',
+      `attribute 'PART' is reserved by the Web runtime`,
+    ],
+    [
+      'an event handler attribute',
+      '<lynx engine-version="4.2"><page><view onClick="alert(1)" /></page></lynx>',
+      `attribute 'onClick' is not supported; attach events in '<script thread="main">'`,
+    ],
+    [
+      'one attribute twice in different case',
+      '<lynx engine-version="4.2"><page id="a" ID="b" /></lynx>',
+      `duplicate attribute 'ID'`,
+    ],
+    [
+      'a config of the bundle loader',
+      `<lynx engine-version="4.2" config='{"isLazy":true}'><page /></lynx>`,
+      `'isLazy' is reserved by the bundle loader`,
+    ],
+  ] as const
+) {
+  test(`a card with ${name} is refused with a message`, async ({ page }) => {
+    const failures = await collectLoadFailures(page);
+    await serveLynxXML(page, source);
+    await page.goto('/', { waitUntil: 'load' });
+    await addView(page);
+    await expect.poll(() => failures.map(({ message }) => message).join('\n'))
+      .toContain(message);
+  });
+}
