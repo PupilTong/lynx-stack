@@ -9,6 +9,7 @@
     "./tests/**/*.ts",
     "./shell-project/**/*.ts",
     "./accepted-differences.ts",
+    "./cdp-session-cases.ts",
     "./fixtures.ts",
     "./lynx-xml-card.ts",
     "./web-core-wasm-pending.ts",

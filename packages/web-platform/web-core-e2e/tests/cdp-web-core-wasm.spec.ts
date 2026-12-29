@@ -5,6 +5,7 @@
 import { expect, test } from '../fixtures.js';
 import type { LynxViewElement } from '@lynx-js/web-core/client';
 import type {} from '@lynx-js/web-core/cdp';
+import { testSessions } from '../cdp-session-cases.js';
 
 declare global {
   // eslint-disable-next-line no-var
@@ -227,4 +228,6 @@ test.describe('@lynx-js/web-core-wasm/cdp browser E2E', () => {
       expect(result.reloadedHasChildren).toBe(true);
     },
   );
+
+  testSessions();
 });

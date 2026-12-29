@@ -5,6 +5,7 @@
 import { expect, test } from '@lynx-js/playwright-fixtures';
 import type { LynxViewElement } from '@lynx-js/web-core/client';
 import type {} from '@lynx-js/web-core/cdp';
+import { testSessions } from '../cdp-session-cases.js';
 
 declare global {
   // eslint-disable-next-line no-var
@@ -218,4 +219,6 @@ test.describe('@lynx-js/web-core/cdp browser E2E', () => {
     expect(result.staleIdRejected).toBe(true);
     expect(result.reloadedHasChildren).toBe(true);
   });
+
+  testSessions();
 });
