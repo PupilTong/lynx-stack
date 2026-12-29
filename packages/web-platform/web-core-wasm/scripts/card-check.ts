@@ -3,8 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 //
 // Compiled ReactLynx cards in a real Chrome: `LynxViewElement` fetches the
-// card's `.web.bundle`, the engine's Worker boots its main-thread script, and what
-// the card changes reaches the page.
+// card's `.web.bundle`, the engine's Worker boots its main-thread script, the BTS
+// Worker runs its app code, and what the card changes reaches the page.
 //
 //   pnpm turbo build --filter @lynx-js/web-core-wasm
 //   node scripts/card-check.ts [--chrome <path>] [--card <name>] [--verbose]
@@ -15,7 +15,11 @@
 // steps run, and the view is removed. What each card shows is said at its entry
 // in `CARDS`.
 //
-// Then the warm-up of the engine's Worker (`ts/engine-worker/warm-up.ts`): that
+// Then two views of the split-chunk card in one `lynx-group-id`: one BTS
+// Worker, each card with its own `lynx` and errors, one store of
+// shared data, and what the first view's removal ends and leaves.
+//
+// And the warm-up of the engine's Worker (`ts/engine-worker/warm-up.ts`): that
 // it runs the sample before there is a view and frees it, that a card which
 // comes before, during or after it has the same first flush, that a card is drawn
 // where the page's first engine Worker fails, and that a page without `Worker`
@@ -26,15 +30,15 @@
 // them, and with `item-snap`, where every row has an element, a short scroll, a
 // jump and a fling end on the start of a row, however far away.
 //
-// `--card <name>` runs one card, `--card warm-up` and `--card long-list` those; a
-// card without an entry is opened with no step of its own, which checks its load
-// and that it reports no `error` event.
+// `--card <name>` runs one card, `--card group`, `--card warm-up` and `--card
+// long-list` those; a card without an entry is opened with no step of its own,
+// which checks its load, its two realms and that it reports no `error` event.
 //
 // The server sends no `Cross-Origin-Opener-Policy` or
-// `Cross-Origin-Embedder-Policy` header. The check attaches to the engine's Worker
-// (`engine-tap.ts`) over the DevTools protocol, and asserts that it is not
-// cross-origin isolated and has no `SharedArrayBuffer`, and that the engine is
-// freed when the view is removed. A card
+// `Cross-Origin-Embedder-Policy` header. The check attaches to the BTS Worker and
+// to the engine's (`engine-tap.ts`) over the DevTools protocol, and asserts in each
+// that it is not cross-origin isolated and has no `SharedArrayBuffer`, and that
+// the BTS Worker ends and the engine is freed when the view is removed. A card
 // that reports an `error` event fails, with the event's message.
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -52,6 +56,7 @@ import {
   session,
   swipe,
   waitFor,
+  wav,
   webFont,
 } from './chrome-check.ts';
 import {
@@ -74,6 +79,9 @@ const LONG_LIST = 'long-list';
 const SNAP_LIST = 'long-list-snap';
 const SHORT_ROWS_LIST = 'long-list-short-rows';
 const SHORT_ROW = 60;
+const SPLIT = 'config-splitchunk-split-by-experience';
+const MODULES = 'api-nativemodules-call';
+const LAZY = 'config-lazy-component-bindtap.web.bundle';
 const INVOKE = 'basic-ref-main-invoke-ui-method';
 const ANIMATE = 'api-animate';
 const ANIMATION_EVENT = 'api-animation-event';
@@ -81,7 +89,9 @@ const DATA = 'api-frame-inner';
 const PAINT = 'web-core-wasm-paint';
 const LIST = 'web-core-wasm-list';
 const SCROLL = 'web-core-wasm-scroll';
+const OVERLAY = 'web-core-wasm-overlay';
 const SKIPPED = 'web-core-wasm-skipped';
+const MEDIA = 'web-core-wasm-media';
 const WEIGHT = 'web-core-wasm-weight';
 const ANIMATION = 'web-core-wasm-animation';
 /** The cards of `packages/web-platform/web-core-wasm-fixtures`. */
@@ -90,7 +100,9 @@ const OWN = new Set([
   PAINT,
   LIST,
   SCROLL,
+  OVERLAY,
   SKIPPED,
+  MEDIA,
   WEIGHT,
   ANIMATION,
 ]);
@@ -99,6 +111,7 @@ const CARD_FONT = '/card-font.ttf';
 
 const PINK = 'rgb(255, 192, 203)';
 const GREEN = 'rgb(0, 128, 0)';
+const RED = 'rgb(255, 0, 0)';
 
 /** How long a `log` step waits past the expected count, for one line too many. */
 const LOG_SETTLE_MS = 300;
@@ -166,11 +179,16 @@ const listComesTo = (selector: string, holds: string): string =>
 
 type Step =
   | { kind: 'color'; color: string }
+  | { kind: 'tap'; selector?: string }
+  | { kind: 'globalEvent'; name: string; params: unknown[] }
   | { kind: 'text'; text: string }
   | { kind: 'runs'; property: string; values: string[] }
   | { kind: 'face'; family: string; texts: string[]; widths: number[] }
+  | { kind: 'selectorColor'; selector: string; color: string }
   | { kind: 'scroll'; selector: string; top: number }
   | { kind: 'log'; text: string; count: number }
+  /** Lynx events of this type the card logged. */
+  | { kind: 'eventLog'; type: string; count: number }
   /** Scrolls `selector`, or the scroller in it, by `pages` of its width. */
   | { kind: 'scrollPages'; selector: string; pages: number }
   /** Left, top, width and height of each child of `selector`, against its box and in units of its size. */
@@ -183,10 +201,13 @@ type Step =
   | { kind: 'still'; selector: string }
   /** Calls a UI method of a node of the card, named in its own tree, in the main-thread realm. */
   | { kind: 'callElement'; selector: string; method: string; params: unknown }
+  /** A finger moves by `by` px on `selector`, downwards where positive, and lets go at rest. */
+  | { kind: 'drag'; selector: string; by: number }
   | { kind: 'scrollTop'; selector: string; top: number }
   /** `selector`, or the scroller in it, comes to this offset. */
   | { kind: 'offset'; selector: string; left: number; top: number }
   | { kind: 'call'; expression: string; result: unknown }
+  | { kind: 'logObject'; property: string; value: string }
   /** A mouse press at a point of `selector`, from its top left corner. */
   | { kind: 'press'; selector: string; x: number; y: number }
   /** An edit of the focused control, as an input method makes one. */
@@ -194,7 +215,7 @@ type Step =
 
 const CARDS: Record<string, Step[]> = {
   // Each paint-only longhand the card's sheet sets is what Chrome computes for
-  // the element.
+  // the element, and its initial value once a tap removes the class.
   [PAINT]: [
     {
       kind: 'call',
@@ -210,10 +231,23 @@ const CARDS: Record<string, Step[]> = {
       ]),
       result: ['pixelated', 'stroke markers', 'none'],
     },
+    { kind: 'tap', selector: '#child' },
+    {
+      kind: 'call',
+      expression:
+        `waitUntil(() => getComputedStyle(target('#target')).maskMode === 'match-source')`,
+      result: true,
+    },
+    {
+      kind: 'call',
+      expression: painted('#target', PAINTED.map(([name]) => name)),
+      result: PAINTED.map(([, , initial]) => initial),
+    },
   ],
   // The scroller snaps in the engine, and Chrome gets no snap value: `#snap` rests
   // where an item meets the scroll padding (the third less its scroll
-  // margin), and the pager's own rules snap it while the card declares nothing.
+  // margin), and the pager, whose own rules snap it while the card declares
+  // nothing, rests between two pages once the card declares `none`.
   // `contain-bounce` is the engine's own value and reaches Chrome as
   // `contain`.
   [SCROLL]: [
@@ -244,12 +278,79 @@ const CARDS: Record<string, Step[]> = {
     },
     { kind: 'scrollPages', selector: '#pager', pages: 0.7 },
     { kind: 'offset', selector: '#pager', left: 200, top: 0 },
+    { kind: 'tap', selector: '#pager' },
+    {
+      kind: 'call',
+      expression:
+        `waitUntil(() => getComputedStyle(target('#pager')).overscrollBehaviorX === 'contain')`,
+      result: true,
+    },
+    {
+      kind: 'call',
+      expression: painted('#pager', SCROLLING),
+      result: ['none', 'auto', 'contain', 'contain'],
+    },
+    { kind: 'scrollPages', selector: '#pager', pages: 0.7 },
+    { kind: 'offset', selector: '#pager', left: 140, top: 0 },
   ],
-  // A pink 100 px box.
-  'basic-bindtap': [{ kind: 'color', color: PINK }],
+  // A pink 100 px box, green after a tap on it, pink after a second (the tap
+  // runs the handler in the BTS, whose patch reaches the main-thread script,
+  // which flushes).
+  'basic-bindtap': [
+    { kind: 'color', color: PINK },
+    { kind: 'tap' },
+    { kind: 'color', color: GREEN },
+    { kind: 'tap' },
+    { kind: 'color', color: PINK },
+  ],
+  // The same, through a handler that reads the tap's `detail.x` and
+  // `detail.y`.
+  'basic-bindtap-detail': [{ kind: 'color', color: PINK }, { kind: 'tap' }, {
+    kind: 'color',
+    color: GREEN,
+  }],
+  // Pink, then green after the element's `sendGlobalEvent('event-test',
+  // ['change'])`.
+  'api-sendGlobalEvent': [
+    { kind: 'color', color: PINK },
+    { kind: 'globalEvent', name: 'event-test', params: ['change'] },
+    { kind: 'color', color: GREEN },
+  ],
   // What the page sends while the bundle is still being fetched reaches the
   // card once it runs.
   'api-updateData': [{ kind: 'color', color: GREEN }],
+  // Green once the BTS effect has run.
+  'api-setSharedData': [{ kind: 'color', color: GREEN }],
+  // Green once the BTS's `NativeModules.bridge.call('getColor', …)` has been
+  // answered by the element's `onNativeModulesCall`, the handler web-core's
+  // end-to-end shell gives every view (`shell-project/index.ts`).
+  'api-nativemodules-bridge-call': [{ kind: 'color', color: GREEN }],
+  // Green once the page's `CustomModule`, imported in the BTS Worker, has been
+  // answered by the same handler. A second module, `Probe`, is given its init
+  // data and the events `sendNativeModuleEvent` sends, the first of them sent
+  // before the modules are loaded, and a call the handler throws in rejects
+  // with `undefined`. A NAPI module calls `onNapiModulesCall`, is answered
+  // with a transferred buffer and hears `dispatchNapiModules`, and its loader
+  // is on the global.
+  [MODULES]: [{ kind: 'color', color: GREEN }],
+  // The card shows what `sendDevtoolEvent` sent and answers it with a
+  // `devtoolMessage` event of the element.
+  'api-devtool-event': [
+    { kind: 'text', text: 'ready' },
+    {
+      kind: 'call',
+      expression: `new Promise((resolve) => {
+        view.addEventListener('devtoolMessage', (event) => resolve({ detail: event.detail, bubbles: event.bubbles, composed: event.composed }), { once: true })
+        view.sendDevtoolEvent('eventname', 'sent')
+      })`,
+      result: {
+        detail: { type: 'PreactDevtools', data: 'sent' },
+        bubbles: true,
+        composed: true,
+      },
+    },
+    { kind: 'text', text: 'sent' },
+  ],
   // The text `hello lynx` drawn, its gradient `color` a background clipped to
   // the run's transparent text.
   'basic-element-text-color': [
@@ -262,6 +363,12 @@ const CARDS: Record<string, Step[]> = {
       values: ['linear-gradient(rgb(0, 128, 0), rgb(255, 255, 0))'],
     },
   ],
+  // The lines a text's `layout` event named, drawn by the card: the
+  // text breaks after `bind-` in the box the row's other texts leave it.
+  'basic-element-text-bindlayout': [{
+    kind: 'text',
+    text: '{"start":5,"end":11,"ellipsisCount":0}',
+  }],
   // Two texts in a face of the card's `@font-face`, each character 1 em wide.
   // The first screen may be in the next family; the texts are laid out again
   // once the file is there.
@@ -291,6 +398,13 @@ const CARDS: Record<string, Step[]> = {
       kind: 'call',
       expression:
         `inFrame((frame) => frame.querySelector('#frame-data').textContent === 'data:before')`,
+      result: true,
+    },
+    { kind: 'tap', selector: '#update-frame-data' },
+    {
+      kind: 'call',
+      expression:
+        `inFrame((frame) => frame.querySelector('#frame-data').textContent === 'data:after')`,
       result: true,
     },
   ],
@@ -363,7 +477,8 @@ const CARDS: Record<string, Step[]> = {
     { kind: 'call', expression: `controlOf('.input').value`, result: 'hello' },
   ],
   // A press on the border of a field focuses its control in the browser's own
-  // handling of it, with no message to the engine.
+  // handling of it, with no message to the engine; what is typed reaches the
+  // card as the component's `input`, and the text's own box shows it.
   'basic-element-x-input-bindinput': [
     {
       kind: 'call',
@@ -378,11 +493,96 @@ const CARDS: Record<string, Step[]> = {
       expression: `[focusedAt, controlOf('[l-root]').value]`,
       result: [['input'], 'xbindinput'],
     },
+    { kind: 'text', text: 'xbindinput-1-1' },
   ],
-  // The code of the realm logs `navigator` and `postMessage` as `undefined`,
+  // The overlay's child is as tall as the view (400 px, less the 150 px of
+  // its `calc()`).
+  'basic-element-x-overlay-ng-demo': [
+    { kind: 'tap', selector: '[part="page"] > * > *' },
+    {
+      kind: 'call',
+      expression: `waitUntil(() => target('[l-top] .ani')?.offsetHeight > 0)
+        .then((shown) => [shown, target('[l-top] .ani').offsetHeight])`,
+      result: [true, 250],
+    },
+  ],
+  // The code of each realm logs `navigator` and `postMessage` as `undefined`,
   // while the ones of the engine's realm stay.
   'api-global-disallowed-vars': [
     { kind: 'log', text: 'main thread: undefined, undefined', count: 1 },
+    { kind: 'log', text: 'background thread: undefined, undefined', count: 1 },
+  ],
+  // The component of a lazy bundle drawn, green, and pink after a tap on its
+  // button. The server has nothing at the URL the card fetches: the view's
+  // `fetch` event is what answers it, once for the two realms that ask. The
+  // view has an `auto` height: it is as tall as the fallback until the bundle
+  // is answered and then as the component. The view's `browserConfig` is what
+  // `SystemInfo` reports and moves no box. Then, in its main-thread realm: a
+  // `wait` on a pending `lynx.fetchBundle` times out at once and the load
+  // still settles, a repeat runs its callback inline, a failure is code -1
+  // with its reason, and the card's own URL is answered with no request.
+  'basic-lazy-component': [
+    { kind: 'selectorColor', selector: '#target1', color: GREEN },
+    { kind: 'tap', selector: '#target2' },
+    { kind: 'selectorColor', selector: '#target1', color: PINK },
+  ],
+  // Green, drawn by an app whose split chunks the `fetch` event answers. The
+  // card names them by `file:` URLs, for which the background Worker fires no
+  // event, so the server puts one of its own in their place. Each chunk is served with a line that keeps the
+  // BTS's `lynx`, a parameter and no global, for the check: a bundle and a
+  // script that are not there fail with their reasons, a script outside every
+  // container loads, and the card's own URL is answered with no request. The
+  // page's i18n resources: a look-up of the main-thread realm finds one in the
+  // call or asks the page for it, and the BTS hears of each.
+  [SPLIT]: [{ kind: 'color', color: GREEN }],
+  // The card's `console.log(event)` reaches the console as the event object,
+  // not as text.
+  'basic-element-scroll-view-event-scroll': [
+    { kind: 'scroll', selector: SCROLLER, top: 50 },
+    { kind: 'logObject', property: 'type', value: 'scroll' },
+  ],
+  // Each row logs its `uiappear` once when it is scrolled into view and its
+  // `uidisappear` once when it leaves.
+  'api-exposure-custom-event-handler': [
+    { kind: 'log', text: 'custom-appear component-1', count: 1 },
+    { kind: 'log', text: 'custom-appear component-10', count: 0 },
+    { kind: 'scroll', selector: SCROLLER, top: 10_000 },
+    { kind: 'log', text: 'custom-disappear component-1', count: 1 },
+    { kind: 'log', text: 'custom-appear component-10', count: 1 },
+    { kind: 'scroll', selector: SCROLLER, top: 0 },
+    { kind: 'log', text: 'custom-disappear component-10', count: 1 },
+    { kind: 'log', text: 'custom-appear component-1', count: 2 },
+  ],
+  // A row under the fold hears neither event until it is scrolled to.
+  'api-exposure-no-fake-disappear': [
+    { kind: 'selectorColor', selector: '#control', color: GREEN },
+    { kind: 'color', color: GREEN },
+    { kind: 'scroll', selector: SCROLLER, top: 10_000 },
+    { kind: 'color', color: RED },
+  ],
+  // A tap calls `lynx.stopExposure()` and `lynx.resumeExposure()`, and the
+  // `disexposure` global event carries the element's dataset.
+  'api-exposure-stop-events-has-dataset': [
+    { kind: 'log', text: 'pass:dataset2', count: 0 },
+    { kind: 'tap', selector: '#button' },
+    { kind: 'log', text: 'pass:dataset1', count: 1 },
+    { kind: 'log', text: 'pass:dataset2', count: 1 },
+  ],
+  // `basic-element-scroll-view-event-scrolltolower` and `-scrolltoupper`:
+  // the engine compares the offset the browser reached with the content's ends.
+  'basic-element-scroll-view-event-scrolltolower': [
+    { kind: 'eventLog', type: 'scrolltolower', count: 0 },
+    { kind: 'scroll', selector: SCROLLER, top: 10_000 },
+    { kind: 'eventLog', type: 'scrolltolower', count: 1 },
+    { kind: 'scroll', selector: SCROLLER, top: 0 },
+    { kind: 'eventLog', type: 'scrolltolower', count: 1 },
+  ],
+  'basic-element-scroll-view-event-scrolltoupper': [
+    { kind: 'eventLog', type: 'scrolltoupper', count: 0 },
+    { kind: 'scroll', selector: SCROLLER, top: 10_000 },
+    { kind: 'eventLog', type: 'scrolltoupper', count: 0 },
+    { kind: 'scroll', selector: SCROLLER, top: 0 },
+    { kind: 'eventLog', type: 'scrolltoupper', count: 1 },
   ],
   // Opens at its second child.
   'basic-element-scroll-view-scroll-to-index': [{
@@ -391,7 +591,7 @@ const CARDS: Record<string, Step[]> = {
     top: 300,
   }],
   // One row of pages of the engine's size; the second page, reached by
-  // scrolling, stays.
+  // scrolling, fires `bindchange` and stays.
   'basic-element-x-viewpager-ng-bindchange': [
     {
       kind: 'children',
@@ -404,6 +604,7 @@ const CARDS: Record<string, Step[]> = {
       selector: '.viewpager-content',
       boxes: [[-1, 0, 1, 1], [0, 0, 1, 1], [1, 0, 1, 1], [2, 0, 1, 1]],
     },
+    { kind: 'logObject', property: 'index', value: '1' },
     { kind: 'offset', selector: '.viewpager-content', left: 400, top: 0 },
   ],
   // A hundred cells in two columns, estimated at 100 px and 60 px tall when
@@ -411,7 +612,8 @@ const CARDS: Record<string, Step[]> = {
   // The first screen builds those the engine's region reaches, a scroll the
   // ones around the new offset. The five rows built above the window come out
   // 40 px shorter each, and the offset follows, so what the window shows stays
-  // (scroll anchoring). The way back shows the first ones again. The first cell is a sticky one of one row over both
+  // (scroll anchoring). The way back shows the first ones again; a removal
+  // moves the rest. The first cell is a sticky one of one row over both
   // columns: a grid item sticks within its grid area, here its row, so it
   // moves with it, as in web-core.
   [LIST]: [
@@ -462,10 +664,25 @@ const CARDS: Record<string, Step[]> = {
       ),
       result: true,
     },
+    { kind: 'tap', selector: '#cell-2' },
+    {
+      kind: 'call',
+      expression: listComesTo(
+        '#list',
+        `rows.length === 99 && !list.querySelector('#cell-1')`,
+      ),
+      result: true,
+    },
+    {
+      kind: 'call',
+      expression: cellBoxes('#list', [0, 1, 2]),
+      result: [[0, 0, 400, 60], [0, 70, 190, 60], [210, 70, 190, 60]],
+    },
   ],
   // What the browser keeps in contents the engine skips. A cell far away: its
   // elements are the same ones when it is back, with the typed text and the
-  // nested scroller's offset. A card's own
+  // nested scroller's offset, and with the text the card changed meanwhile. A
+  // card's own `hidden`: nothing is drawn, the typed text stays. A card's own
   // `auto`: no elements before the scroll-view first comes near, drawn when it
   // is there, kept and not drawn when it is far again. Jumps in the list, far
   // down and up: each lands where it was sent, on the cells whose places these
@@ -492,19 +709,50 @@ const CARDS: Record<string, Step[]> = {
         `waitUntil(() => !drawn('#typed') && [...target('#list').querySelectorAll('.cell')].some((cell) => Number(cell.id.slice(5)) > 30 && drawn('#' + cell.id)))`,
       result: true,
     },
+    { kind: 'tap', selector: '#rename' },
+    {
+      kind: 'call',
+      expression:
+        `new Promise((resolve) => setTimeout(() => resolve(target('#label-0').textContent), 300))`,
+      result: 'old',
+    },
     { kind: 'scroll', selector: '#list', top: 0 },
     {
       kind: 'call',
-      expression: `waitUntil(() => drawn('#typed'))`,
+      expression:
+        `waitUntil(() => drawn('#typed') && target('#label-0').textContent === 'new')`,
       result: true,
     },
     {
       kind: 'call',
       expression:
         `[target('#typed') === keptField, controlOf('#typed').value, target('#inner').scrollTop, target('#label-0').textContent]`,
-      result: [true, 'typed', 70, 'old'],
+      result: [true, 'typed', 70, 'new'],
     },
     { kind: 'call', expression: `atCentre('#boxed')`, result: 'boxed' },
+    { kind: 'tap', selector: '#toggle' },
+    {
+      kind: 'call',
+      expression: `waitUntil(() => !drawn('#boxed'))`,
+      result: true,
+    },
+    {
+      kind: 'call',
+      expression:
+        `[atCentre('#boxed'), controlOf('#boxed').value, target('#box').offsetHeight]`,
+      result: ['box', 'boxed', 40],
+    },
+    { kind: 'tap', selector: '#toggle' },
+    {
+      kind: 'call',
+      expression: `waitUntil(() => drawn('#boxed'))`,
+      result: true,
+    },
+    {
+      kind: 'call',
+      expression: `[atCentre('#boxed'), controlOf('#boxed').value]`,
+      result: ['boxed', 'boxed'],
+    },
     {
       kind: 'call',
       expression:
@@ -632,9 +880,11 @@ const CARDS: Record<string, Step[]> = {
     { kind: 'offset', selector: '#foldview', left: 0, top: 200 },
   ],
   // Opens on its content, with the header above it, the footer below and a
-  // room of 30% past each. Its method pulls the header in, where the snap
-  // position of it, which the engine changes as it comes into view, keeps it.
-  // 800 px tall, a header and a footer of 50 px: the content rests at 290.
+  // room of 30% past each. Its method pulls the header in, a finger the header
+  // and then the footer, where the snap positions of both, which the engine
+  // changes as they come into view, keep them; the card sends each back after
+  // a second. 800 px tall, a header and a footer of 50 px: the content rests
+  // at 290.
   'basic-element-x-refresh-view-demo': [
     {
       kind: 'children',
@@ -663,6 +913,17 @@ const CARDS: Record<string, Step[]> = {
         0.063,
       ], [0, 1.125, 1, 0.3]],
     },
+    { kind: 'offset', selector: '.refresh-view', left: 0, top: 290 },
+    { kind: 'still', selector: '.refresh-view' },
+    { kind: 'drag', selector: '.refresh-view', by: 90 },
+    { kind: 'offset', selector: '.refresh-view', left: 0, top: 240 },
+    { kind: 'offset', selector: '.refresh-view', left: 0, top: 290 },
+    { kind: 'still', selector: '.refresh-view' },
+    { kind: 'scroll', selector: '.scroll-view', top: 10_000 },
+    { kind: 'still', selector: '.scroll-view' },
+    { kind: 'drag', selector: '.refresh-view', by: -90 },
+    { kind: 'offset', selector: '.refresh-view', left: 0, top: 340 },
+    { kind: 'offset', selector: '.refresh-view', left: 0, top: 290 },
   ],
   // A UI method called in the main-thread realm is answered by the main
   // thread: `boundingClientRect` relative to the view with an ancestor's
@@ -670,15 +931,83 @@ const CARDS: Record<string, Step[]> = {
   // The scroll-view's `scrollTo` is answered; the scroll it asks for is not
   // built yet.
   [INVOKE]: [],
-  // `Element.animate` runs as a browser animation of the drawn
+  // `Element.animate` of both realms runs as a browser animation of the drawn
   // element: started, paused, resumed, finished and cancelled by its name, a
   // refusal thrown in the call, and an animation ended with its element.
   [ANIMATE]: [],
-  // A transition that the engine runs fires web-core's events, with its
-  // `params`.
-  [ANIMATION_EVENT]: [],
+  // A declared transition and a declared animation that the engine runs fire
+  // web-core's events, with its `params`.
+  [ANIMATION_EVENT]: [
+    { kind: 'tap', selector: '#tap3' },
+    { kind: 'text', text: 'animationstart animationiteration animationend' },
+  ],
   // The characters of the card's init data, also in a frame.
   [DATA]: [],
+  // An overlay covers the view that holds it, wherever the view is.
+  [OVERLAY]: [],
+  // The elements the main thread runs: a web view's page, its messages and
+  // `reload`; a sound with no node in the view, its events and what `play`
+  // answers; a picture asked for by CORS, and a placeholder that stays beside a
+  // source that failed; and markup that is loaded again when it changes.
+  [MEDIA]: [
+    { kind: 'text', text: 'picture:60x30' },
+    { kind: 'text', text: 'missing' },
+    {
+      kind: 'call',
+      expression:
+        `waitUntil(() => target('#missing').src.endsWith('/media/placeholder.svg'))`,
+      result: true,
+    },
+    {
+      kind: 'call',
+      expression:
+        `[target('#picture'), target('#missing')].map((e) => [new URL(e.src).pathname, e.crossOrigin])`,
+      result: [['/media/picture.svg', 'anonymous'], [
+        '/media/placeholder.svg',
+        null,
+      ]],
+    },
+    { kind: 'text', text: 'drawing' },
+    { kind: 'text', text: 'message:hello from the frame' },
+    { kind: 'text', text: 'frame' },
+    {
+      kind: 'call',
+      expression:
+        `[sizesOf('[l-root] iframe'), sizesOf('#drawing'), view.shadowRoot.querySelector('audio')]`,
+      result: [[[100, 50]], [[20, 20]], null],
+    },
+    { kind: 'tap', selector: '#redraw' },
+    {
+      kind: 'call',
+      expression: `waitUntil(() => target('#drawing').offsetWidth === 40)`,
+      result: true,
+    },
+    { kind: 'tap', selector: '#play' },
+    { kind: 'text', text: 'play:{"currentSrcID":"tone","loadingSrcID":""}' },
+    { kind: 'text', text: 'loading' },
+    { kind: 'text', text: 'success' },
+    { kind: 'text', text: 'state:' },
+    { kind: 'tap', selector: '#reload' },
+    { kind: 'text', text: 'reload:' },
+    {
+      kind: 'call',
+      expression:
+        `waitUntil(() => (target('#log').textContent.match(/message:/g) ?? []).length === 2)`,
+      result: true,
+    },
+  ],
+  // `api-invoke-success`, `api-invoke-fail`: a UI method called through the
+  // BTS's `SelectorQuery`, whose `success` and `fail` turn the result green.
+  'api-invoke-success': [
+    { kind: 'selectorColor', selector: '#result', color: PINK },
+    { kind: 'tap' },
+    { kind: 'selectorColor', selector: '#result', color: GREEN },
+  ],
+  'api-invoke-fail': [
+    { kind: 'selectorColor', selector: '#result', color: PINK },
+    { kind: 'tap' },
+    { kind: 'selectorColor', selector: '#result', color: GREEN },
+  ],
 };
 
 const pageScript = String.raw`
@@ -695,15 +1024,30 @@ document.addEventListener('load', (event) => {
 }, true)
 await addEngineFont('Noto Sans SC', '/fonts/NotoSansSC-Regular.woff2')
 await import('/dist/client/index.js')
-window.openCard = (name) => {
+window.openCard = (name, { id = 'view', group, scope } = {}) => {
   const view = document.createElement('${lynxViewTag}')
-  view.id = 'view'
+  view.id = id
+  view.lynxGroupId = group
+  view.lynxGroupScope = scope
   view.url = '/cards/' + name + '.web.bundle'
-  // Nothing is served at the URL the card's frame has.
+  // The handler web-core's end-to-end shell gives every view.
+  view.onNativeModulesCall = (method, data, moduleName) => {
+    if (method === 'fail') throw new Error('the page fails')
+    if (method === 'getColor' && (moduleName === 'bridge' || moduleName === 'CustomModule')) return data.color
+  }
+  if (name === 'basic-lazy-component') {
+    view.browserConfig = { pixelRatio: 3, pixelWidth: 1234 }
+    view.setAttribute('height', 'auto')
+    view.style.height = 'auto'
+  }
+  // Nothing is served at the URL the card's lazy bundle or its frame has.
   view.addEventListener('fetch', (event) => {
     const { pathname } = new URL(event.request.url)
+    fetches.push(pathname)
+    if (pathname.startsWith('/dist/config-lazy-component-')) event.respondWith(lazyBundle.then(() => fetch(pathname.replace('/dist/', '/containers/'))))
     // A nested view's event reaches the listener too.
     if (pathname === '/dist/api-frame-inner.web.bundle') event.respondWith(fetch('/cards/api-frame-inner.web.bundle'))
+    if (pathname.startsWith('/chunks/')) event.respondWith(fetch('/split/' + pathname.split('/').pop()))
   })
   if (name === 'basic-vw-vh-unit') Object.assign(view, { transformVW: true, transformVH: true }).setAttribute('height', 'auto')
   if (name === 'basic-element-image-src') view.resolveResource = (src) => '/resolved/' + src.split('/').pop()
@@ -715,17 +1059,37 @@ window.openCard = (name) => {
     whenRendering(view, () => {
       view.updateData({ mockData: 'updatedData' })
       view.updateGlobalProps({ early: true })
+      view.sendGlobalEvent('early', [])
       view.updateI18nResources([i18n('de', 'hallo')], i18n('de').options)
     })
     view.addEventListener('fetch', (event) => event.respondWith(new Promise((resolve) => setTimeout(resolve, 100)).then(() => fetch(event.request))))
   }
   view.initI18nResources = [i18n('en', 'hello')]
+  if (name === 'api-nativemodules-call') {
+    view.nativeModulesMap = {
+      CustomModule: module("export default (modules, call) => ({ async getColor(data, callback) { callback(await call('getColor', data)) } })"),
+      Probe: module("export default (modules, call, context) => { self.probe = { modules, call, initData: context.initData, events: [] }; context.setEventHandler((data) => self.probe.events.push(data)) }"),
+    }
+    view.napiModulesMap = {
+      echo: module("export default (modules, call, listen) => ({ call, heard: new Promise(listen) })"),
+    }
+    view.onNapiModulesCall = (method, data, moduleName, element, dispatch) => {
+      setTimeout(() => dispatch('dispatched'), 0)
+      const buffer = new ArrayBuffer(4)
+      return { data: { method, data, moduleName, own: element === view, buffer }, transfer: [buffer] }
+    }
+    view.nativeModulesInitData = { Probe: { when: new Date(0) } }
+    whenRendering(view, () => view.sendNativeModuleEvent('Probe', 'early'))
+  }
   document.body.append(view)
   return true
 }
+const module = (text) => URL.createObjectURL(new Blob([text], { type: 'text/javascript' }))
 // The instance exists once its card is fetched.
 const whenRendering = (view, run) => view.addEventListener('fetch', () => setTimeout(run, 0), { once: true })
 window.i18n = (locale, text) => ({ options: { locale, channel: '1', fallback_url: '' }, resource: { text } })
+window.fetches = []
+const lazyBundle = new Promise((resolve) => { window.answerLazyBundle = resolve })
 window.heightOf = (element) => element?.getBoundingClientRect().height ?? -1
 // Whether \`holds\` comes to hold of the shadow root of the card's one frame.
 window.inFrame = async (holds) => {
@@ -863,21 +1227,56 @@ ${ENGINE_TAP}
 </script>
 </body></html>`;
 
+interface WorkerTarget {
+  url: string;
+  sessionId: string;
+  detached: boolean;
+}
+
+const workers: WorkerTarget[] = [];
+/** The BTS Workers started since the first `from` Workers. */
+const backgroundsSince = (from: number): WorkerTarget[] =>
+  workers.slice(from).filter((worker) =>
+    worker.url.includes('/dist/background/')
+  );
 /** What the cards' scripts logged, one line per call, for the card being run. */
 let logs: string[] = [];
+/** The first line of what each Worker threw and nothing caught, for the group's cards. */
+let uncaught: string[] = [];
+/** The own properties the console previews of every object logged, one record per object argument. */
+let loggedObjects: Record<string, string | undefined>[] = [];
 
 function watchWorkers(event: DevToolsEvent): void {
   if (event.method === 'Target.attachedToTarget') {
     const info = event.params['targetInfo'] as { type: string; url: string };
     const sessionId = event.params['sessionId'] as string;
-    if (info.type !== 'worker') return;
+    // The decode worker is the document's and no card's.
+    if (info.type !== 'worker' || info.url.includes('/dist/decode-worker/')) {
+      return;
+    }
+    workers.push({ url: info.url, sessionId, detached: false });
     // A view that is removed at once may have ended it already.
     session.send('Runtime.enable', {}, sessionId).catch(() => {});
+  } else if (event.method === 'Target.detachedFromTarget') {
+    const sessionId = event.params['sessionId'] as string;
+    for (const worker of workers) {
+      if (worker.sessionId === sessionId) worker.detached = true;
+    }
   } else if (event.method === 'Runtime.consoleAPICalled') {
     const args = event.params['args'] as {
       value?: unknown;
       description?: string;
+      preview?: { properties: { name: string; value?: string }[] };
     }[];
+    for (const { preview } of args) {
+      if (preview !== undefined) {
+        loggedObjects.push(
+          Object.fromEntries(
+            preview.properties.map(({ name, value }) => [name, value]),
+          ),
+        );
+      }
+    }
     const line = args.map((arg) => String(arg.value ?? arg.description)).join(
       ' ',
     );
@@ -892,6 +1291,7 @@ function watchWorkers(event: DevToolsEvent): void {
       exception?: { description?: string };
       text?: string;
     };
+    uncaught.push(details.exception?.description?.split('\n')[0] ?? '');
     console.error(
       `  worker exception: ${
         details.exception?.description ?? details.text ?? ''
@@ -900,17 +1300,17 @@ function watchWorkers(event: DevToolsEvent): void {
   }
 }
 
-/** Presses `at` of `selector`, from its top left corner. */
+/** Presses `at` of `selector`, from its top left corner, its middle without one. */
 async function tap(
   selector: string,
-  at: { x: number; y: number },
+  at?: { x: number; y: number },
 ): Promise<void> {
   const box = await evaluate<{ x: number; y: number } | null>(
     `(() => { const t = target(${
       JSON.stringify(selector)
     }); if (t === null) return null; const r = t.getBoundingClientRect(); const at = ${
-      JSON.stringify(at)
-    }; return { x: r.left + at.x, y: r.top + at.y } })()`,
+      JSON.stringify(at ?? null)
+    } ?? { x: r.width / 2, y: r.height / 2 }; return { x: r.left + at.x, y: r.top + at.y } })()`,
   );
   if (box === null) {
     check(false, `the tap target ${selector} is drawn`);
@@ -930,14 +1330,21 @@ async function tap(
 async function runStep(card: string, step: Step): Promise<void> {
   switch (step.kind) {
     case 'color':
+    case 'selectorColor': {
+      const selector = step.kind === 'color' ? '#target' : step.selector;
+      const element = `target(${JSON.stringify(selector)})`;
       await waitFor(
-        `(() => { const t = target(); return t !== null && getComputedStyle(t).backgroundColor === ${
+        `(() => { const t = ${element}; return t !== null && getComputedStyle(t).backgroundColor === ${
           JSON.stringify(step.color)
         } })()`,
-        `${card}: #target to be ${step.color} (it is ${await evaluate<
+        `${card}: ${selector} to be ${step.color} (it is ${await evaluate<
           string
-        >(`String(target() && getComputedStyle(target()).backgroundColor)`)})`,
+        >(`String(${element} && getComputedStyle(${element}).backgroundColor)`)})`,
       );
+      return;
+    }
+    case 'tap':
+      await tap(step.selector ?? '#target');
       return;
     case 'press':
       await tap(step.selector, step);
@@ -952,6 +1359,22 @@ async function runStep(card: string, step: Step): Promise<void> {
         }, behavior: 'instant' })`,
       );
       return;
+    case 'drag': {
+      const at = await evaluate<{ x: number; y: number }>(
+        `(({ left, top, width, height }) => ({ x: left + width / 2, y: top + height / 4 }))(target(${
+          JSON.stringify(step.selector)
+        }).getBoundingClientRect())`,
+      );
+      await session.send('Emulation.setTouchEmulationEnabled', {
+        enabled: true,
+        maxTouchPoints: 1,
+      });
+      await swipe(at.x, at.y, 0, step.by, 400, 'rest');
+      await session.send('Emulation.setTouchEmulationEnabled', {
+        enabled: false,
+      });
+      return;
+    }
     case 'still': {
       const read = `scrollerOf(${JSON.stringify(step.selector)}).scrollTop`;
       let last = await evaluate<number>(read);
@@ -1019,9 +1442,13 @@ async function runStep(card: string, step: Step): Promise<void> {
       );
       return;
     }
+    case 'eventLog':
     case 'log': {
-      const { text } = step;
-      const count = (): number => logs.filter((line) => line === text).length;
+      const text = step.kind === 'log' ? step.text : step.type;
+      const count = (): number =>
+        step.kind === 'log'
+          ? logs.filter((line) => line === text).length
+          : loggedObjects.filter((object) => object['type'] === text).length;
       const deadline = Date.now() + 5000;
       while (count() < step.count && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 20));
@@ -1045,6 +1472,28 @@ async function runStep(card: string, step: Step): Promise<void> {
       );
       return;
     }
+    case 'logObject': {
+      const logged = (): boolean =>
+        loggedObjects.some((object) => object[step.property] === step.value);
+      const deadline = Date.now() + 5000;
+      while (!logged() && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      check(
+        logged(),
+        `${card}: an object whose ${step.property} is ${step.value} is logged as an object: ${
+          JSON.stringify(loggedObjects)
+        }`,
+      );
+      return;
+    }
+    case 'globalEvent':
+      await evaluate(
+        `document.getElementById('view').sendGlobalEvent(${
+          JSON.stringify(step.name)
+        }, ${JSON.stringify(step.params)})`,
+      );
+      return;
     case 'text':
       await waitFor(
         `charactersOf(document.getElementById('view')?.shadowRoot).replace(/\\s+/g, ' ').includes(${
@@ -1090,6 +1539,285 @@ async function runStep(card: string, step: Step): Promise<void> {
       return;
     }
   }
+}
+
+/** The host of an `auto` height follows the page when the component replaces its fallback, after the first screen. */
+const GROWTH = 'the host to grow to the 100 px of the lazy component';
+
+const KNOWN = new Map([
+  [
+    `timed out waiting for ${GROWTH}`,
+    'basic-lazy-component: its background script reads __sectionMap, which web-core\'s Worker does not give a lazy component of this engine version; the rest of this card is not checked',
+  ],
+]);
+
+async function checkGrowth(): Promise<boolean> {
+  const before = await evaluate<{ host: number; fallback: number }>(
+    `({ host: heightOf(document.getElementById('view')), fallback: heightOf(target('#fallback')) })`,
+  );
+  check(
+    before.fallback > 0 && before.host > 0 && before.host < 100,
+    `the host is as tall as the fallback: ${JSON.stringify(before)}`,
+  );
+  await evaluate(`void answerLazyBundle()`);
+  return await waitFor(
+    `heightOf(document.getElementById('view')) === 100`,
+    GROWTH,
+  );
+}
+
+/** Evaluates in one of a card's two realms. */
+type Evaluate = <T>(expression: string) => Promise<T>;
+
+interface BundleInfo {
+  url: string;
+  code: number;
+  error_msg: string;
+}
+
+/** What the realms of `basic-lazy-component`'s view answer once its component is drawn. */
+async function checkLoads(): Promise<void> {
+  const fetched = await evaluate<string[]>('fetches');
+  check(
+    JSON.stringify(fetched.slice(-2))
+      === JSON.stringify([
+        '/cards/basic-lazy-component.web.bundle',
+        `/dist/${LAZY}`,
+      ]),
+    `the fetch event fires once for the card and once for its lazy bundle: ${
+      JSON.stringify(fetched)
+    }`,
+  );
+
+  const info = await inEngine<{ system: Record<string, unknown> }>(
+    `({ system: { ratio: lynx.SystemInfo.pixelRatio, width: lynx.SystemInfo.pixelWidth, height: lynx.SystemInfo.pixelHeight } })`,
+  );
+  check(
+    info.system['ratio'] === 3 && info.system['width'] === 1234
+      && Number(info.system['height']) > 0,
+    `SystemInfo reports browserConfig over the measured screen: ${
+      JSON.stringify(info.system)
+    }`,
+  );
+  const width = await evaluate<number>(
+    `target('#target1').getBoundingClientRect().width`,
+  );
+  check(
+    width === 100,
+    `browserConfig's pixelRatio does not reach layout: a 100px box is ${
+      String(width)
+    } px wide`,
+  );
+
+  const waited = await inEngine<
+    { first: BundleInfo; later: BundleInfo; repeat: string[]; elapsed: number }
+  >(
+    `(async () => {
+      const url = '/containers/config-lazy-component-css.web.bundle'
+      const handle = lynx.fetchBundle(url)
+      const began = performance.now()
+      const first = handle.wait(5)
+      const elapsed = performance.now() - began
+      const later = await new Promise((resolve) => handle.then(resolve))
+      const repeat = []
+      lynx.fetchBundle(url).then((info) => repeat.push('callback ' + info.code))
+      repeat.push('returned')
+      return { first, later, repeat, elapsed }
+    })()`,
+  );
+  check(
+    waited.first.code === -2
+      && waited.first.error_msg
+        === `ResponsePromise wait timeout after 5 seconds for url: ${waited.first.url}`
+      && waited.elapsed < 1000,
+    `a wait on a pending bundle answers the timeout record at once: ${
+      JSON.stringify(waited)
+    }`,
+  );
+  check(
+    waited.later.code === 0,
+    `the bundle a wait gave up on still settles: ${
+      JSON.stringify(waited.later)
+    }`,
+  );
+  check(
+    waited.repeat.join() === 'callback 0,returned',
+    `a repeat fetch runs its callback inline: ${waited.repeat.join()}`,
+  );
+
+  await checkMissingBundle('lynx', inEngine);
+  await checkCardItself('lynx', 'basic-lazy-component', true, inEngine);
+}
+
+/** A card that fetches its own URL is answered with no request; `inline` is a main-thread script's, whose handle has `wait` and runs a callback in the call. */
+async function checkCardItself(
+  lynx: string,
+  card: string,
+  inline: boolean,
+  run: Evaluate,
+): Promise<void> {
+  const before = await evaluate<number>('fetches.length');
+  const own = await run<{ waited: number; events: string[] }>(
+    `(async () => {
+      const url = '/cards/${card}.web.bundle'
+      const events = []
+      const own = ${lynx}.fetchBundle(url)
+      const waited = ${inline ? 'own.wait(5).code' : '(await own).code'}
+      const settled = new Promise((resolve) => ${lynx}.fetchBundle(url).then((info) => { events.push('callback ' + info.code); resolve() }))
+      events.push('returned')
+      await settled
+      return { waited, events }
+    })()`,
+  );
+  const events = inline ? 'callback 0,returned' : 'returned,callback 0';
+  check(
+    own.waited === 0 && own.events.join() === events,
+    `${card}: its own URL is answered at once: ${JSON.stringify(own)}`,
+  );
+  check(
+    (await evaluate<number>('fetches.length')) === before,
+    `${card}: fetching its own URL fires no fetch event`,
+  );
+}
+
+async function checkMissingBundle(lynx: string, run: Evaluate): Promise<void> {
+  const failed = await run<BundleInfo & { errorMsg?: string }>(
+    `new Promise((resolve) => ${lynx}.fetchBundle('/containers/none.web.bundle').then(resolve))`,
+  );
+  // The background script reads the record of web-core's Worker, which spells it in another way.
+  const reason = failed.error_msg ?? failed.errorMsg ?? '';
+  check(
+    failed.code === -1
+      && reason.endsWith('Failed to fetch template: Not Found'),
+    `a bundle that is not there is code -1 with the reason: ${
+      JSON.stringify(failed)
+    }`,
+  );
+}
+
+/** What the BTS of the split-chunk card answers, through the `lynx` a chunk kept. */
+async function checkScripts(background: WorkerTarget): Promise<void> {
+  const inBackground: Evaluate = (expression) =>
+    evaluate(expression, background.sessionId);
+  await checkMissingBundle('cardLynx', inBackground);
+  await checkCardItself('cardLynx', SPLIT, false, inBackground);
+  const network = await evaluate<boolean>(
+    '[WebSocket, EventSource].every((type) => Function.prototype.toString.call(type).includes("[native code]"))',
+    background.sessionId,
+  );
+  check(
+    network,
+    `WebSocket and EventSource are the browser's own in the BTS Worker`,
+  );
+  const script = await evaluate<{ module: unknown; missing: string }>(
+    `(async () => {
+      const load = (url) => new Promise((resolve, reject) => cardLynx.requireModuleAsync(url, (error, value) => (error ? reject(error) : resolve(value))))
+      const module = await load(self.location.origin + '/chunk.js')
+      const missing = await load(self.location.origin + '/none.js').then(() => 'loaded', (error) => error.message)
+      return { module, missing }
+    })()`,
+    background.sessionId,
+  );
+  check(
+    JSON.stringify(script.module) === '{"answer":42,"navigator":"undefined"}',
+    `a chunk outside every container runs: ${JSON.stringify(script.module)}`,
+  );
+  check(
+    /^Failed to load .*\/none\.js, status: 404$/.test(
+      script.missing,
+    ),
+    `a chunk that is not there names its URL: ${script.missing}`,
+  );
+}
+
+/** The i18n resources of the split-chunk card's view, whose chunk keeps the BTS's `lynx`. */
+async function checkI18n(background: WorkerTarget): Promise<void> {
+  await evaluate(
+    `void (() => {
+      self.i18nHeard = []
+      cardLynx.getApp().GlobalEventEmitter.addListener('onI18nResourceReady', () => i18nHeard.push(cardLynx.getNativeLynx().getI18nResource() ?? null))
+    })()`,
+    background.sessionId,
+  );
+  const look = (locale: string): Promise<unknown> =>
+    inEngine(
+      `_I18nResourceTranslation({ locale: '${locale}', channel: '1', fallback_url: '' })`,
+    );
+  same(
+    await look('en'),
+    { text: 'hello' },
+    'a resource the page gave is answered in the call',
+  );
+  // Heard before the look-up, which another session makes.
+  await evaluate(
+    `void (window.missed = new Promise((resolve) => document.getElementById('view').addEventListener('i18nResourceMissed', (event) => resolve(event.detail), { once: true })))`,
+  );
+  same(
+    await look('fr'),
+    undefined,
+    'a resource the page has not given is undefined',
+  );
+  same(await evaluate('missed'), {
+    locale: 'fr',
+    channel: '1',
+    fallback_url: '',
+  }, 'i18nResourceMissed carries the options');
+  await evaluate(
+    `document.getElementById('view').updateI18nResources([i18n('de', 'hallo'), i18n('fr', 'bonjour')], i18n('fr').options)`,
+  );
+  const heard = 'i18nHeard.map((resource) => resource?.text ?? null).join()';
+  const deadline = Date.now() + 5000;
+  while (
+    (await evaluate<string>(heard, background.sessionId)) !== 'hello,,bonjour'
+    && Date.now() < deadline
+  ) await new Promise((resolve) => setTimeout(resolve, 20));
+  same(
+    await evaluate(heard, background.sessionId),
+    'hello,,bonjour',
+    'the BTS hears each look-up and the update',
+  );
+  same(await look('de'), { text: 'hallo' }, 'an added resource is found');
+}
+
+/** The page's modules in the BTS Worker. */
+async function checkModules(background: WorkerTarget): Promise<void> {
+  await evaluate(
+    `document.getElementById('view').sendNativeModuleEvent('Probe', { late: true })`,
+  );
+  const probe = await evaluate<Record<string, unknown>>(
+    `(async () => {
+      const failed = await probe.call('fail').then(() => 'answered', (reason) => 'rejected with ' + reason)
+      const echo = napiLoaderOnRT0.load('echo')
+      const { buffer, ...napi } = await echo.call('hello', { a: 1 })
+      Object.assign(napi, { bytes: buffer.byteLength, heard: await echo.heard })
+      return { napi, keys: Object.keys(probe.modules).sort(), date: probe.initData.when instanceof Date, events: probe.events, failed }
+    })()`,
+    background.sessionId,
+  );
+  check(
+    JSON.stringify(probe)
+      === JSON.stringify({
+        napi: {
+          method: 'hello',
+          data: { a: 1 },
+          moduleName: 'echo',
+          own: true,
+          bytes: 4,
+          heard: 'dispatched',
+        },
+        keys: [
+          'CustomModule',
+          'IntersectionObserverModule',
+          'LynxExposureModule',
+          'Probe',
+          'bridge',
+        ],
+        date: true,
+        events: ['early', { late: true }],
+        failed: 'rejected with undefined',
+      }),
+    `the BTS Worker builds the page's modules: ${JSON.stringify(probe)}`,
+  );
 }
 
 /** What the main-thread realm hears of UI methods on nodes of its card. */
@@ -1314,6 +2042,16 @@ async function checkAnimations(): Promise<void> {
     'the endless animation runs',
   );
 
+  await tap('#target');
+  await waitFor(
+    `target().getAnimations().some((animation) => animation.effect.getTiming().duration === 1000)`,
+    'the BTS animation of a tap',
+  );
+  await waitFor(
+    `getComputedStyle(target()).transform === 'matrix(1, 0, 0, 1, 100, 0)'`,
+    'the BTS animation to end where it fills',
+  );
+
   await evaluate(`window.held = target().getAnimations()`);
   await inEngine(
     `(() => { const page = __GetPageElement(); __AddInlineStyle(__QuerySelector(page, '#target', {}), 'display', 'none'); __FlushElementTree() })()`,
@@ -1517,6 +2255,151 @@ async function checkBrowserAnimations(): Promise<void> {
   check(Math.max(...steps) < 8, `without a jump: ${JSON.stringify(path)}`);
   await runs('two', 0);
   same(await x('two'), 0, 'and ends where the engine has it');
+}
+
+/**
+ * Two views of the split-chunk card in one group, whose chunks keep each
+ * card's `lynx` and timers: one BTS Worker holds two cards that share only its
+ * global and the shared data, and the first one's end leaves the second
+ * running.
+ */
+async function checkGroup(): Promise<void> {
+  const before = workers.length;
+  const errorsBefore = await evaluate<number>('errorEvents.length');
+  for (const id of ['one', 'two']) {
+    const loadsBefore = await evaluate<number>('loads');
+    await evaluate(
+      `openCard(${JSON.stringify(SPLIT)}, { id: '${id}', group: 7 })`,
+    );
+    if (
+      !(await waitFor(
+        `loads > ${String(loadsBefore)}`,
+        `group: the load event of view ${id}`,
+      ))
+    ) return;
+    const color =
+      `getComputedStyle(document.getElementById('${id}').shadowRoot.querySelector('#target')).backgroundColor`;
+    await waitFor(
+      `${color} === ${JSON.stringify(GREEN)}`,
+      `group: view ${id} is drawn by its app`,
+    );
+  }
+  const ours = workers.slice(before);
+  same(
+    ours.map((worker) => worker.url.includes('/dist/background/')),
+    [true],
+    'group: one Worker, the BTS',
+  );
+  const background = ours[0];
+  if (background === undefined) return;
+  const inWorker = <T>(expression: string): Promise<T> =>
+    evaluate<T>(expression, background.sessionId);
+  same(
+    await inWorker(`(() => {
+      const [a, b] = [...cards.values()]
+      self.ticks = { a: 0, b: 0 }
+      self.heard = []
+      self.order = []
+      void (0, a.setInterval)(() => { ticks.a += 1 }, 5)
+      void (0, b.setInterval)(() => { ticks.b += 1 }, 5)
+      a.lynx.registerSharedDataObserver((change) => heard.push(['a', Object.keys(change)[0]]))
+      b.lynx.registerSharedDataObserver((change) => heard.push(['b', Object.keys(change)[0]]))
+      const value = { shared: true }
+      a.lynx.setSharedData('value', value)
+      return {
+        cards: cards.size,
+        separate: a.lynx.getApp() !== b.lynx.getApp() && a.lynx.getCoreContext() !== b.lynx.getCoreContext(),
+        ids: [a, b].map(({ lynx }) => lynx.getNativeApp().id),
+        same: b.lynx.getSharedData('value') === value,
+        heard,
+        loaders: Object.keys(self).filter((key) => key.startsWith('napiLoaderOnRT')).sort(),
+        nativeConsole: self.nativeConsole === console,
+      }
+    })()`),
+    {
+      cards: 2,
+      separate: true,
+      ids: ['0', '1'],
+      same: true,
+      heard: [['a', 'value'], ['b', 'value']],
+      loaders: ['napiLoaderOnRT0', 'napiLoaderOnRT1'],
+      nativeConsole: true,
+    },
+    'group: two cards, one shared store',
+  );
+
+  // What a card reports reaches its own view; what nothing catches in the Worker reaches no view.
+  await evaluate(`(() => {
+    window.groupErrors = []
+    for (const id of ['one', 'two']) document.getElementById(id).addEventListener('error', (event) => groupErrors.push(id + ': ' + event.detail.error.message))
+  })()`);
+  uncaught = [];
+  await inWorker(`void (() => {
+    const [a, b] = [...cards.values()]
+    void (0, a.setTimeout)(() => { throw new Error('timer') }, 0)
+    b.lynx.queueMicrotask(() => { throw new Error('microtask') })
+    void (0, b.requestAnimationFrame)(() => { throw new Error('frame') })
+    b.lynx.reportError(new Error('reported'))
+    void Promise.reject(new Error('nobody'))
+  })()`);
+  await waitFor(`groupErrors.length >= 1`, 'group: the reported error');
+  await new Promise((resolve) => setTimeout(resolve, LOG_SETTLE_MS));
+  same(
+    (await evaluate<string[]>('groupErrors')).map((line) =>
+      line.split('\n')[0]
+    ),
+    ['two: Error: reported'],
+    'group: a reported error reaches its own view',
+  );
+  same(
+    uncaught.toSorted(),
+    ['Error: frame', 'Error: microtask', 'Error: nobody', 'Error: timer'],
+    'group: the others are the Worker\'s',
+  );
+
+  await evaluate(`document.getElementById('one').remove()`);
+  const gone = Date.now() + 5000;
+  const loaders =
+    `Object.keys(self).filter((key) => key.startsWith('napiLoaderOnRT')).join()`;
+  while (
+    (await inWorker<string>(loaders)) !== 'napiLoaderOnRT1' && Date.now() < gone
+  ) await new Promise((resolve) => setTimeout(resolve, 20));
+  const after = await inWorker<Record<string, unknown>>(`(async () => {
+    const before = { ...ticks }
+    self.heard = []
+    const [a, b] = [...cards.values()]
+    let late = false
+    void (0, a.setTimeout)(() => { late = true }, 0)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    b.lynx.setSharedData('value', 2)
+    return { loaders: ${loaders}, a: ticks.a > before.a, b: ticks.b > before.b, late, heard, value: b.lynx.getSharedData('value') }
+  })()`);
+  same(
+    after,
+    {
+      loaders: 'napiLoaderOnRT1',
+      a: true,
+      b: true,
+      late: true,
+      heard: [['a', 'value'], ['b', 'value']],
+      value: 2,
+    },
+    'group: the timers and the observers of the first card go on, as in web-core, and so does the second',
+  );
+  await evaluate(`document.getElementById('two').remove()`);
+  const ended = Date.now() + 5000;
+  while (ours.some((worker) => !worker.detached) && Date.now() < ended) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  check(
+    ours.every((worker) => worker.detached),
+    'group: the BTS Worker ends with its last card',
+  );
+  same(
+    (await evaluate<number>('errorEvents.length')) - errorsBefore,
+    1,
+    'group: no other error event',
+  );
 }
 
 async function checkLongLists(): Promise<void> {
@@ -1756,10 +2639,12 @@ async function checkWarmUp(): Promise<void> {
 }
 
 async function runCard(card: string, steps: Step[]): Promise<void> {
+  const before = workers.length;
   const errorsBefore = await evaluate<number>('errorEvents.length');
   const loadsBefore = await evaluate<number>('loads');
   const started = Date.now();
   logs = [];
+  loggedObjects = [];
   await evaluate(`openCard(${JSON.stringify(card)})`);
   if (
     !(await waitFor(
@@ -1768,14 +2653,41 @@ async function runCard(card: string, steps: Step[]): Promise<void> {
     ))
   ) return;
   console.log(`${card}: load after ${String(Date.now() - started)} ms`);
+  const ours = (): WorkerTarget[] => backgroundsSince(before);
+  const deadline = Date.now() + 5000;
+  while (ours().length < 1 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  const [background] = ours();
+  check(background !== undefined, `${card}: a BTS Worker runs`);
   const isolation = `[self.crossOriginIsolated, typeof SharedArrayBuffer]`;
   same(
     await inEngineWorker(isolation),
     [false, 'undefined'],
     `${card}: the engine's Worker is not cross-origin isolated and has no SharedArrayBuffer`,
   );
+  if (background !== undefined) {
+    // A Worker is attached before Chrome has filled its global scope.
+    const filled = Date.now() + 5000;
+    while (
+      !(await evaluate<boolean>(
+        `'crossOriginIsolated' in self`,
+        background.sessionId,
+      )) && Date.now() < filled
+    ) await new Promise((resolve) => setTimeout(resolve, 20));
+    same(
+      await evaluate(isolation, background.sessionId),
+      [false, 'undefined'],
+      `${card}: nor is the BTS Worker`,
+    );
+  }
   const engine = await engineRecord();
-  for (const step of steps) await runStep(card, step);
+  const lazy = card === 'basic-lazy-component';
+  // Without its component the card has nothing the rest looks at.
+  if (!lazy || (await checkGrowth())) {
+    for (const step of steps) await runStep(card, step);
+    if (lazy) await checkLoads();
+  }
   if (card === 'api-global-disallowed-vars') {
     const globals = await inEngine<string>(
       '[typeof navigator, typeof postMessage].join()',
@@ -1799,27 +2711,246 @@ async function runCard(card: string, steps: Step[]): Promise<void> {
       'global props given before the card started are the card\'s',
     );
   }
+  if (card === OVERLAY) await checkOverlay();
+  if (card === MODULES && background !== undefined) {
+    await checkModules(background);
+  }
   if (card === ANIMATION_EVENT) await checkAnimationEvent();
   if (card === ANIMATION) await checkBrowserAnimations();
   if (card === ANIMATE) await checkAnimations();
   if (card === INVOKE) await checkMethods();
+  if (card === SPLIT && background !== undefined) {
+    await checkScripts(background);
+  }
+  if (card === SPLIT && background !== undefined) await checkI18n(background);
   const errors = await evaluate<string[]>(
     `errorEvents.slice(${String(errorsBefore)})`,
   );
   check(errors.length === 0, `${card}: no error event: ${errors.join('; ')}`);
   await evaluate(`document.getElementById('view').remove()`);
   const ended = Date.now() + 5000;
-  const freed = (): Promise<number> => inEngineWorker(`${engine}.freed`);
-  while ((await freed()) === 0 && Date.now() < ended) {
+  while (ours().some((worker) => !worker.detached) && Date.now() < ended) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  same(
-    await freed(),
-    1,
-    `${card}: the engine is freed when the view is removed`,
+  check(
+    ours().length > 0 && ours().every((worker) => worker.detached)
+      && (await inEngineWorker<number>(`${engine}.freed`)) === 1,
+    `${card}: the BTS Workers end and the engine is freed when the view is removed: ${
+      JSON.stringify(ours().map((w) => [w.url, w.detached]))
+    }`,
   );
 }
 
+type Box = [left: number, top: number, width: number, height: number];
+
+/**
+ * A view of 200 by 300 px in a scroller of a page that scrolls: the open
+ * overlay has the view's rectangle there, after both scrolled and after the
+ * view was resized; what lies outside the view, over it or beside it, is
+ * neither covered nor blocked.
+ */
+async function checkOverlay(): Promise<void> {
+  await evaluate(`(() => {
+    document.getElementById('view').removeAttribute('id')
+    const stage = document.createElement('div')
+    stage.id = 'stage'
+    stage.innerHTML = '<div id="frame" style="position: absolute; left: 60px; top: 90px; width: 260px; height: 400px; overflow: scroll"><div id="filler" style="height: 1500px"></div></div>' +
+      '<button id="outside" style="position: absolute; left: 400px; top: 200px; width: 60px; height: 30px"></button><div style="height: 3000px"></div>'
+    document.body.append(stage)
+    window.outsideClicks = 0
+    outside.onclick = () => { outsideClicks += 1 }
+    openCard(${JSON.stringify(OVERLAY)})
+    const view = document.getElementById('view')
+    Object.assign(view.style, { left: '20px', top: '50px', width: '200px', height: '300px' })
+    frame.append(view)
+  })()`);
+  const box = (of: string): string =>
+    `(({ left, top, width, height }) => [left, top, width, height])(${of}.getBoundingClientRect())`;
+  const covers = async (state: string): Promise<void> => {
+    const equal = `JSON.stringify(${
+      box(`document.getElementById('view')`)
+    }) === JSON.stringify(${box(`target('#full')`)})`;
+    await waitFor(
+      equal,
+      `${state}: the overlay's child has the view's rectangle`,
+    );
+    const [view, full, corner] = await evaluate<[Box, Box, Box]>(
+      `[${box(`document.getElementById('view')`)}, ${box(`target('#full')`)}, ${
+        box(`target('#corner')`)
+      }]`,
+    );
+    console.log(
+      `${OVERLAY}, ${state}: view ${JSON.stringify(view)}, child ${
+        JSON.stringify(full)
+      }, corner ${JSON.stringify(corner)}`,
+    );
+    same(
+      corner,
+      [view[0] + view[2] - 20, view[1] + view[3] - 20, 20, 20],
+      `${state}: the corner is at the view's right and bottom edge`,
+    );
+  };
+  const clickAt = async (x: number, y: number): Promise<void> => {
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+      await session.send('Input.dispatchMouseEvent', {
+        type,
+        x,
+        y,
+        button: 'left',
+        clickCount: 1,
+      });
+    }
+  };
+  const logged = (text: string): Promise<boolean> =>
+    waitFor(
+      `charactersOf(target('#log')).trim() === ${JSON.stringify(text)}`,
+      `the card's log is "${text}"`,
+    );
+  if (
+    !(await waitFor(`target('#open') !== null`, 'the overlay card is drawn'))
+  ) return;
+  await tap('#open');
+  await logged('show');
+  await covers('at first');
+  const at =
+    `(x, y) => { const v = document.getElementById('view').getBoundingClientRect(); return document.elementFromPoint(v.x + x, v.y + y)?.id }`;
+  same(
+    await evaluate(
+      `[[-5, 10], [205, 10], [5, 10], [195, 290]].map(([x, y]) => (${at})(x, y))`,
+    ),
+    ['filler', 'filler', 'view', 'view'],
+    'only the view is covered',
+  );
+  await clickAt(430, 215);
+  same(
+    await evaluate('outsideClicks'),
+    1,
+    'a button outside the view takes a click',
+  );
+  await evaluate(`outside.focus()`);
+  same(
+    await evaluate('document.activeElement.id'),
+    'outside',
+    'and takes the focus',
+  );
+  same(
+    await evaluate(`target('[part="page"]').inert`),
+    true,
+    'the rest of the view is inert under the overlay',
+  );
+  await tap('#below');
+  await logged('show full');
+  await session.send('Input.dispatchMouseEvent', {
+    type: 'mouseWheel',
+    x: 180,
+    y: 250,
+    deltaX: 0,
+    deltaY: 60,
+  });
+  await new Promise((resolve) => setTimeout(resolve, STILL_MS));
+  same(
+    await evaluate('[frame.scrollTop, scrollY]'),
+    [0, 0],
+    'a wheel over the overlay does not scroll the page',
+  );
+  await evaluate(`(frame.scrollTop = 30, scrollTo(0, 40))`);
+  await covers('scrolled');
+  await evaluate(`frame.scrollTop = 200`);
+  await covers('half scrolled out');
+  same(
+    await evaluate(`document.elementFromPoint(180, 40)?.id !== 'view'`),
+    true,
+    'the overlay is clipped with the view by the scroller around it',
+  );
+  await evaluate(
+    `(frame.scrollTop = 0, scrollTo(0, 0), Object.assign(document.getElementById('view').style, { width: '150px', height: '240px' }), 0)`,
+  );
+  await covers('resized');
+  await tap('#corner');
+  await logged('show full dismiss');
+  same(await evaluate(`[target('#full'), target('[part="page"]').inert]`), [
+    null,
+    false,
+  ], 'a dismissed overlay is not drawn');
+  await tap('#open-through');
+  await waitFor(
+    `target('#small')?.offsetHeight === 30`,
+    'the second overlay is shown',
+  );
+  await tap('#below');
+  await logged('show full dismiss below');
+  await tap('#small');
+  await waitFor(
+    `target('#small') === null`,
+    'its box took the tap that closes it',
+  );
+  await evaluate(`document.getElementById('stage').remove()`);
+  await checkOverlayOfPageHeight();
+  await evaluate(`document.querySelector('${lynxViewTag}').id = 'view'`);
+}
+
+/** In a view of automatic height the open overlay is as tall as the page, also after the page grew. */
+async function checkOverlayOfPageHeight(): Promise<void> {
+  await evaluate(`(() => {
+    openCard(${JSON.stringify(OVERLAY)})
+    const view = document.getElementById('view')
+    view.setAttribute('height', 'auto')
+    Object.assign(view.style, { position: 'absolute', left: '20px', top: '50px', width: '200px', height: 'auto' })
+  })()`);
+  const covers = async (state: string): Promise<number> => {
+    const box = (of: string): string =>
+      `(({ left, top, width, height }) => [left, top, width, height])(${of}.getBoundingClientRect())`;
+    const [view, full, corner] = [
+      `document.getElementById('view')`,
+      `target('#full')`,
+      `target('#corner')`,
+    ].map(box);
+    await waitFor(
+      `JSON.stringify(${view}) === JSON.stringify(${full})`,
+      `${state}: the overlay's child has the view's rectangle`,
+    );
+    const [at, drawn] = await evaluate<[Box, Box]>(`[${view}, ${corner}]`);
+    console.log(
+      `${OVERLAY}, ${state}: view ${JSON.stringify(at)}, corner ${
+        JSON.stringify(drawn)
+      }`,
+    );
+    same(
+      drawn,
+      [at[0] + at[2] - 20, at[1] + at[3] - 20, 20, 20],
+      `${state}: the corner is at the page's right and bottom edge`,
+    );
+    return at[3];
+  };
+  if (
+    !(await waitFor(
+      `target('#open')?.offsetHeight > 0`,
+      'the overlay card of automatic height is drawn',
+    ))
+  ) return;
+  await tap('#open');
+  await waitFor(
+    `target('#log')?.textContent.trim() === 'show'`,
+    'its overlay is shown',
+  );
+  const before = await covers('automatic height');
+  check(
+    before > 100 && before < 400,
+    `the page is shorter than the window: ${String(before)}`,
+  );
+  await evaluate(`target('#full').click()`);
+  await evaluate(`(document.getElementById('view').style.width = '30px', 0)`);
+  await waitFor(
+    `document.getElementById('view').offsetHeight > ${String(before)}`,
+    'the page grew',
+  );
+  await covers('automatic height, grown');
+  await tap('#corner');
+  await waitFor(`target('#full') === null`, 'a tap on the corner closes it');
+  await evaluate(`document.getElementById('view').remove()`);
+}
+
+/** A card's file: a split-chunk card has a directory of its own, beside its chunks. */
 function cardFile(name: string): string {
   if (OWN.has(name)) {
     return path.resolve(
@@ -1827,13 +2958,13 @@ function cardFile(name: string): string {
       `../web-core-wasm-fixtures/dist/${name}/${name}.web-${name}.bundle`,
     );
   }
-  return path.join(cards, `${name}.web.bundle`);
+  return path.join(cards, name === SPLIT ? SPLIT : '', `${name}.web.bundle`);
 }
 
 const only = argument('--card');
 const selected: [string, Step[]][] = only === undefined
   ? Object.entries(CARDS)
-  : only === 'warm-up' || only === LONG_LIST
+  : only === 'group' || only === 'warm-up' || only === LONG_LIST
   ? []
   : [[only, CARDS[only] ?? []]];
 for (const [name] of selected) {
@@ -1849,20 +2980,53 @@ await runCheckPage({
   needs: [
     'client/index.js',
     'engine-worker/index.js',
+    'background/index.js',
     'engine/web_core_wasm.js',
     'engine/web_core_wasm_bg.wasm',
   ],
   html: page,
+  ...(selected.some(([name]) => name === 'basic-lazy-component')
+    ? { known: KNOWN }
+    : {}),
   metrics: { width: 800, height: 800 },
-  serve(url) {
+  serve(url, headers) {
     const font = webFont(url);
     if (font !== undefined) return font;
+    if (url.pathname === '/media/frame.html') {
+      return {
+        text:
+          `<!doctype html><script>parent.postMessage('hello from the frame', '*')</script>`,
+        type: 'text/html; charset=utf-8',
+      };
+    }
+    if (url.pathname === '/media/tone.wav') {
+      return { text: wav(0.3), type: 'audio/wav' };
+    }
+    if (
+      url.pathname === '/media/picture.svg'
+      || url.pathname === '/media/placeholder.svg'
+    ) {
+      return {
+        text:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="30"><rect width="60" height="30"/></svg>',
+        type: 'image/svg+xml',
+      };
+    }
     if (url.pathname === '/warm-up') {
       return { text: warmUpPage, type: 'text/html; charset=utf-8' };
     }
     if (url.pathname === CARD_FONT) {
       fontRequests.push(url.pathname);
       return webFont(new URL('/fonts/PressStart2P-Regular.ttf', url));
+    }
+    if (url.pathname === '/chunk.js') {
+      return {
+        text: 'module.exports = { answer: 42, navigator: typeof navigator }',
+        type: 'text/javascript; charset=utf-8',
+      };
+    }
+    if (/^\/containers\/[a-z-]+\.web\.bundle$/.test(url.pathname)) {
+      return { file: path.join(cards, url.pathname) };
     }
     if (url.pathname === `/cards/${LONG_LIST}.web.bundle`) {
       return { text: longListCard(false), type: 'application/octet-stream' };
@@ -1890,7 +3054,32 @@ await runCheckPage({
         type: 'application/octet-stream',
       };
     }
+    if (card === SPLIT) {
+      const named =
+        /file:\/\/\/[^"']*?config-splitchunk-split-by-experience\//g;
+      return {
+        text: Buffer.from(
+          readFileSync(cardFile(card), 'latin1').replace(
+            named,
+            (from) =>
+              `http://${String(headers.host)}/chunks/`.padEnd(from.length, '/'),
+          ),
+          'latin1',
+        ),
+        type: 'application/octet-stream',
+      };
+    }
     if (card !== undefined) return { file: cardFile(card) };
+    const chunk = /^\/split\/([\w.-]+\.js)$/.exec(url.pathname)?.[1];
+    if (chunk !== undefined) {
+      return {
+        text:
+          `self.cardLynx = lynx;(self.cards ??= new Map()).set(lynx, { lynx, setTimeout, setInterval, requestAnimationFrame });${
+            readFileSync(path.join(cards, SPLIT, chunk), 'utf8')
+          }`,
+        type: 'text/javascript; charset=utf-8',
+      };
+    }
     return undefined;
   },
   async prepare() {
@@ -1905,6 +3094,7 @@ await runCheckPage({
       'the page is not cross-origin isolated',
     );
     for (const [name, steps] of selected) await runCard(name, steps);
+    if (only === undefined || only === 'group') await checkGroup();
     if (only === undefined || only === LONG_LIST) await checkLongLists();
     if (only === undefined || only === 'warm-up') await checkWarmUp();
   },

@@ -23,6 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  check,
   evaluate,
   lynxViewTag,
   mouse,
@@ -272,6 +273,60 @@ async function withPicture(): Promise<void> {
   );
 }
 
+/** The events `#heard` hears, which are the browser's own whatever the states ask for. */
+async function withListeners(): Promise<void> {
+  const [heard, second] = [await middle('heard'), await middle('second')];
+  const log = async (expected: string, what: string): Promise<void> => {
+    await waitFor(
+      `target('log').textContent.replaceAll('\\n', '').trim() === '${expected}'`,
+      `${what}: ${expected}`,
+      3000,
+    );
+    await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+    same(
+      await evaluate<string>(
+        `target('log').textContent.replaceAll('\\n', '').trim()`,
+      ),
+      expected,
+      what,
+    );
+  };
+  await evaluate(`target('listen').click()`);
+  await waitFor(
+    `getComputedStyle(target('listen')).backgroundColor === 'rgb(0, 0, 255)'`,
+    'the box to listen',
+  );
+  await mouse('mouseMoved', heard);
+  await mouse('mousePressed', heard);
+  await expectState(['heard'], ['heard'], 'a press on a box with listeners');
+  await mouse('mouseReleased', heard);
+  await log('over down up', 'a click on it');
+  const crossed = await during(async () => {
+    await mouse('mouseMoved', second);
+    await log('over down up out', 'the mouse out of it');
+  });
+  same(
+    crossed.posted,
+    [['pointerout', true], ['pointerover', true]],
+    'both events of the crossing are reported',
+  );
+  check(
+    crossed.records.every(({ hovered }) => hovered.length === 1),
+    `a flush of the crossing hovers one box: ${
+      JSON.stringify(crossed.records)
+    }`,
+  );
+  await mouse('mouseMoved', heard);
+  await mouse('mousePressed', heard);
+  await mouse('mouseMoved', OUTSIDE, true);
+  await mouse('mouseReleased', OUTSIDE);
+  await expectState([], [], 'its press released outside the view');
+  await log(
+    'over down up out over down out',
+    'a release outside the view is not heard',
+  );
+}
+
 async function withTouch(): Promise<void> {
   await session.send('Emulation.setTouchEmulationEnabled', {
     enabled: true,
@@ -323,6 +378,7 @@ async function run(): Promise<void> {
   );
   await withMouse();
   await withPicture();
+  await withListeners();
   await withTouch();
   same(await evaluate<string[]>('errors'), [], 'no error event');
 

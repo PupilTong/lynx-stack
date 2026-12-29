@@ -782,7 +782,7 @@ async function run(): Promise<void> {
     await evaluate(
       `workerUrls.map((url) => /\\/dist\\/([\\w-]+)\\//.exec(url)[1]).sort()`,
     ),
-    ['decode-worker', 'engine-worker'],
+    ['background', 'decode-worker', 'engine-worker'],
     'the Workers are the BTS, the decode worker and the engine\'s',
   );
   check(
@@ -911,6 +911,10 @@ async function run(): Promise<void> {
   await evaluate(
     `(() => { elementOf(a, 0, 'list').element.scrollTop = 50 })()`,
   );
+  await waitFor(
+    `elementOf(a, 0, 'list').element.id === 'scroll 50'`,
+    'the bindscroll of the list',
+  );
   await evaluate(`settle(50)`);
   const rowAfter = await rectOf('a', 0, 'row');
   a = await record(0);
@@ -946,9 +950,9 @@ async function run(): Promise<void> {
     'no scroll event is sent beside the offset: the listener heard the component of the scroll-view',
   );
   same(
-    a.flushes.length,
-    scrollFlushes,
-    'adopting the offset sends nothing back',
+    a.flushes.slice(scrollFlushes).map((f) => [...new Set(f.kinds)]),
+    [['set-attribute', 'finish']],
+    'adopting the offset sends nothing back; the one flush is the attribute the listener wrote from the detail',
   );
   const fixedAfterScroll = await evaluate<Rect>(
     `(() => { const fixed = [...pairs(a, records[0].engine)].find(({ id }) => (records[0].engine.nodes[id].layout.flags & 1) !== 0); const r = fixed.element.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height } })()`,
@@ -1004,14 +1008,23 @@ async function run(): Promise<void> {
   );
   await evaluate(`window.scrollTo(0, 0)`);
   await evaluate(`(() => { elementOf(a, 0, 'list').element.scrollTop = 0 })()`);
+  await waitFor(
+    `elementOf(a, 0, 'list').element.id !== 'scroll 50'`,
+    'the bindscroll of the list scrolled back',
+  );
   await evaluate(`settle(50)`);
 
-  // A tap.
+  // A tap changes the text and the button, and only that.
   const badge = await rectOf('a', 0, 'badge');
+  const flushesBefore = (await record(0)).flushes.length;
   // At a whole pixel: Chrome rounds the position of a `click` event.
   const tapX = Math.round(badge.left + badge.width / 2);
   const tapY = Math.round(badge.top + badge.height / 2);
   await click(tapX, tapY);
+  await waitFor(
+    `records[0].flushes.length === ${String(flushesBefore + 1)}`,
+    'the flush after a tap',
+  );
   a = await record(0);
   const tap = a.sent.findLast((m) => m.type === 'event');
   same(
@@ -1035,6 +1048,29 @@ async function run(): Promise<void> {
     }],
     'a tap carries its point from the view, the viewport and the document',
   );
+  same(
+    [...new Set(a.flushes.at(-1)?.kinds)],
+    ['set-attribute', 'set-style', 'set-text', 'finish'],
+    'the tap flush carries the class, the button colour and the text',
+  );
+  await evaluate(`settle(50)`);
+  const tapped = await evaluate<{ lines: string[]; errors: string[] }>(
+    `compareText(a, 0)`,
+  );
+  check(
+    tapped.lines[0]?.startsWith('Tapped') === true
+      && tapped.errors.length === 0,
+    `the tap replaced the first word: ${JSON.stringify(tapped)}`,
+  );
+  same(
+    await evaluate(
+      `getComputedStyle(elementOf(a, 0, 'button').element).backgroundColor`,
+    ),
+    'rgb(204, 51, 85)',
+    'the button takes its active colour',
+  );
+  await compareTree('a', 0, 'after the tap');
+
   // A click on something no listener hears is reported and changes nothing.
   const picture = await rectOf('a', 0, 'picture');
   const sentBefore = (await record(0)).sent.length;
@@ -1083,7 +1119,8 @@ async function run(): Promise<void> {
     }`,
   );
 
-  // A key pressed with nothing in the view focused.
+  // A key pressed with nothing in the view focused reaches the global
+  // listener, with the KeyboardEvent members.
   for (const type of ['rawKeyDown', 'keyUp']) {
     await session.send('Input.dispatchKeyEvent', {
       type,
@@ -1093,6 +1130,15 @@ async function run(): Promise<void> {
       modifiers: 8,
     });
   }
+  await waitFor(
+    `elementOf(a, 0, 'card').element.id.split('|')[0] === 'Q KeyQ true'`,
+    'the global keydown listener',
+  );
+  same(
+    await evaluate(`elementOf(a, 0, 'card').element.id.split('|')[0]`),
+    'Q KeyQ true',
+    'a keydown carries key, code and shiftKey',
+  );
   a = await record(0);
   const key = a.sent.findLast((m) =>
     m.type === 'event' && m['name'] === 'keydown'
@@ -1115,6 +1161,10 @@ async function run(): Promise<void> {
     deltaX: 0,
     deltaY: 30,
   });
+  await waitFor(
+    `elementOf(a, 0, 'card').element.id.split('|')[1] === 'wheel 30'`,
+    'the bindwheel listener',
+  );
   a = await record(0);
   const wheel = a.sent.findLast((m) =>
     m.type === 'event' && m['name'] === 'wheel'
@@ -1131,6 +1181,11 @@ async function run(): Promise<void> {
     'a wheel event carries its position against the view (read when the listener runs, before the document scrolls by it) and its delta',
   );
   await evaluate(`window.scrollTo(0, 0)`);
+  same(
+    await evaluate(`elementOf(a, 0, 'card').element.id.split('|')[1]`),
+    'wheel 30',
+    'a wheel event carries its type and delta',
+  );
 
   // Resize.
   await evaluate(`a.style.width = '500px'`);

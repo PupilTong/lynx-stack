@@ -37,6 +37,8 @@ import {
   check,
   evaluate,
   lynxViewTag,
+  mouse,
+  type Point,
   runCheckPage,
   same,
   session,
@@ -612,6 +614,10 @@ async function bothRuntimes(): Promise<void> {
       [x, 0, 100, 100, 'rgb(255, 192, 203)'],
       `with both clients in the page, <${tag}> shows its card`,
     );
+    const at: Point = { x: x + 50, y: 50 };
+    await mouse('mousePressed', at);
+    await mouse('mouseReleased', at);
+    await waitFor(color('rgb(0, 128, 0)'), `the tap on the card of <${tag}>`);
   }
   same(
     await evaluate(

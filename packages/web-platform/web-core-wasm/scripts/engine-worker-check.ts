@@ -14,8 +14,8 @@
 // Every case ends with no view, no background Worker and no live engine.
 // Checked:
 //
-// - First screens in one Worker, with no `<iframe>`; three views of one task have
-//   one instance.
+// - First screens, what a background script and a tap change, in one Worker, with
+//   no `<iframe>`; three views of one task have one instance.
 // - The names of a card, which no other card sees, and what it replaces.
 // - A relative URL a card fetches, against the document's base URL.
 // - Errors: of an entry, a promise, a timer, with the release of their moment; a
@@ -43,10 +43,18 @@
 //   told, and that the removal of the outer view ends both.
 // - What an inspector reads of the engine (`src/binding/inspect.rs`), and its
 //   edits (`CardRequests`), drawn without a flush of the card's.
-// - A lazy component is fetched and installed once, and drawn with its style sheet.
+// - What a card's two scripts tell each other is on no channel of the page. What
+//   needs the element is asked of the page and answered, and what the element
+//   sends the background script comes in the order of its calls. Queries are
+//   answered in their order.
+// - A lazy component both scripts ask for is fetched and installed once, and
+//   drawn with its style sheet.
 // - `mainThreadModules`: read at the first line of a card, by default export and
 //   by namespace; one that cannot be imported is one error; a map assigned later;
 //   a module two views share.
+// - Two frames with a background Worker in common, the page's and a
+//   `SharedWorker`: a frame that is removed ends its card there, and the other
+//   card goes on, its animation frames from the engine's Worker.
 // - A Worker that cannot be loaded is the error of the view that needs it, and
 //   the next view starts another.
 
@@ -104,9 +112,12 @@ function encodeXml(xml: string): Uint8Array {
   return encoded.buffer;
 }
 
-function encode(main: string): Uint8Array {
+function encode(main: string, background = ''): Uint8Array {
+  const script = background === ''
+    ? ''
+    : `<script thread="background">${background}</script>`;
   return encodeXml(
-    `<lynx engine-version="4.2"><script thread="main">${main}</script></lynx>`,
+    `<lynx engine-version="4.2"><script thread="main">${main}</script>${script}</lynx>`,
   );
 }
 
@@ -146,12 +157,20 @@ globalThis.atStart = {
   receiver: typeof this,
 }
 globalThis.props = () => __globalProps
+lynx.getJSContext().addEventListener('props', ({ data }) => { globalThis.backgroundProps = data })
 const createView = __CreateView
 globalThis.created = 0
 globalThis.__CreateView = (...values) => { created += 1; return createView(...values) }
 globalThis.renderPage = () => {
   const page = __CreatePage('0', 0)
   __AppendElement(page, __CreateView(0))
+}
+`,
+  `
+const app = lynx.getApp()
+app.updateGlobalProps = (props) => {
+  lynx.__globalProps = props
+  lynx.getCoreContext().dispatchEvent({ type: 'props', data: lynx.__globalProps })
 }
 `,
 );
@@ -211,6 +230,35 @@ const modules: Record<string, string> = {
 
 const cards: Record<string, Uint8Array> = {
   part,
+  scripts: encode(
+    `${BOX}
+globalThis.renderPage = () => {
+  __AppendElement(__CreatePage('0', 0), box('drawn', 'width: 30px; height: 20px'))
+}
+globalThis.lepus = (data) => { globalThis.called = data }
+lynx.getJSContext().addEventListener('say', ({ data }) => { globalThis.said = data })
+globalThis.ask = () => lynx.getJSContext().dispatchEvent({ type: 'ask', data: 'main' })`,
+    `
+const app = lynx.getApp()
+globalThis.heard = []
+app.updateGlobalProps = ({ step }) => heard.push(step)
+app.GlobalEventEmitter.addListener('step', (step) => heard.push(step))
+lynx.getCoreContext().addEventListener('ask', ({ data }) => {
+  heard.push(data)
+  lynx.getCoreContext().dispatchEvent({ type: 'say', data: 'background' })
+})
+globalThis.lepus = () => new Promise((done) => lynx.getNativeApp().callLepusMethod('lepus', { called: true }, done))
+globalThis.query = () => new Promise((done) => lynx.createSelectorQuery().select('#drawn').fields({ id: true }, ({ id }) => done(id)).exec())
+globalThis.queries = () => new Promise((done) => {
+  const answers = []
+  for (const selector of ['#drawn', '#nothing', '#drawn', '#none']) {
+    const answered = () => { if (answers.push(selector) === 4) done(answers) }
+    lynx.createSelectorQuery().select(selector).invoke({ method: 'boundingClientRect', success: answered, fail: answered }).exec()
+  }
+})
+globalThis.native = () => new Promise((done) => NativeModules.bridge.call('ask', { a: 1 }, done))
+globalThis.running = true`,
+  ),
   lazy: encode(
     `
 globalThis.renderPage = () => {
@@ -219,16 +267,53 @@ globalThis.renderPage = () => {
     __AppendElement(page, data.evalResult())
     __FlushElementTree()
   })
-}`,
+}
+lynx.getJSContext().addEventListener('fetched', ({ data }) => { globalThis.fetched = data })`,
+    `lynx.fetchBundle('/part.web.bundle').then(({ code }) => lynx.getCoreContext().dispatchEvent({ type: 'fetched', data: code }))`,
   ),
   modules: encode(`
 const read = globalThis.read = (name) => lynx.module(name)?.invoke?.('get', 1) ?? lynx.module(name)?.name ?? typeof lynx.module(name)
 globalThis.atStart = ['device', 'bare', 'gone', 'other'].map(read)
 globalThis.renderPage = () => { __CreatePage('0', 0) }`),
+  shares: encode(
+    `
+globalThis.renderPage = () => { __CreatePage('0', 0) }
+globalThis.answers = {}
+lynx.getJSContext().addEventListener('say', ({ data }) => { Object.assign(answers, data) })
+globalThis.ask = () => lynx.getJSContext().dispatchEvent({ type: 'ask', data: 0 })`,
+    `
+const { label } = lynx.__globalProps
+let ticks = 0
+let worst = 0
+const frame = (time) => {
+  ticks += 1
+  worst = Math.max(worst, Math.abs(performance.now() - time))
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+const shared = globalThis.endedCards ??= []
+lynx.getApp().callDestroyLifetimeFun = () => { shared.push(label) }
+const say = () => lynx.getCoreContext().dispatchEvent({ type: 'say', data: { ended: [...shared], frames: ticks, worst, own: typeof globalThis.requestAnimationFrame } })
+lynx.getCoreContext().addEventListener('ask', say)
+say()`,
+  ),
   plain: encode(`${BOX}
 globalThis.renderPage = () => {
   __AppendElement(__CreatePage('0', 0), box('drawn', 'width: 30px; height: 20px; background-color: rgb(1, 2, 3)'))
 }`),
+  talks: encode(
+    `${BOX}
+let drawn
+globalThis.renderPage = () => {
+  drawn = box('drawn', 'width: 30px; height: 20px')
+  __AppendElement(__CreatePage('0', 0), drawn)
+}
+lynx.getJSContext().addEventListener('wide', ({ data }) => {
+  __AddInlineStyle(drawn, 'width', data + 'px')
+  __FlushElementTree()
+})`,
+    `lynx.getCoreContext().dispatchEvent({ type: 'wide', data: 70 })`,
+  ),
   names: encode(`
 const thrown = (run) => { try { run(); return 'nothing' } catch (error) { return error.name } }
 globalThis.written = 1
@@ -396,6 +481,10 @@ window.typesOf = (messages) => [...new Set(messages.map(({ type }) => type))]
 window.ready = true
 </script></body></html>`;
 
+/** A frame that cannot have a Worker of the top-level page, and so has a `SharedWorker`. */
+const PARTITIONED =
+  `Object.defineProperty(window, 'credentialless', { value: true })`;
+
 /** Asks for a file that is not there in the place of the first two engine Workers, the entry's and the first view's. */
 const MISSING = `
 let missing = 2
@@ -521,7 +610,11 @@ async function checkFirstScreens(): Promise<void> {
     [0, 0],
     'no frame is made',
   );
-  await open('second', 'plain');
+  await open('talks', 'talks');
+  await waitFor(
+    `boxOf('talks', 'drawn')[0] === 70`,
+    'what the background script says is drawn',
+  );
   await open('react', 'react');
   const color =
     `getComputedStyle(document.getElementById('react').shadowRoot.getElementById('target')).backgroundColor`;
@@ -530,6 +623,13 @@ async function checkFirstScreens(): Promise<void> {
     'rgb(255, 192, 203)',
     'a ReactLynx card is drawn',
   );
+  await evaluate(
+    `document.getElementById('react').shadowRoot.getElementById('target').click()`,
+  );
+  await waitFor(
+    `${color} === 'rgb(0, 128, 0)'`,
+    'a tap reaches the background script and its update is drawn',
+  );
   same(engineWorkers.length, 1, 'three views have one engine Worker');
   same(
     await enginesOf('engine.instance'),
@@ -537,7 +637,7 @@ async function checkFirstScreens(): Promise<void> {
     'and an engine each of one instance',
   );
   same(await evaluate(`errors`), [], 'no error is reported');
-  await close('plain', 'second', 'react');
+  await close('plain', 'talks', 'react');
 }
 
 async function checkTogether(): Promise<void> {
@@ -1367,10 +1467,14 @@ async function checkStartNames(page: string, what: string): Promise<void> {
     `${what}: code that has already run reads the new global props`,
   );
   await update(`{ third: 3 }`);
+  await waitFor(
+    `${page}.engineOf('names').run('globalThis.backgroundProps?.third === 3')`,
+    `${what}: the background script hears of the new global props`,
+  );
   same(
-    await inCard(`props()`),
-    { first: 1, second: 2, third: 3 },
-    `${what}: and those after them`,
+    await inCard(`[props(), backgroundProps]`),
+    [{ first: 1, second: 2, third: 3 }, { first: 1, second: 2, third: 3 }],
+    `${what}: both threads have the same global props`,
   );
   await evaluate(`${page}.document.getElementById('names').remove()`);
 }
@@ -1588,6 +1692,92 @@ async function checkInspector(): Promise<void> {
   await close('inspected');
 }
 
+/** The value of `expression` in the background Worker of the one view. */
+const inBackground = <T>(expression: string): Promise<T> =>
+  evaluate<T>(expression, [...backgrounds].at(-1));
+
+/** Waits for the background script of the one view to have run. */
+async function backgroundRuns(): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (
+    backgrounds.size !== 1
+    || !(await inBackground<boolean>(`globalThis.running === true`))
+  ) {
+    if (Date.now() > deadline) throw new Error('no background script');
+    await sleep(20);
+  }
+}
+
+async function checkScripts(): Promise<void> {
+  await open('scripts', 'scripts');
+  await backgroundRuns();
+  await sleep(200);
+  /** The types of the messages between the page and the card while `run` runs. */
+  const onThePage = async (
+    run: () => Promise<unknown>,
+  ): Promise<{ value: unknown; sent: string[]; received: string[] }> => {
+    const counts = `[engineOf('scripts').sent, engineOf('scripts').received]`;
+    const before = await evaluate<number[]>(
+      `${counts}.map(({ length }) => length)`,
+    );
+    const value = await run();
+    await sleep(50);
+    const [sent, received] = await evaluate<[string[], string[]]>(
+      `${counts}.map((messages, at) => typesOf(messages.slice(${
+        JSON.stringify(before)
+      }[at])))`,
+    );
+    return { value, sent, received };
+  };
+  same(
+    await onThePage(async () => {
+      await inEngine(`ask()`, 'scripts');
+      await inBackground(`lepus()`);
+      return [
+        await inBackground(`query()`),
+        await inBackground(`heard`),
+        await inEngine(`[said, called]`, 'scripts'),
+      ];
+    }),
+    {
+      value: ['drawn', ['main'], ['background', { called: true }]],
+      sent: [],
+      received: [],
+    },
+    'an event each way, a call and a query of the background script are on no channel of the page',
+  );
+  same(
+    await inBackground(`queries()`),
+    ['#drawn', '#nothing', '#drawn', '#none'],
+    'queries are answered in their order, whether or not the page is asked',
+  );
+  await evaluate(
+    `void (document.getElementById('scripts').onNativeModulesCall = (name, data, module) => Promise.resolve([name, data, module]))`,
+  );
+  same(
+    await onThePage(() => inBackground(`native()`)),
+    {
+      value: ['ask', { a: 1 }, 'bridge'],
+      sent: ['pageAnswer'],
+      received: ['pageRequest'],
+    },
+    'a call of a native module is answered by the page',
+  );
+  await evaluate(`((view) => {
+    view.updateGlobalProps({ step: 1 })
+    view.sendGlobalEvent('step', [2])
+    view.updateGlobalProps({ step: 3 })
+    view.sendGlobalEvent('step', [4])
+  })(document.getElementById('scripts'))`);
+  await sleep(100);
+  same(
+    await inBackground(`heard`),
+    ['main', 1, 2, 3, 4],
+    'global events and updates come in the order the page sent them',
+  );
+  await close('scripts');
+}
+
 async function checkLazyComponent(): Promise<void> {
   await evaluate(`void (fetches.length = 0)`);
   await open('lazy', 'lazy');
@@ -1595,12 +1785,16 @@ async function checkLazyComponent(): Promise<void> {
     `boxOf('lazy', 'part')[0] === 44 && boxOf('lazy', 'part')[1] === 12`,
     'a lazy component is drawn with its style sheet',
   );
+  await waitFor(
+    `engineOf('lazy').run('globalThis.fetched === 0')`,
+    'the background script has the bundle too',
+  );
   same(
     await evaluate(
       `[fetches.filter((path) => path === '/part.web.bundle').length, engineOf('lazy').received.filter(({ type, call }) => type === 'pageRequest' && call === 'loadBundle').length, errors]`,
     ),
     [1, 1, []],
-    'a bundle is fetched once, by the page',
+    'a bundle both scripts ask for is fetched once, by the page',
   );
   await close('lazy');
 }
@@ -1695,6 +1889,83 @@ async function checkModules(): Promise<void> {
   await close('modules', 'beside');
 }
 
+/** Two frames whose cards share a background Worker, the first of which is removed. */
+async function checkSharedByFrames(): Promise<void> {
+  for (const [name, own] of [['owned', 'function'], ['shared', 'undefined']]) {
+    const what = name === 'owned'
+      ? 'a Worker the page owns'
+      : 'a SharedWorker';
+    await evaluate(`(() => {
+      window.frames2 = ['a', 'b'].map((id) => {
+        const frame = document.createElement('iframe')
+        frame.style.cssText = 'width: 400px; height: 300px'
+        frame.src = '/page/${String(name)}'
+        document.body.append(frame)
+        return frame
+      })
+      window.askOf = (at) => {
+        const inside = frames2[at].contentWindow
+        return inside.engineOf('view').run('(ask(), new Promise((done) => setTimeout(() => done(answers), 50)))')
+      }
+    })()`);
+    await waitFor(
+      `frames2.every(({ contentWindow }) => contentWindow.ready === true)`,
+      `${what}: two frames`,
+    );
+    await evaluate(
+      `frames2.forEach(({ contentWindow }, at) => contentWindow.openCard('view', 'shares', { label: 'ab'[at] }, { lynxGroupId: 3, lynxGroupScope: 'page' }))`,
+    );
+    for (const at of [0, 1]) {
+      await waitFor(
+        `frames2[${
+          String(at)
+        }].contentWindow.engineOf('view')?.run('globalThis.answers?.ended !== undefined').catch(() => false)`,
+        `${what}: the background script of frame ${String(at)}`,
+      );
+    }
+    type Answers = {
+      ended: string[];
+      frames: number;
+      worst: number;
+      own: string;
+    };
+    await sleep(100);
+    const before = await evaluate<Answers>(`askOf(1)`);
+    same(
+      [before.ended, before.own],
+      [[], own],
+      `${what}: both cards run`,
+    );
+    check(
+      before.frames > 1 && before.worst < 1000,
+      `${what}: a background script has animation frames, whose time is its own clock's: ${
+        JSON.stringify(before)
+      }`,
+    );
+    const { received } = await evaluate<{ received: string[] }>(
+      `(({ received }) => ({ received: frames2[1].contentWindow.typesOf(received) }))(frames2[1].contentWindow.engineOf('view'))`,
+    );
+    check(
+      !received.includes('pageRequest'),
+      `${what}: which the page is not asked for: ${received.join()}`,
+    );
+    await evaluate(`frames2[0].remove()`);
+    await sleep(200);
+    const after = await evaluate<Answers>(`askOf(1)`);
+    same(
+      after.ended,
+      ['a'],
+      `${what}: a frame that is removed ends its card there`,
+    );
+    check(
+      after.frames > before.frames,
+      `${what}: and the other goes on: ${JSON.stringify([before, after])}`,
+    );
+    await evaluate(`frames2[1].remove()`);
+    await sleep(100);
+  }
+}
+
 async function checkMissingWorker(): Promise<void> {
   await openPage('missing');
   await sleep(200);
@@ -1721,6 +1992,8 @@ async function checkMissingWorker(): Promise<void> {
 const pages: Record<string, string> = {
   nonce: page('', `nonce="${NONCE}"`),
   missing: page(MISSING),
+  owned: page(''),
+  shared: page(PARTITIONED),
   held: page(queried('held')),
   ...Object.fromEntries(
     Object.keys(WORKER_POLICIES).map((name) => [name, page(queried(name))]),
@@ -1732,6 +2005,7 @@ await runCheckPage({
   needs: [
     'client/index.js',
     'engine-worker/index.js',
+    'background/index.js',
     'engine/web_core_wasm.js',
     'engine/web_core_wasm_bg.wasm',
   ],
@@ -1811,8 +2085,10 @@ await runCheckPage({
     await checkMarkupPage();
     await checkFrame();
     await checkInspector();
+    await checkScripts();
     await checkLazyComponent();
     await checkModules();
+    await checkSharedByFrames();
     await checkPolicy();
     await checkWorkerPolicy();
     await checkRetirement();

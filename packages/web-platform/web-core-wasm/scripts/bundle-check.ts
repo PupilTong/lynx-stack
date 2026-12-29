@@ -267,10 +267,16 @@ async function run(): Promise<void> {
     ['/app-service.js'],
     'a load gives the background scripts by path',
   );
+  check(
+    (await evaluate<string>(`readable(${script})`)).includes(
+      'globalThis.ran = 1',
+    ),
+    'whose URL gives the script',
+  );
   same(
-    await evaluate(`readable(${script})`),
+    await evaluate(`(URL.revokeObjectURL(${script}), readable(${script}))`),
     undefined,
-    'whose URL is revoked',
+    'and which the page can revoke',
   );
   for (
     const path of ['/named-script.xml', '/named-style.xml', '/several.xml']
@@ -323,6 +329,19 @@ async function run(): Promise<void> {
     ),
     [true, false],
     'nothing of the broken bundle is drawn',
+  );
+  await evaluate(`openCard('gone', '/two.xml')`);
+  await waitFor(`loads.includes('gone')`, 'a view with a background script');
+  const kept = await evaluate<number>(`revoked.length`);
+  await evaluate(`document.getElementById('gone').remove()`);
+  await waitFor(
+    `revoked.length === ${String(kept + 1)}`,
+    'the script URL of a removed view to be revoked',
+  );
+  same(
+    await evaluate(`readable(revoked.at(-1))`),
+    undefined,
+    'a removed view leaves no script URL',
   );
   await checkLazyStyles();
   same(
