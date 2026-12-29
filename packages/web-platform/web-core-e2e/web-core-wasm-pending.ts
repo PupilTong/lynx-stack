@@ -100,6 +100,34 @@ const NOT_RULED: readonly (readonly [key: string, observed: string])[] = [
     'The attribute `style` is read as `__SetInlineStyles` is here, so `rpx` applies and `vw` and `vh` are of the view; web-core gives the browser the text as it is.',
   ],
   [
+    'lynx-contexts.spec.ts › events from the main thread to the other script › have an empty object where the sender gave no data',
+    '`dispatchEvent` of the main-thread script throws a `TypeError` here for an event without `data`; web-core sends an empty object.',
+  ],
+  [
+    'lynx-contexts.spec.ts › events from the main thread to the other script › dispatchEvent answers 3, the code of an event canceled before its dispatch',
+    '`dispatchEvent` of the main-thread script answers 0 here and 3 in web-core.',
+  ],
+  [
+    'lynx-contexts.spec.ts › events from the main thread to the other script › postMessage sends nothing and says so on the console',
+    '`postMessage` of the main-thread script sends an event of the type `message` here; web-core sends nothing and logs an error.',
+  ],
+  [
+    'lynx-contexts.spec.ts › events from the background to the other script › have an empty object where the data is undefined or null',
+    'The main-thread script gets `undefined` and `null` as they were sent here; web-core gives it an empty object.',
+  ],
+  [
+    'lynx-contexts.spec.ts › events from the background to the other script › have an empty object where the sender gave no data',
+    'The main-thread script gets `undefined` here; web-core gives it an empty object.',
+  ],
+  [
+    'lynx-engine-context.spec.ts › lynx.getEngine() › has no dispatchEvent',
+    '`lynx.getEngine()` is an event target with a `dispatchEvent` here; web-core gives the card the two listener methods alone.',
+  ],
+  [
+    'lynx-engine-context.spec.ts › lynx.getEngine() › the event of __RenderPage has its origin, and the data alone in a list',
+    'The event has no `origin` here, and its list has the options `{ preLoadTemplate: false }` after the data.',
+  ],
+  [
     'reactlynx.spec.ts › reactlynx3 tests › apis › api-SelectorQuery',
     'The tag selector `text` finds the element here and not in web-core, so 5295 pixels of the image differ.',
   ],
