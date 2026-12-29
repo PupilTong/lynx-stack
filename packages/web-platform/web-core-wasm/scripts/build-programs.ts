@@ -3,7 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 //
 // Bundles the package's programs with esbuild: the engine's Worker
-// (`ts/engine-worker/index.ts` to `dist/engine-worker/`); the decode worker
+// (`ts/engine-worker/index.ts` to `dist/engine-worker/`); the background-thread
+// Worker's (`ts/background/index.ts` to `dist/background/`); the decode worker
 // (`ts/decode-worker/`), with the page module that speaks to it; and the
 // inspector (`ts/cdp/index.ts` to `dist/cdp/`), a module of the page.
 //
@@ -39,7 +40,9 @@
 // The card the engine's Worker runs as a sample (`ts/engine-worker/warm-up.ts`)
 // is Lynx XML that `@lynx-js/web-core/encode` makes a bundle.
 //
-// The decode worker is `@lynx-js/web-core`'s. Its compiler of Lynx XML
+// The background-thread Worker is `@lynx-js/web-core`'s and carries
+// `@lynx-js/lynx-core`, which web-core imports dynamically and which stays in a
+// file of its own. The decode worker is web-core's too. Its compiler of Lynx XML
 // stays in files of its own, imported when such a card comes, and the compiler's
 // wasm is instantiated by the module `wasmModule` writes, as esbuild has no
 // loader for a wasm import. web-core's client Wasm (`dist/client/wasm.js`),
@@ -275,6 +278,11 @@ const programs: Program[] = [
     entry: 'ts/engine-worker/inspector.ts',
     as: 'module',
     outfile: 'dist/engine-worker/inspector.js',
+  },
+  {
+    entry: 'ts/background/index.ts',
+    as: 'split',
+    outfile: 'dist/background/index.js',
   },
   {
     entry: 'ts/decode-worker/index.ts',

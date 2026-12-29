@@ -3344,9 +3344,15 @@ importers:
 
   packages/web-platform/web-core-wasm:
     dependencies:
+      '@lynx-js/lynx-core':
+        specifier: 0.1.4
+        version: 0.1.4
       '@lynx-js/web-core':
         specifier: workspace:*
         version: link:../web-core
+      '@lynx-js/web-worker-rpc':
+        specifier: workspace:*
+        version: link:../web-worker-rpc
     devDependencies:
       '@lynx-js/web-core-wasm-fixtures':
         specifier: workspace:*

@@ -6,6 +6,7 @@
     { "path": "ts" },
     { "path": "ts/engine-realm" },
     { "path": "ts/engine-worker" },
+    { "path": "ts/background" },
     { "path": "ts/decode-worker" },
     { "path": "ts/cdp" },
     { "path": "scripts" },
