@@ -10,8 +10,10 @@
 // and which reads the element's `mainThreadModules`, is not here: the host adds
 // it to `lynx` (`ts/engine-realm/realm.ts`).
 //
-// What this realm tells the background script are calls of the host's functions
-// (`ts/shared/background-calls.ts`), behind the host member `background()`.
+// The background script runs in a Worker of web-core's, whose RPC is the
+// host's. What this realm tells it are calls of the host's functions
+// (`ts/shared/background-calls.ts`), behind the host member `background()`, and
+// what it asks of this realm arrives as calls of the exports below.
 //
 // Card code has the names as globals of its realm, as in web-core
 // (`mainThreadGlobals`): each is assigned once, before any card code runs. A
@@ -37,6 +39,7 @@ import {
 } from 'web-core-wasm:event-target';
 import { createCrossThreadContext } from 'web-core-wasm:cross-thread-context';
 import {
+  __WebCoreWasmQueryNodes,
   __WebCoreWasmSwitchExposure,
   type ExposureRecord,
 } from 'web-core-wasm:element';
@@ -73,6 +76,11 @@ import {
 } from 'web-core-wasm-internal:host';
 import { createPipelineHooks } from 'web-core-wasm:performance';
 import {
+  disposeIntersectionObservers,
+  handleIntersectionCommand,
+  installIntersectionSink,
+} from 'web-core-wasm:intersection-observer';
+import {
   reportError as _ReportError,
   console,
 } from 'web-core-wasm:diagnostics';
@@ -84,7 +92,12 @@ import {
   type BundleHandle,
   createBundleFetches,
 } from 'web-core-wasm:bundle-fetch';
-import type { BackgroundCalls } from '../shared/background-calls.ts';
+import type {
+  BackgroundCalls,
+  ContextMessage,
+  IntersectionObserverCommand,
+  NodeQueryRequest,
+} from '../shared/background-calls.ts';
 import type { TimerGlobals } from 'web-core-wasm:timers';
 
 const timers = globalThis as unknown as TimerGlobals;
@@ -195,6 +208,76 @@ jsContext.connect(({ type, data }) => {
   toBackground()?.dispatchContextEvent({ type, data });
 });
 
+// What this realm's intersection observers report for the BTS's
+// `lynx.createIntersectionObserver`: lynx-core's `onIntersectionObserverEvent`
+// arguments.
+installIntersectionSink((observerId, callbackId, payload) => {
+  toBackground()?.dispatchIntersectionObserverEvent(
+    observerId,
+    callbackId,
+    payload,
+  );
+});
+
+/** An event of the BTS's `lynx.getCoreContext()`, for the listeners of `lynx.getJSContext()`. */
+export function __WebCoreWasmReceiveContextEvent(
+  { type, data }: ContextMessage,
+): void {
+  jsContext.receive({ type, data, origin: 'JSContext' });
+}
+
+/**
+ * The BTS's `lynx.getNativeApp().callLepusMethod(name, data)`: web-core's call
+ * of the global function `name`, whose result, or the value of a promise it
+ * returns, is the answer.
+ */
+export function __WebCoreWasmCallLepusMethod(
+  name: string,
+  data: unknown,
+): unknown {
+  const method = scope[name];
+  if (typeof method === 'function') {
+    return Reflect.apply(method, scope, [data]) as unknown;
+  }
+  console['error']!(`Method ${name} not found on mainThreadGlobalThis`);
+  return undefined;
+}
+
+/**
+ * Runs a node query of the BTS and answers its result, or a promise of it. A
+ * query that fails is reported here and answered with status 1.
+ */
+export function __WebCoreWasmAnswerQuery(request: NodeQueryRequest): unknown {
+  const failed = (error: unknown): unknown => {
+    _ReportError(error);
+    const status = { code: 1, data: String(error) };
+    return request.operation === 'invoke'
+      ? status
+      : { status, data: request.token.first_only ? null : [] };
+  };
+  try {
+    const result: unknown = __WebCoreWasmQueryNodes(request);
+    return result instanceof Promise ? result.catch(failed) : result;
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+/** The BTS's `lynx.stopExposure` (`on` false) or `lynx.resumeExposure`, run as this realm's own. */
+export function __WebCoreWasmBackgroundExposure(
+  on: boolean,
+  sendEvent: boolean,
+): void {
+  __WebCoreWasmSwitchExposure(on, sendEvent);
+}
+
+/** One command of the BTS's `IntersectionObserverModule`. */
+export function __WebCoreWasmIntersectionCommand(
+  command: IntersectionObserverCommand,
+): void {
+  handleIntersectionCommand(command);
+}
+
 /**
  * Called by boot once the MTS entry has run and `data` has been through the
  * card's processor: starts the BTS with it, as web-core posts its worker's
@@ -216,6 +299,7 @@ export function __WebCoreWasmPublishEvent(
 }
 
 engineContext.addEventListener('__DestroyLifetime', () => {
+  disposeIntersectionObservers();
   disposed = true;
   clearAnimationFrames();
 });

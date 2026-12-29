@@ -5,7 +5,8 @@
 // The state the engine realm's host modules read: the card's `Engine`, the
 // card's URL and the page's base URL, the URLs of the containers installed
 // so far, the startup values the realm reads once, and the realm's own entry
-// points the host calls (a timer's callback, a frame, a dispatch segment).
+// points the host calls (a timer's callback, a frame, a dispatch segment,
+// intersection entries).
 //
 // The program (`../index.ts`) fills it before it imports the realm
 // (`../realm.ts`), because the built-ins read the startup values while
@@ -25,6 +26,7 @@ export interface RealmEntries {
   settleFuture(id: number, rejected: boolean, value: unknown): void;
   beginFrame(milliseconds: number): void;
   dispatchEvent(...args: unknown[]): unknown;
+  intersections(observer: number, entries: ArrayBuffer): void;
 }
 
 export interface Startup {

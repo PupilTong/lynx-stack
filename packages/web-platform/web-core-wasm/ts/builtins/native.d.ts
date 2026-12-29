@@ -63,6 +63,7 @@ interface WebCoreWasmNative {
    */
   setInlineStyles(nodeId: number, ...declarations: string[]): void;
   setInlineStyleProperty(nodeId: number, name: string, value: string): void;
+  supportsStyleProperty(name: string): boolean;
   /**
    * The `NodeId`s matching `selector` under `root`, packed as native-endian
    * `f64` values in an `ArrayBuffer` (empty buffer for no match).
@@ -524,6 +525,44 @@ interface WebCoreWasmNative {
    */
   switchExposure(on: 0 | 1, sendEvent: 0 | 1, ids: ArrayBuffer): number;
   /**
+   * Creates one of this realm's W3C intersection observers and answers its
+   * number. `root` is the live element whose rect it observes against, or
+   * `-1` for the implicit root, the view's viewport. `margins` is the root
+   * margin, an `ArrayBuffer` of eight native-endian `f64`s, a length and a
+   * unit (`0` px, `1` %) for each of top, right, bottom and left; a
+   * percentage is of the root's rect. `thresholds` is an `ArrayBuffer` of
+   * `f64`s from 0 to 1, in any order, `[0]` when empty. It observes nothing
+   * yet. Every report of it reaches this realm's
+   * `web-core-wasm:intersection-observer` as one `__WebCoreWasmIntersections(observer,
+   * entries)` call from the intersection delivery entry, after the
+   * document's own observers and before exposure: sixteen `f64`s per entry
+   * — the target's node id, `isIntersecting` (0 or 1), the ratio, the time,
+   * then the root bounds, the bounding client rect and the intersection
+   * rect, each as x, y, width, height, in the view's client coordinates. A
+   * root that is not a live element, a threshold outside 0 to 1 and a
+   * malformed buffer throw. In a retired card realm it creates nothing and
+   * answers `0`.
+   */
+  createIntersectionObserver(
+    root: number,
+    margins: ArrayBuffer,
+    thresholds: ArrayBuffer,
+  ): number;
+  /**
+   * Adds the live element `nodeId` to this realm's observer `observer`; its
+   * first report follows the next update whatever its state. An observer
+   * this realm did not create, or has dropped, and a node that is not a live
+   * element throw. In a retired card realm it does nothing.
+   */
+  observeIntersection(observer: number, nodeId: number): void;
+  /**
+   * Drops this realm's observer `observer` with every target it observes; a
+   * report already queued for it is not delivered. An observer another realm
+   * created, or one already dropped, throws. A realm that goes drops all of
+   * its observers, and in a retired card realm this does nothing.
+   */
+  dropIntersectionObserver(observer: number): void;
+  /**
    * Arms one timer `delayMilliseconds` from now — repeating until cleared
    * when `repeats` — and returns the id it is armed under. The delay goes
    * through HTML's `long` conversion and nesting clamp here, so any number
@@ -596,6 +635,8 @@ declare module 'web-core-wasm-internal:host' {
   export const setCssIds: WebCoreWasmNative['setCssIds'];
   export const setInlineStyles: WebCoreWasmNative['setInlineStyles'];
   export const queryElementIds: WebCoreWasmNative['queryElementIds'];
+  export const supportsStyleProperty:
+    WebCoreWasmNative['supportsStyleProperty'];
   export const setInlineStyleProperty:
     WebCoreWasmNative['setInlineStyleProperty'];
   export const removeAttribute: WebCoreWasmNative['removeAttribute'];
@@ -701,6 +742,11 @@ declare module 'web-core-wasm-internal:host' {
   export const timelineMilliseconds: WebCoreWasmNative['timelineMilliseconds'];
   export const dispatchEvent: WebCoreWasmNative['dispatchEvent'];
   export const switchExposure: WebCoreWasmNative['switchExposure'];
+  export const createIntersectionObserver:
+    WebCoreWasmNative['createIntersectionObserver'];
+  export const observeIntersection: WebCoreWasmNative['observeIntersection'];
+  export const dropIntersectionObserver:
+    WebCoreWasmNative['dropIntersectionObserver'];
   export const setTimer: WebCoreWasmNative['setTimer'];
   export const clearTimer: WebCoreWasmNative['clearTimer'];
   export const initData: WebCoreWasmNative['initData'];

@@ -59,6 +59,7 @@ import { reportToField } from './text-field.ts';
 import { context, engineTime } from './host/context.ts';
 import { installI18n, updateI18nResources } from './i18n.ts';
 import {
+  deliverIntersections,
   dispatchExposureRecords,
   dispatchRouted,
   elementRectAnswered,
@@ -331,6 +332,9 @@ function handle(message: Queued): void | Promise<void> {
     }
     case 'exposureRecords':
       dispatchExposureRecords(message.records);
+      return;
+    case 'intersections':
+      deliverIntersections(message);
       return;
     case 'updateData':
       updateData(message);

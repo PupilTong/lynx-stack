@@ -15,6 +15,7 @@
     "paths": {
       "web-core-wasm:element": ["./element-papi.ts"],
       "web-core-wasm:runtime": ["./main-thread-runtime.ts"],
+      "web-core-wasm:intersection-observer": ["./intersection-observer.ts"],
       "web-core-wasm:frame": ["./frame.ts"],
       "web-core-wasm:frame-boot": ["./frame-boot.ts"],
       "web-core-wasm:timers": ["./timers.ts"],

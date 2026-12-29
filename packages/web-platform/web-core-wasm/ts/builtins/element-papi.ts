@@ -40,12 +40,18 @@ import {
   setCssIds,
   setInlineStyles,
   setInlineStyleProperty,
+  supportsStyleProperty,
   queryElementIds,
   swapElement,
   switchExposure,
   tagName,
   timelineMilliseconds,
 } from 'web-core-wasm-internal:host';
+import type {
+  ElementAnimationRequest,
+  NodeQueryRequest,
+  QueryNode,
+} from '../shared/background-calls.ts';
 import {
   type AbortState,
   domError,
@@ -135,6 +141,10 @@ import {
 // `__NextElement`, `__ElementIsEqual`, `__GetAttributes`), and list cell
 // recycling — is not implemented. A bundle that reaches for another member
 // fails at the missing global, not silently.
+// BTS SelectorQuery, and the BTS element `lynx.getElementById` answers, use
+// the internal `__WebCoreWasmQueryNodes` export below; it resolves through the
+// document's existing selector engine. An element animation the BTS asks for
+// runs the same operation `__ElementAnimate` runs (`elementAnimate`).
 //
 // `__SetCSSId` writes web-core's `l-css-id` attribute
 // (`packages/web-platform/web-core/src/main_thread/client/element_apis/style_apis.rs:16-52`).
@@ -1095,6 +1105,25 @@ function elementHandleOf(nodeId: number): Handle | undefined {
 }
 
 /**
+ * [`elementHandleOf`] for a node script is being handed, by an id the
+ * background thread named in a query (`__WebCoreWasmQueryNodes`): a list's
+ * placeholder with no handle yet gets one ([`placeholderHandleOf`]). Such
+ * an id may be no node id at all, which the host's `parentNode` refuses
+ * with an error; it names no element either, so the refusal answers
+ * undefined here, as an id no element has does.
+ */
+function elementHandleNaming(nodeId: number): Handle | undefined {
+  if (nodeId === documentNodeId) {
+    return undefined;
+  }
+  try {
+    return handleOf(nodeId) ?? placeholderHandleOf(nodeId);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The live handle this realm holds for `nodeId`, or undefined: the realm's
  * handle index, and the document's once the realm constructed it. A list's
  * placeholder gets its handle here as it would from a query.
@@ -1873,7 +1902,8 @@ export interface ComputedStyleMap {
  * `CSSStyleValue` list.
  *
  * Not a PAPI member — neither reference has one — but the object
- * `Element.computedStyleMap()` answers, reached by name from the realm.
+ * `Element.computedStyleMap()` answers, reached by name from the realm the
+ * way `__WebCoreWasmQueryNodes` is.
  *
  * A **snapshot**, built per call out of one host answer. The standard's map
  * is `[SameObject]` and live, tracking the element's style as it changes;
@@ -2271,7 +2301,9 @@ function placeholderHandle(
  * [`placeholderHandle`] under `nodeId`'s parent, which the host is asked
  * for only while some list holds a placeholder without a handle. The host's
  * `parentNode` throws for a number that is no node id at all, and that
- * error goes on: every caller passes an id the host answered.
+ * error goes on: every caller but [`elementHandleNaming`] passes an id the
+ * host answered, and that one, handed ids the background thread names,
+ * catches it.
  */
 function placeholderHandleOf(nodeId: number): Handle | undefined {
   if (handlelessPlaceholders.size === 0) {
@@ -3326,11 +3358,18 @@ const ANIMATION_CANCEL = 3;
 const ANIMATION_FINISH = 4;
 
 /**
- * The animations `__ElementAnimate` started, by the name it was given. It
+ * The animations each caller started, by the name it gave: the main thread's
+ * `__ElementAnimate`, and the background thread's element (lynx-core's
+ * `Element.animate`). Two tables, as web-core keeps two
+ * (`createElementAPI.ts`'s and `registerTriggerElementMethodEndpointHandler`'s):
+ * ReactLynx's main-thread `Animation` and lynx-core's each number their
+ * names from `__lynx-inner-js-animation-0`, each in its own realm, so one
+ * table would let either thread's call reach the other's animation. Each
  * holds the host's animation id, never a handle, so it keeps no element
  * alive.
  */
 const mainThreadAnimations = new Map<unknown, number>();
+const backgroundAnimations = new Map<unknown, number>();
 
 type EffectTimingArguments = [
   duration: number,
@@ -3457,7 +3496,8 @@ function keyframeArguments(keyframes: unknown): (number | string | null)[] {
 
 /**
  * The one main-thread element animation operation, which `__ElementAnimate`
- * runs over its table: web-core's `__ElementAnimate` (`createElementAPI.ts`). START cancels the
+ * and the background thread's element both run, each over its own table:
+ * web-core's `__ElementAnimate` (`createElementAPI.ts`). START cancels the
  * animation the name already files and starts a new one,
  * `Element.animate(keyframes, options)` on the document timeline; PLAY,
  * PAUSE, CANCEL and FINISH act on the one the name files, and CANCEL and
@@ -3555,6 +3595,196 @@ export function __ElementAnimate(element: unknown, args: unknown): undefined {
     keyframes,
     mapTimingOptions(options),
   );
+}
+
+function nodeFields(element: Handle, fields: string[]): QueryNode {
+  const id = nodeIdOf(element);
+  const values = element[attributeValuesSymbol];
+  const result: QueryNode = {};
+  for (const field of fields) {
+    switch (field) {
+      case 'id':
+        result['id'] = idOf(element) ?? '';
+        break;
+      case 'tag':
+        result['tag'] = tagName(id);
+        break;
+      case 'unique_id':
+        result['unique_id'] = id;
+        break;
+      case 'name':
+        result['name'] = values?.get('name') ?? getAttribute(id, 'name') ?? '';
+        break;
+      case 'class':
+        result['class'] = (getAttribute(id, 'class') ?? '').split(/\s+/).filter(
+          Boolean,
+        );
+        break;
+      case 'dataset':
+      case 'dataSet':
+        result[field] = __GetDataset(element);
+        break;
+      case 'index': {
+        const parent = parentNode(id);
+        const hasElementParent = parent !== null
+          && elementHandleOf(parent) !== undefined;
+        const siblings = hasElementParent
+          ? new Float64Array(childElementIds(parent))
+          : null;
+        result['index'] = siblings !== null ? siblings.indexOf(id) : 0;
+        break;
+      }
+      case 'attribute': {
+        const entries = splitRecord(attributeNames(id))
+          .filter(key =>
+            key !== 'id' && key !== 'class' && key !== 'style'
+            && !key.startsWith('data-')
+          )
+          .map(
+            key => [
+              key,
+              values?.has(key) ? values.get(key) : getAttribute(id, key),
+            ],
+          )
+          .filter(([, value]) => value != null && typeof value !== 'function');
+        result['attribute'] = Object.fromEntries(entries);
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+export function __WebCoreWasmQueryNodes(request: NodeQueryRequest) {
+  const { operation, token, params } = request;
+  const root = token.root_unique_id !== undefined
+    ? elementHandleNaming(token.root_unique_id)
+    : token.component_id
+    ? undefined
+    : pageHandle;
+  let code = 0;
+  let elements: Handle[] = [];
+  if (!root) code = 2;
+  else if (typeof token.identifier !== 'string') {
+    throw new TypeError('node identifier must be a string');
+  } else if (token.type === 2) {
+    // Native unique-ID lookup is global once the specified root exists.
+    const selected = /^-?\d+$/.test(token.identifier)
+      ? elementHandleNaming(Number(token.identifier))
+      : undefined;
+    if (selected) elements = [selected];
+  } else if (token.type === 0 || token.type === 1) {
+    if (token.type === 0 && token.identifier === '') elements = [root];
+    else if (token.type === 1) {
+      // Compare the legacy ref attribute without interpolating author text
+      // into selector syntax. Modern React refs already use a CSS token.
+      const walk = [root];
+      while (walk.length) {
+        const element = walk.pop()!;
+        if (getAttribute(nodeIdOf(element), 'react-ref') === token.identifier) {
+          elements.push(element);
+          if (token.first_only) break;
+        }
+        walk.push(...(__GetChildren(element) as Handle[]).reverse());
+      }
+    } else {
+      try {
+        // Inclusive: SelectorQuery's scope includes the root it is given.
+        const ids = new Float64Array(
+          queryElementIds(
+            nodeIdOf(root),
+            token.identifier,
+            token.first_only ? 1 : 0,
+            1,
+          ),
+        );
+        elements = new Array(ids.length);
+        for (let i = 0; i < ids.length; i += 1) {
+          const element = handleOf(ids[i]!) ?? placeholderHandleOf(ids[i]!);
+          if (!element) throw new Error('a queried live node has no handle');
+          elements[i] = element;
+        }
+      } catch (error) {
+        // Selector parsing is the only normal failure from this validated root.
+        if (
+          error instanceof Error
+          && error.message.includes('not a valid selector')
+        ) code = 5;
+        else throw error;
+      }
+    }
+  } else code = 5;
+  // As in web-core, a `selectAll(…).fields` that finds nothing is no failure.
+  const none = operation === 'fields' && !token.first_only && token.type !== 2;
+  if (!code && !elements.length && !none) code = 2;
+  const status = {
+    code,
+    data: code === 0
+      ? 'success'
+      : code === 5
+      ? 'selector not supported'
+      : 'node not found',
+  };
+  if (operation === 'invoke') {
+    // The reply is the bare status, not the `{status, data}` pair the node
+    // operations answer with; the BTS facade reads `code` and `data` off it.
+    // It is a promise where the host's answer is one.
+    if (code) return status;
+    const { method, params: methodParams } = params as {
+      method: unknown;
+      params: unknown;
+    };
+    return invokeUIMethod(elements[0]!, String(method), methodParams);
+  }
+  if (operation === 'animate') {
+    // web-core's `triggerElementMethod('animate', …)` handler: the operation
+    // is the main thread's own, over the background thread's table, with its
+    // `timingOptions` read as `Element.animate()` reads them. No answer goes
+    // back; an element the selector finds nothing for does nothing.
+    if (code) return;
+    const { operation: step, id, keyframes, timingOptions } =
+      params as ElementAnimationRequest;
+    return elementAnimate(
+      backgroundAnimations,
+      elements[0],
+      step,
+      id,
+      keyframes,
+      timingOptions,
+    );
+  }
+  if (operation === 'setNativeProps') {
+    if (
+      code || params === null || typeof params !== 'object'
+      || Array.isArray(params)
+    ) return;
+    for (const element of elements) {
+      for (const [name, value] of Object.entries(params)) {
+        if (supportsStyleProperty(name)) __AddInlineStyle(element, name, value);
+        else __SetAttribute(element, name, value);
+      }
+    }
+    __FlushElementTree();
+    return;
+  }
+  if (code) return { status, data: token.first_only ? null : [] };
+  const data = elements.map(element => {
+    if (operation === 'fields') return nodeFields(element, params as string[]);
+    if (operation !== 'path') {
+      throw new Error(`unknown node query ${operation}`);
+    }
+    const path: QueryNode[] = [];
+    let ancestor: Handle | undefined = element;
+    while (ancestor) {
+      path.push(
+        nodeFields(ancestor, ['tag', 'id', 'dataSet', 'index', 'class']),
+      );
+      const parent = parentNode(nodeIdOf(ancestor));
+      ancestor = parent === null ? undefined : elementHandleOf(parent);
+    }
+    return path;
+  });
+  return { status, data: token.first_only ? data[0] : data };
 }
 
 /**
@@ -5974,7 +6204,8 @@ export function __GetPageElement(): object | undefined {
  * Root-exclusive because this is `Element.querySelector`'s scope, which is
  * what web-core implements these two members with. The `queryElementIds`
  * host member is also SelectorQuery's primitive, whose scope is Lynx's
- * inclusive one, so the exclusion is asked for explicitly.
+ * inclusive one, so the exclusion is asked for explicitly — see
+ * `__WebCoreWasmQueryNodes`, which asks for the other.
  *
  * A selector the host refuses throws its error, as `querySelector` throws a
  * `SyntaxError` for one. A match with no live handle throws for the reason

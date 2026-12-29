@@ -13,7 +13,8 @@
 //
 // The program's own bare names, `performance` or `structuredClone`, are the
 // Worker's. What must end with the card comes from `cardHost` instead: the
-// timers, the frames, the queued tasks, the engine and the channel to the page. So does what the Worker keeps for the
+// timers, the frames, the queued tasks, the engine, the channel to the page and
+// that to the card's background thread. So does what the Worker keeps for the
 // card outside its program: its containers, the hot update of its styles and the
 // page's modules.
 
@@ -24,9 +25,15 @@ import type {
   EngineToMain,
   MainToEngine,
   MainThreadModulesMessage,
+  NapiDispatchMessage,
   PageAnswerMessage,
 } from '../runtime/protocol.ts';
-import type { BackgroundCalls } from '../shared/background-calls.ts';
+import type {
+  BackgroundCalls,
+  ContextMessage,
+  IntersectionObserverCommand,
+  NodeQueryRequest,
+} from '../shared/background-calls.ts';
 
 /** The functions of the Worker a card's program schedules with; none of what they were given runs once the card is closed. */
 export interface Natives {
@@ -117,16 +124,27 @@ export interface CardHost {
 
 /** The calls into the main-thread script realm, each an entry of its own: those of the page, and those the Worker makes for the card. */
 export interface CardCalls extends CardRequests {
+  /** Calls the global function `name`, and throws what it throws; a message on the console when there is none. */
+  callLepusMethod(name: string, data: unknown): unknown;
+  /** Runs a query of `__WebCoreWasmQueryNodes`, whose answer may be a promise. */
+  queryNodes(request: NodeQueryRequest): unknown;
   /** Installs the container fetched from the absolute `url`, mounts its `StyleInfo` for the whole page after the sheets already there, and flushes; throws when it cannot be. */
   installContainer(url: string, bundle: BundleSections): void;
   /** Puts the sheet of a `StyleInfo` section at the place of the card's own and flushes; throws when the bytes are none, and then changes nothing. */
   replaceEntrySheet(styleInfo: Uint8Array): void;
+  /** Runs the main-thread root of the installed container at `url`, the component a script named by `name`; throws what it throws. */
+  evaluateComponent(url: string, name: string): void;
+  /** An event of the background script's `lynx.getCoreContext()`. */
+  receiveContextEvent(event: ContextMessage): void;
+  /** `lynx.stopExposure` or `lynx.resumeExposure` of the background script. */
+  switchExposure(on: boolean, sendEvent: boolean): void;
+  intersectionObserverCommand(command: IntersectionObserverCommand): void;
 }
 
 /** What the page sends the program; the rest is for the card around it. */
 export type ProgramMessage = Exclude<
   MainToEngine,
-  MainThreadModulesMessage | PageAnswerMessage
+  MainThreadModulesMessage | NapiDispatchMessage | PageAnswerMessage
 >;
 
 export interface CardProgram {

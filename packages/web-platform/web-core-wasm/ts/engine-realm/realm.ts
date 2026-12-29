@@ -10,9 +10,10 @@
 // host's context, since evaluating the built-ins reads them; the build
 // (`scripts/build-programs.ts`) evaluates the layers in the order of
 // `bundles.json`. The module then hands the host the realm's entry points,
-// which it calls by name: the timer and frame callbacks and
-// `__WebCoreWasmDispatchEvent`. What the page asks of the realm (`CardCalls` in
-// `card-host.ts`) and tells it is exported here, each an entry of its own.
+// which it calls by name: the timer and frame callbacks,
+// `__WebCoreWasmDispatchEvent` and `__WebCoreWasmIntersections`. What the page
+// and the card's background script ask of the realm (`CardCalls` in
+// `card-host.ts`) and tell it is exported here, each an entry of its own.
 //
 // The shared `lynx` object has no `module`, since the modules are a property of
 // the `LynxViewElement` element. This module adds web-core's, which answers from
@@ -73,6 +74,10 @@ context.entries = {
     'web-core-wasm:element',
     '__WebCoreWasmDispatchEvent',
   ),
+  intersections: exported<(observer: number, entries: ArrayBuffer) => void>(
+    'web-core-wasm:intersection-observer',
+    '__WebCoreWasmIntersections',
+  ),
 };
 
 Object.assign(namespaces.get('web-core-wasm:runtime')!['lynx'] as object, {
@@ -124,9 +129,33 @@ export function updateGlobalProps(data: unknown): void {
 }
 
 export const requests: CardCalls = {
+  callLepusMethod: (name, data) =>
+    host.call(() => runtime('__WebCoreWasmCallLepusMethod')(name, data)),
+  queryNodes: (request) =>
+    host.call(() => runtime('__WebCoreWasmAnswerQuery')(request)),
   installContainer: host.installContainer,
   replaceEntrySheet: host.replaceEntrySheet,
   inspect: host.inspect,
+  evaluateComponent(url, name) {
+    host.call(() => {
+      runtime('__WebCoreWasmEvaluateComponent')(url, name);
+    });
+  },
+  receiveContextEvent(event) {
+    host.enter(() => {
+      runtime('__WebCoreWasmReceiveContextEvent')(event);
+    });
+  },
+  switchExposure(on, sendEvent) {
+    host.enter(() => {
+      runtime('__WebCoreWasmBackgroundExposure')(on, sendEvent);
+    });
+  },
+  intersectionObserverCommand(command) {
+    host.enter(() => {
+      runtime('__WebCoreWasmIntersectionCommand')(command);
+    });
+  },
 };
 
 export function dispose(): void {

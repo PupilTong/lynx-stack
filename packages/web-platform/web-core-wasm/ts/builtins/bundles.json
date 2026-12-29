@@ -17,6 +17,7 @@
     "web-core-wasm:runtime",
     "web-core-wasm:element",
     "web-core-wasm:frame-boot",
-    "web-core-wasm:frame"
+    "web-core-wasm:frame",
+    "web-core-wasm:intersection-observer"
   ]
 }

@@ -3,7 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The containers a card loads after its own: lazy components
-// (`lynx.QueryComponent`) and external bundles (`lynx.fetchBundle`).
+// (`lynx.QueryComponent`) and external bundles (`lynx.fetchBundle`), from
+// either script thread.
 //
 // A container is fetched and installed once per view, whoever asks. The page
 // fetches it (`PageRequests.loadBundle`). Its sections go to the engine, which
@@ -22,9 +23,12 @@
 // script hears of it from here, outside that order, since what waits for its
 // turn may wait for the container.
 
+import type { ExternalBundleResponse } from '@lynx-js/web-core/endpoints';
+
 import type { CardProgram } from '../engine-realm/card-host.ts';
 import type { LoadedBundle } from '../runtime/protocol.ts';
-import type { BackgroundThread } from './no-background-thread.ts';
+import { messageOf } from '../shared/describe.ts';
+import type { BackgroundThread } from './background-thread.ts';
 
 export interface ContainerHost {
   /** What the names of the containers resolve against. */
@@ -40,6 +44,8 @@ export class Containers {
   readonly #manifests = new Map<string, Promise<Record<string, string>>>();
   /** The names the Worker was told. */
   readonly #named = new Map<string, Promise<void>>();
+  /** The components that have been evaluated, by name. */
+  readonly #components = new Map<string, Promise<void>>();
 
   constructor(host: ContainerHost) {
     this.#host = host;
@@ -60,6 +66,25 @@ export class Containers {
         () => this.#install(url),
       );
       this.#host.background.addChunks(name, manifest);
+    });
+  }
+
+  /** `register`, answered as `lynx.fetchBundle` reads it. */
+  async fetchBundle(url: string): Promise<ExternalBundleResponse> {
+    try {
+      await this.register(url);
+      return { url, code: 0, errorMsg: '' };
+    } catch (error) {
+      return { url, code: -1, errorMsg: messageOf(error) };
+    }
+  }
+
+  /** `register`, then runs the component's main-thread script, once. */
+  queryComponent(name: string): Promise<void> {
+    return once(this.#components, name, async () => {
+      await this.register(name);
+      const url = new URL(name, this.#host.baseUrl).href;
+      await this.#host.request('evaluateComponent', url, name);
     });
   }
 

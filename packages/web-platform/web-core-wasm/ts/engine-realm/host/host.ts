@@ -51,11 +51,13 @@ import type {
   ElementRectResultMessage,
   EventMessage,
   ExposureRecord,
+  IntersectionsMessage,
   MethodAnswer,
   MethodAnsweredMessage,
 } from '../../runtime/protocol.ts';
 import type { BackgroundCalls } from '../../shared/background-calls.ts';
 import { messageOf } from '../../shared/describe.ts';
+import { fromMessageTime } from '../../shared/message-time.ts';
 import { isMainThreadMethod } from '../../runtime/main-thread-methods.ts';
 import { compileFunction } from '../compile.ts';
 import { context, engine, engineTime, entries } from './context.ts';
@@ -65,6 +67,10 @@ const { natives } = cardHost;
 
 /** The event `web-core-wasm:element` hears an element's exposure record by (`element-papi.ts`). */
 const EXPOSURE_RECORD_EVENT = 'web-core-wasm:exposure';
+
+/** Numbers per entry of `__WebCoreWasmIntersections`, the first of them the target and the fourth the time. */
+const INTERSECTION_FIELDS = 16;
+const INTERSECTION_TIME = 3;
 
 function unsupported(member: string, feature: string): Error {
   return new Error(
@@ -479,6 +485,10 @@ export function queryElementIds(
   );
 }
 
+export function supportsStyleProperty(name: string): boolean {
+  return engine().supportsStyleProperty(name);
+}
+
 export function setInlineStyleProperty(
   nodeId: number,
   name: string,
@@ -871,6 +881,109 @@ export function switchExposure(
     sendEvent: sendEvent === 1,
   });
   return 0;
+}
+
+/**
+ * The realm's intersection observers, by number: the node of each target,
+ * under the node id the UI ops name it with. The main thread observes
+ * them (`ts/runtime/intersection-observers.ts`).
+ */
+const intersections = new Map<number, Map<number, number>>();
+let nextIntersection = 1;
+
+function intersectionTargets(
+  member: string,
+  observer: number,
+): Map<number, number> {
+  const targets = intersections.get(observer);
+  if (targets === undefined) {
+    throw new Error(
+      `web-core-wasm-internal:host.${member}: ${
+        String(observer)
+      } names no intersection observer`,
+    );
+  }
+  return targets;
+}
+
+/** The contract's margins, a length and a unit for each side, as CSS lengths. */
+function marginLengths(margins: ArrayBuffer): string[] {
+  const fields = margins.byteLength === 64
+    ? [...new Float64Array(margins)]
+    : [];
+  const sides = [0, 2, 4, 6].map((at): string | undefined => {
+    const [length, unit] = [fields[at], fields[at + 1]];
+    return Number.isFinite(length) && (unit === 0 || unit === 1)
+      ? `${String(length)}${unit === 0 ? 'px' : '%'}`
+      : undefined;
+  });
+  if (sides.includes(undefined)) {
+    throw new Error(
+      'web-core-wasm-internal:host.createIntersectionObserver expects its margins as an ArrayBuffer of 8 numbers, a length and a unit for each of top, right, bottom and left',
+    );
+  }
+  return sides as string[];
+}
+
+export function createIntersectionObserver(
+  root: number,
+  margins: ArrayBuffer,
+  thresholds: ArrayBuffer,
+): number {
+  const ratios = thresholds.byteLength % 8 === 0
+    ? [...new Float64Array(thresholds)]
+    : [Number.NaN];
+  if (!ratios.every((ratio) => ratio >= 0 && ratio <= 1)) {
+    throw new Error(
+      'web-core-wasm-internal:host.createIntersectionObserver expects its thresholds as an ArrayBuffer of numbers from 0 to 1',
+    );
+  }
+  const message = {
+    root: root === -1
+      ? null
+      : engine().numberElement('createIntersectionObserver', root),
+    margins: marginLengths(margins),
+    thresholds: ratios,
+  };
+  const observer = nextIntersection;
+  nextIntersection += 1;
+  intersections.set(observer, new Map());
+  cardHost.post({ type: 'createIntersectionObserver', observer, ...message });
+  return observer;
+}
+
+export function observeIntersection(observer: number, nodeId: number): void {
+  const targets = intersectionTargets('observeIntersection', observer);
+  const target = engine().numberElement('observeIntersection', nodeId);
+  targets.set(target, nodeId);
+  cardHost.post({ type: 'observeIntersection', observer, target });
+}
+
+export function dropIntersectionObserver(observer: number): void {
+  intersectionTargets('dropIntersectionObserver', observer);
+  intersections.delete(observer);
+  cardHost.post({ type: 'dropIntersectionObserver', observer });
+}
+
+/** What the browser reported of one observer, unless it was dropped meanwhile. */
+export function deliverIntersections(
+  { observer, entries: reported }: IntersectionsMessage,
+): void {
+  const targets = intersections.get(observer);
+  if (targets === undefined) return;
+  const fields = reported.map((field, at) => {
+    switch (at % INTERSECTION_FIELDS) {
+      case 0:
+        return targets.get(field)!;
+      case INTERSECTION_TIME:
+        return fromMessageTime(field);
+      default:
+        return field;
+    }
+  });
+  enter(() => {
+    entries().intersections(observer, fields.buffer as ArrayBuffer);
+  });
 }
 
 export function setTimer(delayMilliseconds: number, repeats: boolean): number {
