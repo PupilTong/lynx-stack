@@ -14,12 +14,6 @@ This package's JS surface set against web-core's, row by row. The reference is
 `ts/client/index.ts`, `ts/client/mainthread/LynxView.ts` (cited below as
 `LynxView.ts:<line>`), `LynxFetchEvent.ts`, `ts/types/`, `css/index.css`.
 
-**The background thread is not connected yet.** No background script runs, so what
-only reaches it has no effect: `napiModulesMap`, `nativeModulesMap`,
-`nativeModulesInitData`, `onNativeModulesCall`, `onNapiModulesCall`, `lynxGroupId`, `lynxGroupScope`,
-`sendGlobalEvent`, `sendDevtoolEvent`, `sendNativeModuleEvent` and an event a card handles there. What this file says of the
-background thread (the BTS) is what it will do.
-
 Status values:
 
 - **same**: the same name, type, default and observable behaviour, checked by

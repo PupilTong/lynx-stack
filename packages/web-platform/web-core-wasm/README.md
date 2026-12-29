@@ -6,7 +6,8 @@ with the interface of `@lynx-js/web-core`'s `<lynx-view>`. The decode worker of
 compiled to WebAssembly (`src/`, over `web-core-engine`) reads the sections,
 computes style and layout, and sends UI ops. The page's code (`ts/`) applies them to plain HTML
 elements. The engine runs in one Worker of the page, with the main-thread script
-of every view. A card's background script is not run yet. Scrolling is decided on the page's
+of every view, and a card's background script in the Worker of
+`@lynx-js/web-core`, on `@lynx-js/lynx-core`. Scrolling is decided on the page's
 thread, by TypeScript (`ts/scroll/machine/`), so that a drag does not wait for the
 Worker. The page itself loads no WebAssembly. The package is private and not published.
 
