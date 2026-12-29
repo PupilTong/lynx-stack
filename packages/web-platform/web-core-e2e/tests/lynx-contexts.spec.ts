@@ -12,13 +12,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures.js';
-import { openCard } from '../lynx-xml-card.js';
-
-const PAGE = `
-globalThis.renderPage = () => {
-  __CreatePage('0', 0);
-  __FlushElementTree();
-};`;
+import { EMPTY_PAGE, openCard } from '../lynx-xml-card.js';
 
 /**
  * Show a card one of whose scripts runs `receive` and the other `send`, each with
@@ -35,12 +29,12 @@ const openPair = (
     page,
     from === 'background'
       ? {
-        main: `const context = lynx.getJSContext();\n${receive}\n${PAGE}`,
+        main: `const context = lynx.getJSContext();\n${receive}\n${EMPTY_PAGE}`,
         background: `const context = lynx.getCoreContext();\n${send}`,
       }
       : {
         main:
-          `const context = lynx.getJSContext();\ncontext.addEventListener('ready', () => {\n${send}\n});\n${PAGE}`,
+          `const context = lynx.getJSContext();\ncontext.addEventListener('ready', () => {\n${send}\n});\n${EMPTY_PAGE}`,
         background:
           `const context = lynx.getCoreContext();\n${receive}\ncontext.dispatchEvent({ type: 'ready', data: {} });`,
       },
@@ -161,7 +155,7 @@ test.describe('lynx.getJSContext() of the background script', () => {
     const reports = await openCard(page, {
       main: `
         lynx.getJSContext().addEventListener('ping', () => report('main thread'));
-        ${PAGE}`,
+        ${EMPTY_PAGE}`,
       background: `
         const local = lynx.getJSContext();
         const listener = (event) => {
@@ -185,7 +179,7 @@ test.describe('lynx.getJSContext() of the background script', () => {
 
   test('postMessage calls onTriggerEvent before the listeners of message', async ({ page }) => {
     const reports = await openCard(page, {
-      main: PAGE,
+      main: EMPTY_PAGE,
       background: `
         const local = lynx.getJSContext();
         local.onTriggerEvent = (event) => report('before', event.type);

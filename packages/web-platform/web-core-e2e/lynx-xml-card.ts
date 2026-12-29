@@ -42,6 +42,13 @@ const box = (name, parent) => {
   return view;
 };`;
 
+/** A main-thread script that shows an empty page. */
+export const EMPTY_PAGE = `
+globalThis.renderPage = () => {
+  __CreatePage('0', 0);
+  __FlushElementTree();
+};`;
+
 export interface CardSource {
   /** `<style>` and `<page>` elements. */
   markup?: string;

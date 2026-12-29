@@ -9,6 +9,7 @@ import {
   BOX,
   collectLoadFailures,
   collectReports,
+  EMPTY_PAGE,
   lynxXML,
   serveLynxXML,
 } from '../lynx-xml-card.js';
@@ -270,10 +271,7 @@ test.describe('a script the background script loads', () => {
     await serveLynxXML(
       page,
       lynxXML({
-        main: `globalThis.renderPage = () => {
-          __CreatePage('0', 0);
-          __FlushElementTree();
-        };`,
+        main: EMPTY_PAGE,
         background: `
           const urls = ${JSON.stringify(urls)};
           const next = () => {
