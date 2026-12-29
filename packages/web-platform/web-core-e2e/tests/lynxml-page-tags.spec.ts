@@ -2,10 +2,10 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import { expect, isWebCoreWasm, test } from '../fixtures.js';
-import type { Page } from '@playwright/test';
 import type { LynxFetchEvent, LynxViewElement } from '@lynx-js/web-core/client';
 import { encodeLynxXML } from '@lynx-js/web-core/encode';
 import { executeTemplate } from '@lynx-js/web-core/server';
+import { serveLynxXML } from '../lynx-xml-card.js';
 
 const skipExternal = () =>
   // The runtime refuses such a card with this message.
@@ -13,21 +13,6 @@ const skipExternal = () =>
     isWebCoreWasm(test.info()),
     'web-core-wasm does not support a script or style sheet named by URL, or several scripts of one thread, yet',
   );
-
-const serveLynxXML = (page: Page, source: string) =>
-  page.addInitScript((xml) => {
-    document.addEventListener('fetch', (event) => {
-      const fetchEvent = event as LynxFetchEvent;
-      if (fetchEvent.request.url.endsWith('.lynxml')) {
-        fetchEvent.respondWith(
-          new Response(xml, {
-            status: 200,
-            headers: { 'content-type': 'text/plain; charset=utf-8' },
-          }),
-        );
-      }
-    });
-  }, source);
 
 test.describe('Lynx XML <page> tags in browser', () => {
   test('renders a static <page> document without <script thread="main">', async ({ page }) => {

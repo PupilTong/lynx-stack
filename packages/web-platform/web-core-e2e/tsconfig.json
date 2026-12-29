@@ -10,6 +10,7 @@
     "./shell-project/**/*.ts",
     "./accepted-differences.ts",
     "./fixtures.ts",
+    "./lynx-xml-card.ts",
     "./web-core-wasm-pending.ts",
   ],
   "references": [
